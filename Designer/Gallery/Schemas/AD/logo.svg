@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Accumulation Distribution schema logo for Designer</title>
+  <desc id="description">An accumulation line turns up and climbs step by step above the volume bars.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .primary { fill: #05759f; }
+    .secondary-line { fill: none; stroke: #a1532e; }
+    .primary-line { fill: none; stroke: #05759f; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .primary { fill: #54b7e7; }
+      .secondary-line { stroke: #e7936c; }
+      .primary-line { stroke: #54b7e7; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="pale" d="M36 406H78V476H36ZM90 372H132V476H90ZM144 420H186V476H144ZM198 348H240V476H198ZM252 392H294V476H252ZM306 326H348V476H306ZM360 364H402V476H360ZM414 300H456V476H414Z" />
+    <path class="secondary-line" stroke-width="14" stroke-dasharray="18 14" d="M36 330 C60 325 131 313 180 300 C229 287 281 265 330 250 C379 235 452 217 476 210" />
+    <path class="primary-line" stroke-width="30" d="M36 316 L96 316 L96 344 L156 344 L156 292 L216 292 L216 252 L276 252 L276 196 L336 196 L336 142 L380 142" />
+    <path class="primary-line" stroke-width="30" d="M380 142 L434 88" />
+    <path class="primary" d="M470 52 L449 121 L401 73Z" />
+  </g>
+</svg>

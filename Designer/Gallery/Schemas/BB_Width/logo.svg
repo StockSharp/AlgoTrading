@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Bollinger Band Width schema logo for Designer</title>
+  <desc id="description">Bollinger bands open like a trumpet and the price leaves on its side of the middle line.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-tint { fill: #ebe4fa; }
+    .accent { fill: #bd720c; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #765ba4; }
+    .primary-shade-line { fill: none; stroke: #4f3b71; }
+    .accent-line { fill: none; stroke: #bd720c; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .up-light-line { fill: none; stroke: #9dd4ab; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-tint { fill: #362e46; }
+      .accent { fill: #ed9d44; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #b69ae9; }
+      .primary-shade-line { stroke: #846cad; }
+      .accent-line { stroke: #ed9d44; }
+      .up-line { stroke: #72cf8e; }
+      .up-light-line { stroke: #c1eacb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-tint" d="M36 230 C62 228 141 230 190 218 C239 206 282 185 330 160 C378 135 452 85 476 70 L476 442 C452 427 378 377 330 352 C282 327 239 306 190 294 C141 282 62 284 36 282Z" />
+    <path class="primary-line" stroke-width="16" d="M36 230 C62 228 141 230 190 218 C239 206 282 185 330 160 C378 135 452 85 476 70" />
+    <path class="primary-line" stroke-width="16" d="M36 282 C62 284 141 282 190 294 C239 306 282 327 330 352 C378 377 452 427 476 442" />
+    <path class="primary-shade-line" stroke-width="10" stroke-dasharray="18 14" d="M36 256 C62 256 141 256 190 256 C239 256 282 256 330 256 C378 256 452 256 476 256" />
+    <path class="accent-line" stroke-width="16" d="M420 152 L420 360" />
+    <path class="accent" d="M420 392 L399 352 L441 352Z" />
+    <path class="accent" d="M420 120 L441 160 L399 160Z" />
+    <path class="up-line" stroke-width="24" d="M40 256 C63 255 138 257 180 250 C222 243 262 227 290 214 C318 201 341 178 351 171" />
+    <path class="up-light-line" stroke-width="6" d="M40 251 C63 250 138 252 180 245 C222 238 262 222 290 209 C318 196 341 173 351 166" />
+    <path class="up" d="M380 150 L357 200 L325 155Z" />
+  </g>
+</svg>

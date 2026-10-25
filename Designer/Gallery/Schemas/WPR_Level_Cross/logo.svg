@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">WPR Level Cross schema logo for Designer</title>
+  <desc id="description">Williams %R drops into oversold while the trade carries a target and a stop.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .pale { fill: #d4dfdc; }
+    .up-tint { fill: #d5f0db; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .secondary-line { fill: none; stroke: #417c3b; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .pale { fill: #3a4b50; }
+      .up-tint { fill: #203d28; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .up-line { stroke: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+      .secondary-line { stroke: #80bd79; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="down" d="M154 80H166V200H154ZM132 120H188V170H132Z" />
+    <path class="up-line" stroke-width="9" stroke-dasharray="12 10" d="M120 80 H476" />
+    <path class="down-line" stroke-width="9" stroke-dasharray="12 10" d="M120 230 H476" />
+    <rect class="pale" x="32" y="280" width="448" height="200" rx="24" />
+    <rect class="up-tint" x="32" y="376" width="448" height="104" rx="24" />
+    <path class="pale" d="M32 376H480V400H32Z" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M48 400 H464" />
+    <path class="secondary-line" stroke-width="18" d="M48 310 L110 340 L160 380 L200 450 L250 440 L320 380 L400 330 L464 320" />
+    <circle class="white" cx="186" cy="400" r="22" />
+    <circle class="up" cx="186" cy="400" r="14" />
+  </g>
+</svg>

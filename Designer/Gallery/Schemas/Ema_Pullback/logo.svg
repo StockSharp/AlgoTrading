@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">EMA Pullback schema logo for Designer</title>
+  <desc id="description">A rising price dips back to touch its fast average and springs up again.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .white { fill: #ffffff; }
+    .accent { fill: #d55753; }
+    .up { fill: #2e9052; }
+    .secondary-line { fill: none; stroke: #9b5916; }
+    .secondary-light-line { fill: none; stroke: #d6a177; }
+    .primary-line { fill: none; stroke: #107a84; }
+    .primary-light-line { fill: none; stroke: #67bec7; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .white { fill: #16252a; }
+      .accent { fill: #fe8b83; }
+      .up { fill: #72cf8e; }
+      .secondary-line { stroke: #e0995c; }
+      .secondary-light-line { stroke: #f4c7a3; }
+      .primary-line { stroke: #34bfcd; }
+      .primary-light-line { stroke: #9adfe7; }
+      .neutral-line { stroke: #e4eeeb; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="26" d="M36 440 C63 432 127 415 200 390 C273 365 430 307 476 290" />
+    <path class="secondary-light-line" stroke-width="7" d="M36 435 C63 426 127 410 200 385 C273 360 430 301 476 285" />
+    <path class="primary-line" stroke-width="26" d="M36 380 C63 367 127 337 200 300 C273 263 430 183 476 160" />
+    <path class="primary-light-line" stroke-width="7" d="M36 375 C63 361 127 331 200 295 C273 258 430 178 476 155" />
+    <path class="neutral-line" stroke-width="14" d="M40 330 L110 260 L170 220 L226 286 L270 230 L330 150 L380 110" />
+    <circle class="white" cx="226" cy="286" r="26" />
+    <circle class="accent" cx="226" cy="286" r="18" />
+    <path class="up-line" stroke-width="18" d="M380 110 L420 63" />
+    <path class="up" d="M440 40 L430 82 L400 56Z" />
+  </g>
+</svg>

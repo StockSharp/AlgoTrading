@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Bollinger Stochastic schema logo for Designer</title>
+  <desc id="description">A candle on the lower band meets stochastic lines crossing up in the oversold floor.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-tint { fill: #d7ebfb; }
+    .down { fill: #cb4644; }
+    .pale { fill: #d4dfdc; }
+    .up-tint { fill: #d5f0db; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #1b72a8; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .secondary-line { fill: none; stroke: #a34c56; }
+    .secondary-light-line { fill: none; stroke: #de989d; }
+    .accent-line { fill: none; stroke: #719500; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-tint { fill: #1d3648; }
+      .down { fill: #f47b74; }
+      .pale { fill: #3a4b50; }
+      .up-tint { fill: #203d28; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #64b3ed; }
+      .up-line { stroke: #72cf8e; }
+      .secondary-line { stroke: #ea8c93; }
+      .secondary-light-line { stroke: #fcbfc2; }
+      .accent-line { stroke: #9dc056; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-tint" d="M36 60 C63 58 127 46 200 48 C273 50 430 66 476 70 L476 210 C430 208 273 197 200 196 C127 195 63 203 36 204Z" />
+    <path class="primary-line" stroke-width="12" d="M36 60 C63 58 127 46 200 48 C273 50 430 66 476 70" />
+    <path class="primary-line" stroke-width="12" d="M36 204 C63 203 127 195 200 196 C273 197 430 208 476 210" />
+    <path class="down" d="M245 150H255V234H245ZM225 172H275V206H225Z" />
+    <rect class="pale" x="32" y="284" width="448" height="196" rx="24" />
+    <rect class="up-tint" x="32" y="392" width="448" height="88" rx="24" />
+    <path class="pale" d="M32 392H480V416H32Z" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M48 416 H464" />
+    <path class="secondary-line" stroke-width="22" d="M48 340 C65 347 120 361 150 380 C180 399 205 445 230 452 C255 459 275 440 300 420 C325 400 353 350 380 330 C407 310 447 305 460 300" />
+    <path class="secondary-light-line" stroke-width="6" d="M48 336 C65 342 120 357 150 376 C180 394 205 441 230 448 C255 454 275 436 300 416 C325 395 353 346 380 326 C407 306 447 301 460 296" />
+    <path class="accent-line" stroke-width="12" d="M48 320 C65 325 120 333 150 350 C180 367 205 404 230 420 C255 436 275 451 300 444 C325 437 353 399 380 380 C407 361 447 338 460 330" />
+    <circle class="white" cx="262" cy="436" r="24" />
+    <circle class="up" cx="262" cy="436" r="16" />
+  </g>
+</svg>

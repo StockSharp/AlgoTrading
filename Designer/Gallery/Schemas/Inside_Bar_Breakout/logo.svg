@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Inside Bar Breakout schema logo for Designer</title>
+  <desc id="description">A small candle coils inside the range of the one before, and the next breaks out over the top.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .accent-line { fill: none; stroke: #d16022; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .accent-line { stroke: #f99262; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="down" d="M130 110H150V400H130ZM92 140H188V370H92Z" />
+    <path class="accent-line" stroke-width="8" stroke-dasharray="14 10" d="M90 190 H476" />
+    <path class="accent-line" stroke-width="8" stroke-dasharray="14 10" d="M90 300 H476" />
+    <path class="up" d="M254 190H266V300H254ZM232 210H288V280H232Z" />
+    <path class="up" d="M364 120H376V250H364ZM342 140H398V230H342Z" />
+    <path class="up-line" stroke-width="20" d="M450 220 L450 124" />
+    <path class="up" d="M450 90 L472 132 L428 132Z" />
+  </g>
+</svg>

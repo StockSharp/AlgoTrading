@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Monday Weakness schema logo for Designer</title>
+  <desc id="description">A weekly calendar marks a short day, a cover day, a long day and an exit day.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary { fill: #007d70; }
+    .white { fill: #ffffff; }
+    .neutral { fill: #27373d; }
+    .down-tint { fill: #ffdfdc; }
+    .up-tint { fill: #d5f0db; }
+    .pale { fill: #d4dfdc; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary { fill: #40c2b0; }
+      .white { fill: #16252a; }
+      .neutral { fill: #e4eeeb; }
+      .down-tint { fill: #4c2b28; }
+      .up-tint { fill: #203d28; }
+      .pale { fill: #3a4b50; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="primary" x="30" y="70" width="452" height="372" rx="24" />
+    <rect class="white" x="44" y="130" width="424" height="298" rx="12" />
+    <path class="neutral" d="M110 46H128V96H110ZM384 46H402V96H384Z" />
+    <rect class="down-tint" x="56" y="146" width="72" height="266" rx="10" />
+    <rect class="up-tint" x="138" y="146" width="72" height="266" rx="10" />
+    <rect class="pale" x="220" y="146" width="72" height="266" rx="10" />
+    <rect class="up-tint" x="302" y="146" width="72" height="266" rx="10" />
+    <rect class="down-tint" x="384" y="146" width="72" height="266" rx="10" />
+    <path class="down-line" stroke-width="18" d="M92 220 L92 310" />
+    <path class="down" d="M92 340 L72 302 L112 302Z" />
+    <path class="up-line" stroke-width="18" d="M174 340 L174 250" />
+    <path class="up" d="M174 220 L194 258 L154 258Z" />
+    <path class="up-line" stroke-width="18" d="M338 340 L338 250" />
+    <path class="up" d="M338 220 L358 258 L318 258Z" />
+    <path class="down-line" stroke-width="18" d="M420 220 L420 310" />
+    <path class="down" d="M420 340 L400 302 L440 302Z" />
+  </g>
+</svg>

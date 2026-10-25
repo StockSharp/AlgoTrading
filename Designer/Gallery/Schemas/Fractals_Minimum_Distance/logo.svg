@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Fractals Minimum Distance schema logo for Designer</title>
+  <desc id="description">An upper and a lower fractal stand far enough apart, measured by a bracket between their levels.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .neutral-light-line { fill: none; stroke: #62777e; }
+    .secondary-line { fill: none; stroke: #007f65; }
+    .accent-line { fill: none; stroke: #2389e2; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .neutral-line { stroke: #e4eeeb; }
+      .neutral-light-line { stroke: #ffffff; }
+      .secondary-line { stroke: #4ec2a2; }
+      .accent-line { stroke: #71b6fd; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="neutral-line" stroke-width="20" d="M36 300 C47 283 81 230 100 200 C119 170 132 117 150 120 C168 123 190 185 210 220 C230 255 252 300 270 330 C288 360 302 405 320 400 C338 395 360 323 380 300 C400 277 430 267 440 260" />
+    <path class="neutral-light-line" stroke-width="6" d="M36 296 C47 279 81 226 100 196 C119 166 132 113 150 116 C168 119 190 181 210 216 C230 251 252 296 270 326 C288 356 302 401 320 396 C338 391 360 319 380 296 C400 273 430 263 440 256" />
+    <path class="down" d="M150 100 L132 60 L168 60Z" />
+    <path class="up" d="M320 424 L338 464 L302 464Z" />
+    <path class="secondary-line" stroke-width="9" stroke-dasharray="16 12" d="M150 120 H476" />
+    <path class="secondary-line" stroke-width="9" stroke-dasharray="16 12" d="M320 400 H476" />
+    <path class="accent-line" stroke-width="12" d="M420 120 H468 M444 120 V400 M420 400 H468" />
+  </g>
+</svg>

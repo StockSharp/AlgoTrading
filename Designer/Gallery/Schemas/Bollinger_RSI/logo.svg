@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Bollinger RSI schema logo for Designer</title>
+  <desc id="description">A close under the lower band lines up with an oversold RSI dip below.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-tint { fill: #f5e1f0; }
+    .down { fill: #cb4644; }
+    .pale { fill: #d4dfdc; }
+    .up-tint { fill: #d5f0db; }
+    .primary-line { fill: none; stroke: #945086; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .secondary-line { fill: none; stroke: #107a84; }
+    .secondary-light-line { fill: none; stroke: #67bec7; }
+    .accent-line { fill: none; stroke: #a5810c; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-tint { fill: #412a3c; }
+      .down { fill: #f47b74; }
+      .pale { fill: #3a4b50; }
+      .up-tint { fill: #203d28; }
+      .primary-line { stroke: #d88fc8; }
+      .up-line { stroke: #72cf8e; }
+      .secondary-line { stroke: #34bfcd; }
+      .secondary-light-line { stroke: #9adfe7; }
+      .accent-line { stroke: #d6ab32; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-tint" d="M36 60 C63 57 127 43 200 44 C273 45 430 61 476 64 L476 206 C430 203 273 191 200 190 C127 189 63 198 36 200Z" />
+    <path class="primary-line" stroke-width="12" d="M36 60 C63 57 127 43 200 44 C273 45 430 61 476 64" />
+    <path class="primary-line" stroke-width="12" d="M36 200 C63 198 127 189 200 190 C273 191 430 203 476 206" />
+    <path class="down" d="M295 168H305V262H295ZM275 196H325V238H275Z" />
+    <rect class="pale" x="32" y="292" width="448" height="190" rx="24" />
+    <rect class="up-tint" x="32" y="396" width="448" height="86" rx="24" />
+    <path class="pale" d="M32 396H480V420H32Z" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M48 420 H464" />
+    <path class="secondary-line" stroke-width="24" d="M48 350 C65 347 120 325 150 330 C180 335 205 360 230 380 C255 400 277 449 300 452 C323 455 343 420 370 400 C397 380 445 342 460 330" />
+    <path class="secondary-light-line" stroke-width="6" d="M48 345 C65 342 120 320 150 325 C180 330 205 355 230 375 C255 396 277 444 300 447 C323 451 343 416 370 395 C397 375 445 337 460 325" />
+    <path class="accent-line" stroke-width="8" d="M300 268 V300" />
+  </g>
+</svg>

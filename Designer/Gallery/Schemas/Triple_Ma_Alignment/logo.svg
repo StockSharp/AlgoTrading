@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Triple MA Alignment schema logo for Designer</title>
+  <desc id="description">Three averages line up in order, short over middle over long.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .white { fill: #ffffff; }
+    .accent { fill: #ba5db3; }
+    .secondary-line { fill: none; stroke: #007c79; }
+    .secondary-light-line { fill: none; stroke: #68bfbc; }
+    .primary-shade-line { fill: none; stroke: #6f351d; }
+    .primary-light-line { fill: none; stroke: #dd9c84; }
+    .primary-line { fill: none; stroke: #a25232; }
+    .accent-line { fill: none; stroke: #ba5db3; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .white { fill: #16252a; }
+      .accent { fill: #e38fdb; }
+      .secondary-line { stroke: #35c1bd; }
+      .secondary-light-line { stroke: #9ae0dd; }
+      .primary-shade-line { stroke: #ac6549; }
+      .primary-light-line { stroke: #fac3ad; }
+      .primary-line { stroke: #e89270; }
+      .accent-line { stroke: #e38fdb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="28" d="M36 440 C63 432 127 413 200 390 C273 367 430 315 476 300" />
+    <path class="secondary-light-line" stroke-width="7" d="M36 434 C63 426 127 408 200 384 C273 361 430 309 476 294" />
+    <path class="primary-shade-line" stroke-width="28" d="M36 360 C63 350 127 327 200 300 C273 273 430 217 476 200" />
+    <path class="primary-light-line" stroke-width="7" d="M36 354 C63 344 127 321 200 294 C273 268 430 211 476 194" />
+    <path class="primary-line" stroke-width="28" d="M36 280 C63 268 127 240 200 210 C273 180 430 118 476 100" />
+    <path class="primary-light-line" stroke-width="7" d="M36 274 C63 263 127 234 200 204 C273 174 430 113 476 94" />
+    <path class="accent-line" stroke-width="8" stroke-dasharray="6 10" d="M330 120 V380" />
+    <circle class="white" cx="330" cy="148" r="20" />
+    <circle class="accent" cx="330" cy="148" r="12" />
+    <circle class="white" cx="330" cy="252" r="20" />
+    <circle class="accent" cx="330" cy="252" r="12" />
+    <circle class="white" cx="330" cy="344" r="20" />
+    <circle class="accent" cx="330" cy="344" r="12" />
+  </g>
+</svg>

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Pivot Point Reversal schema logo for Designer</title>
+  <desc id="description">A candle dips into the S1 zone and rebounds toward the pivot fulcrum.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up-tint { fill: #d5f0db; }
+    .secondary { fill: #7b59a1; }
+    .up { fill: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .neutral-light-line { fill: none; stroke: #62777e; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up-tint { fill: #203d28; }
+      .secondary { fill: #bc98e5; }
+      .up { fill: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+      .up-line { stroke: #72cf8e; }
+      .neutral-line { stroke: #e4eeeb; }
+      .neutral-light-line { stroke: #ffffff; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="down-line" stroke-width="10" stroke-dasharray="16 12" d="M36 110 H476" />
+    <path class="up-line" stroke-width="10" stroke-dasharray="16 12" d="M36 360 H476" />
+    <rect class="up-tint" x="36" y="360" width="440" height="70" />
+    <path class="neutral-line" stroke-width="14" d="M36 236 L476 236" />
+    <path class="neutral-light-line" stroke-width="6" d="M36 233 L476 233" />
+    <path class="secondary" d="M256 236 L300 300 H212 Z" />
+    <path class="up" d="M144 300H156V410H144ZM122 316H178V340H122Z" />
+    <path class="up-line" stroke-width="18" d="M190 400 C203 400 245 410 270 400 C295 390 325 359 340 340 C355 321 357 294 360 284" />
+    <path class="up" d="M370 256 L376 298 L339 285Z" />
+  </g>
+</svg>

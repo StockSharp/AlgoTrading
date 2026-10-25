@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Williams R Reversal schema logo for Designer</title>
+  <desc id="description">Williams %R turns back up out of its oversold zone through the lower line.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .down-tint { fill: #ffdfdc; }
+    .up-tint { fill: #d5f0db; }
+    .up { fill: #2e9052; }
+    .white { fill: #ffffff; }
+    .down { fill: #cb4644; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .secondary-line { fill: none; stroke: #007c79; }
+    .secondary-light-line { fill: none; stroke: #68bfbc; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .down-tint { fill: #4c2b28; }
+      .up-tint { fill: #203d28; }
+      .up { fill: #72cf8e; }
+      .white { fill: #16252a; }
+      .down { fill: #f47b74; }
+      .down-line { stroke: #f47b74; }
+      .up-line { stroke: #72cf8e; }
+      .secondary-line { stroke: #35c1bd; }
+      .secondary-light-line { stroke: #9ae0dd; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="28" y="50" width="456" height="412" rx="24" />
+    <rect class="down-tint" x="28" y="50" width="456" height="114" rx="24" />
+    <rect class="up-tint" x="28" y="348" width="456" height="114" rx="24" />
+    <path class="pale" d="M28 140H484V372H28Z" />
+    <path class="down-line" stroke-width="7" stroke-dasharray="16 12" d="M44 140 H468" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M44 372 H468" />
+    <path class="secondary-line" stroke-width="24" d="M48 240 C60 255 98 298 120 330 C142 362 160 418 180 430 C200 442 220 428 240 400 C260 372 280 310 300 260 C320 210 340 130 360 100 C380 70 403 67 420 80 C437 93 457 163 464 180" />
+    <path class="secondary-light-line" stroke-width="6" d="M48 235 C60 250 98 294 120 325 C142 357 160 414 180 425 C200 437 220 424 240 395 C260 367 280 305 300 255 C320 205 340 125 360 95 C380 65 403 62 420 75 C437 89 457 159 464 175" />
+    <path class="up-line" stroke-width="14" d="M200 450 C210 448 247 448 260 440 C273 432 276 408 279 401" />
+    <path class="up" d="M290 380 L291 413 L263 399Z" />
+    <circle class="white" cx="270" cy="372" r="23" />
+    <circle class="up" cx="270" cy="372" r="15" />
+    <circle class="white" cx="450" cy="140" r="23" />
+    <circle class="down" cx="450" cy="140" r="15" />
+  </g>
+</svg>

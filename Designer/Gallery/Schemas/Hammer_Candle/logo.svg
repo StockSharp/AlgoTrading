@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Hammer Candle schema logo for Designer</title>
+  <desc id="description">A hammer candle with a long lower wick stands beside a hammer, below its average.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .secondary { fill: #346eac; }
+    .neutral { fill: #27373d; }
+    .secondary-line { fill: none; stroke: #346eac; }
+    .secondary-light-line { fill: none; stroke: #86b2e3; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .secondary { fill: #73aff1; }
+      .neutral { fill: #e4eeeb; }
+      .secondary-line { stroke: #73aff1; }
+      .secondary-light-line { stroke: #b0d5fe; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="20" d="M36 110 C73 108 183 96 256 96 C329 96 439 108 476 110" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 106 C73 104 183 92 256 92 C329 92 439 104 476 106" />
+    <path class="up" d="M181 170H199V420H181ZM142 160H238V196H142Z" />
+    <g transform="translate(330 200) scale(1.5)">
+      <rect class="secondary" x="42" y="30" width="16" height="70" rx="6" />
+      <path class="neutral" d="M8 8 H80 L96 18 L80 30 H8 Z" />
+    </g>
+    <path class="up-line" stroke-width="20" d="M290 470 L290 374" />
+    <path class="up" d="M290 340 L312 382 L268 382Z" />
+  </g>
+</svg>

@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Index Candles schema logo for Designer</title>
+  <desc id="description">Two candle series join at a node and come out as one index series.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary { fill: #5965ae; }
+    .secondary { fill: #587826; }
+    .accent { fill: #d45c36; }
+    .neutral-line { fill: none; stroke: #27373d; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary { fill: #96a5f3; }
+      .secondary { fill: #96b967; }
+      .accent { fill: #fc8f6e; }
+      .neutral-line { stroke: #e4eeeb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary" d="M46 120H54V180H46ZM34 130H66V150H34ZM92 100H100V160H92ZM80 110H112V130H80ZM138 90H146V150H138ZM126 100H158V120H126Z" />
+    <path class="secondary" d="M46 330H54V390H46ZM34 340H66V360H34ZM92 320H100V380H92ZM80 350H112V360H80ZM138 330H146V390H138ZM126 340H158V360H126Z" />
+    <path class="neutral-line" stroke-width="12" d="M176 130 C240 130 220 250 270 250 M176 350 C240 350 220 250 270 250" />
+    <circle class="accent" cx="270" cy="250" r="22" />
+    <path class="accent" d="M326 240H334V300H326ZM310 250H350V280H310ZM386 210H394V280H386ZM370 220H410V260H370ZM446 170H454V250H446ZM430 190H470V230H430Z" />
+  </g>
+</svg>

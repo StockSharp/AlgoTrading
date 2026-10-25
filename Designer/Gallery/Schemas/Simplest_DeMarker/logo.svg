@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Simplest DeMarker schema logo for Designer</title>
+  <desc id="description">A DeMarker line climbs back to its oversold level and falls back to its overbought level.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .secondary-tint { fill: #daeafc; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .secondary-line { fill: none; stroke: #346eac; }
+    .secondary-light-line { fill: none; stroke: #86b2e3; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .secondary-tint { fill: #213449; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .secondary-line { stroke: #73aff1; }
+      .secondary-light-line { stroke: #b0d5fe; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="28" y="90" width="456" height="330" rx="24" />
+    <rect class="secondary-tint" x="28" y="90" width="456" height="104" rx="24" />
+    <rect class="secondary-tint" x="28" y="316" width="456" height="104" rx="24" />
+    <path class="pale" d="M28 170H484V340H28Z" />
+    <path class="secondary-line" stroke-width="7" stroke-dasharray="16 12" d="M44 170 H468" />
+    <path class="secondary-line" stroke-width="7" stroke-dasharray="16 12" d="M44 340 H468" />
+    <path class="secondary-line" stroke-width="24" d="M48 260 C60 280 96 367 120 380 C144 393 167 362 190 340 C213 318 234 285 256 250 C278 215 298 143 320 130 C342 117 366 150 390 170 C414 190 452 237 464 250" />
+    <path class="secondary-light-line" stroke-width="6" d="M48 255 C60 275 96 362 120 375 C144 389 167 357 190 335 C213 314 234 280 256 245 C278 210 298 139 320 125 C342 112 366 145 390 165 C414 185 452 232 464 245" />
+    <path class="up" d="M176 300 L180 348 L142 335Z" />
+    <path class="down" d="M380 210 L346 175 L384 162Z" />
+  </g>
+</svg>

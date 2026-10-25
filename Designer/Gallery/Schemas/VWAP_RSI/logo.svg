@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">VWAP RSI schema logo for Designer</title>
+  <desc id="description">Price stretched below a volume-weighted average meets an oversold RSI.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .down { fill: #cb4644; }
+    .up-tint { fill: #d5f0db; }
+    .primary-line { fill: none; stroke: #9d4d73; }
+    .primary-light-line { fill: none; stroke: #d998b4; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .secondary-line { fill: none; stroke: #007f65; }
+    .secondary-light-line { fill: none; stroke: #72c0a8; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .down { fill: #f47b74; }
+      .up-tint { fill: #203d28; }
+      .primary-line { stroke: #e28cb2; }
+      .primary-light-line { stroke: #f6bfd6; }
+      .up-line { stroke: #72cf8e; }
+      .secondary-line { stroke: #4ec2a2; }
+      .secondary-light-line { stroke: #a2e1cc; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="pale" d="M40 240H74V300H40ZM84 190H118V300H84ZM128 260H162V300H128ZM172 160H206V300H172ZM216 230H250V300H216ZM260 210H294V300H260ZM304 250H338V300H304ZM348 180H382V300H348ZM392 260H426V300H392ZM436 220H470V300H436Z" />
+    <path class="primary-line" stroke-width="26" d="M36 170 C60 167 133 152 180 150 C227 148 271 162 320 160 C369 158 450 143 476 140" />
+    <path class="primary-light-line" stroke-width="7" d="M36 165 C60 161 133 146 180 145 C227 143 271 156 320 155 C369 153 450 138 476 135" />
+    <path class="down" d="M355 190H365V290H355ZM335 210H385V270H335Z" />
+    <rect class="pale" x="32" y="330" width="448" height="150" rx="24" />
+    <rect class="up-tint" x="32" y="416" width="448" height="64" rx="24" />
+    <path class="pale" d="M32 416H480V440H32Z" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M48 440 H464" />
+    <path class="secondary-line" stroke-width="16" d="M48 360 C70 363 138 363 180 380 C222 397 270 447 300 460 C330 473 333 468 360 456 C387 444 447 401 464 390" />
+    <path class="secondary-light-line" stroke-width="6" d="M48 357 C70 360 138 360 180 377 C222 393 270 444 300 457 C330 469 333 464 360 453 C387 441 447 398 464 387" />
+  </g>
+</svg>

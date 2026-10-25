@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Cross Instrument Signal schema logo for Designer</title>
+  <desc id="description">A momentum signal on one coin is wired to the trend filter of another, which is then bought.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary { fill: #a44f42; }
+    .secondary-light { fill: #df9a8e; }
+    .secondary-shade { fill: #703229; }
+    .primary { fill: #307e46; }
+    .primary-light { fill: #87be92; }
+    .primary-shade { fill: #1b552c; }
+    .neutral { fill: #27373d; }
+    .up { fill: #2e9052; }
+    .secondary-line { fill: none; stroke: #a44f42; }
+    .primary-line { fill: none; stroke: #307e46; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary { fill: #ea8e7f; }
+      .secondary-light { fill: #fcc1b6; }
+      .secondary-shade { fill: #ae6256; }
+      .primary { fill: #73bf84; }
+      .primary-light { fill: #b1dfb9; }
+      .primary-shade { fill: #4b8b5a; }
+      .neutral { fill: #e4eeeb; }
+      .up { fill: #72cf8e; }
+      .secondary-line { stroke: #ea8e7f; }
+      .primary-line { stroke: #73bf84; }
+      .neutral-line { stroke: #e4eeeb; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(30 250) scale(1.3)">
+      <circle class="secondary" cx="50" cy="50" r="50" />
+      <circle class="secondary-light" cx="50" cy="50" r="36" />
+      <path class="secondary-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+    <path class="secondary-line" stroke-width="14" d="M40 200 L90 170 L130 186 L190 120" />
+    <g transform="translate(330 300) scale(1.5)">
+      <circle class="primary" cx="50" cy="50" r="50" />
+      <circle class="primary-light" cx="50" cy="50" r="36" />
+      <path class="primary-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+    <path class="primary-line" stroke-width="14" d="M300 250 C313 248 351 243 380 236 C409 229 460 214 476 210" />
+    <path class="neutral-line" stroke-width="14" d="M160 316 C250 316 240 376 330 376" />
+    <path class="neutral" d="M160 302 A14 14 0 0 1 160 330 Z M330 362 A14 14 0 0 0 330 390 Z" />
+    <path class="up-line" stroke-width="24" d="M420 190 L420 90" />
+    <path class="up" d="M420 50 L446 100 L394 100Z" />
+  </g>
+</svg>

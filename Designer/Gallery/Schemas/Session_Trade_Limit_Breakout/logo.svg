@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Session Trade Limit Breakout schema logo for Designer</title>
+  <desc id="description">In a calm session one breakout passes the flag, which then stays shut.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .neutral { fill: #27373d; }
+    .pale { fill: #d4dfdc; }
+    .up { fill: #2e9052; }
+    .accent { fill: #8a70dd; }
+    .secondary { fill: #9f5623; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .pale-line { fill: none; stroke: #d4dfdc; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .secondary-line { fill: none; stroke: #9f5623; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .neutral { fill: #e4eeeb; }
+      .pale { fill: #3a4b50; }
+      .up { fill: #72cf8e; }
+      .accent { fill: #b3a1fe; }
+      .secondary { fill: #e49564; }
+      .up-line { stroke: #72cf8e; }
+      .pale-line { stroke: #3a4b50; }
+      .neutral-line { stroke: #e4eeeb; }
+      .secondary-line { stroke: #e49564; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(30 30) scale(1.5)">
+      <path class="up-line" stroke-width="16" d="M8 70 A42 42 0 0 1 29 34" />
+      <path class="pale-line" stroke-width="16" d="M37 30 A42 42 0 0 1 63 30" />
+      <path class="pale-line" stroke-width="16" d="M71 34 A42 42 0 0 1 92 70" />
+      <path class="neutral-line" stroke-width="9" d="M50 70 L20 55" />
+      <circle class="neutral" cx="50" cy="70" r="10" />
+    </g>
+    <path class="secondary-line" stroke-width="10" stroke-dasharray="16 12" d="M36 230 H476" />
+    <path class="pale" d="M116 250H124V340H116ZM100 280H140V300H100ZM186 240H194V320H186ZM170 260H210V290H170ZM256 240H264V330H256ZM240 280H280V300H240Z" />
+    <path class="up" d="M335 150H345V310H335ZM315 170H365V300H315Z" />
+    <g transform="translate(380 60) scale(1.1)">
+      <path class="accent" d="M18 6 L92 26 L18 48 Z" />
+      <path class="neutral" d="M8 2H18V98H8Z" />
+    </g>
+    <rect class="pale" x="36" y="420" width="440" height="36" rx="18" />
+    <rect class="secondary" x="150" y="420" width="230" height="36" rx="18" />
+  </g>
+</svg>

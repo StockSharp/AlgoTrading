@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Level1 Trailing Stop schema logo for Designer</title>
+  <desc id="description">A stop block is towed up behind a rising trade, one step at a time.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .accent-light { fill: #a8c5f9; }
+    .accent { fill: #4e82e5; }
+    .primary-line { fill: none; stroke: #307e46; }
+    .primary-light-line { fill: none; stroke: #87be92; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .accent-line { fill: none; stroke: #4e82e5; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .accent-light { fill: #c3d8ff; }
+      .accent { fill: #87b1fd; }
+      .primary-line { stroke: #73bf84; }
+      .primary-light-line { stroke: #b1dfb9; }
+      .neutral-line { stroke: #e4eeeb; }
+      .accent-line { stroke: #87b1fd; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-line" stroke-width="28" d="M36 380 C50 372 94 345 120 330 C146 315 167 308 190 290 C213 272 237 240 260 220 C283 200 307 187 330 170 C353 153 377 135 400 120 C423 105 458 87 470 80" />
+    <path class="primary-light-line" stroke-width="7" d="M36 374 C50 366 94 339 120 324 C146 309 167 303 190 284 C213 266 237 234 260 214 C283 194 307 181 330 164 C353 148 377 129 400 114 C423 99 458 81 470 74" />
+    <path class="accent-light" d="M108 410H192V450H108ZM218 340H302V380H218Z" />
+    <rect class="accent" x="328" y="266" width="84" height="40" rx="10" />
+    <path class="neutral-line" stroke-width="8" d="M370 266 L404 136" />
+    <path class="accent-line" stroke-width="7" stroke-dasharray="4 12" d="M70 470 H330" />
+  </g>
+</svg>

@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Overnight Session Flip schema logo for Designer</title>
+  <desc id="description">Sun and moon trade places as the position flips between the evening and morning windows.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary { fill: #a44f42; }
+    .primary { fill: #307e46; }
+    .accent { fill: #4e82e5; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .accent-line { fill: none; stroke: #4e82e5; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary { fill: #ea8e7f; }
+      .primary { fill: #73bf84; }
+      .accent { fill: #87b1fd; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .accent-line { stroke: #87b1fd; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(50 40) scale(1.4)">
+      <path class="secondary" d="M84 57 L99 50 L84 43ZM69 79 L85 85 L79 69ZM43 84 L50 99 L57 84ZM21 69 L15 85 L31 79ZM16 43 L1 50 L16 57ZM31 21 L15 15 L21 31ZM57 16 L50 1 L43 16ZM79 31 L85 15 L69 21Z" />
+      <circle class="secondary" cx="50" cy="50" r="26" />
+    </g>
+    <g transform="translate(330 40) scale(1.3)">
+      <path class="primary" d="M62 4 A46 46 0 1 0 96 66 A36 36 0 1 1 62 4 Z" />
+    </g>
+    <path class="accent-line" stroke-width="16" d="M120 210 C132 217 165 243 190 250 C215 257 247 256 270 250 C293 244 318 220 327 214" />
+    <path class="accent" d="M350 200 L331 233 L312 203Z" />
+    <path class="accent-line" stroke-width="16" d="M400 230 C388 240 357 278 330 290 C303 302 264 303 240 300 C216 297 193 277 184 272" />
+    <path class="accent" d="M160 260 L198 259 L182 291Z" />
+    <rect class="down" x="60" y="360" width="170" height="70" rx="14" />
+    <rect class="up" x="282" y="360" width="170" height="70" rx="14" />
+  </g>
+</svg>

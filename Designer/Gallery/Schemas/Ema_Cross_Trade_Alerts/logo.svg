@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">EMA Cross Trade Alerts schema logo for Designer</title>
+  <desc id="description">Two long averages cross, and every fill is written as a line on a log sheet.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .neutral { fill: #27373d; }
+    .white { fill: #ffffff; }
+    .primary-light { fill: #afb474; }
+    .pale { fill: #d4dfdc; }
+    .down { fill: #cb4644; }
+    .secondary-line { fill: none; stroke: #346eac; }
+    .secondary-light-line { fill: none; stroke: #86b2e3; }
+    .primary-line { fill: none; stroke: #6e7207; }
+    .primary-light-line { fill: none; stroke: #afb474; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .neutral { fill: #e4eeeb; }
+      .white { fill: #16252a; }
+      .primary-light { fill: #d2d6a1; }
+      .pale { fill: #3a4b50; }
+      .down { fill: #f47b74; }
+      .secondary-line { stroke: #73aff1; }
+      .secondary-light-line { stroke: #b0d5fe; }
+      .primary-line { stroke: #adb257; }
+      .primary-light-line { stroke: #d2d6a1; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="26" d="M30 120 C50 125 113 137 150 150 C187 163 196 185 250 200 C304 215 438 233 476 240" />
+    <path class="secondary-light-line" stroke-width="7" d="M30 115 C50 120 113 131 150 145 C187 158 196 180 250 195 C304 210 438 228 476 235" />
+    <path class="primary-line" stroke-width="26" d="M30 260 C50 253 113 233 150 220 C187 207 196 198 250 180 C304 162 438 122 476 110" />
+    <path class="primary-light-line" stroke-width="7" d="M30 255 C50 248 113 228 150 215 C187 201 196 193 250 175 C304 156 438 116 476 105" />
+    <path class="up" d="M196 290 L216 334 L176 334Z" />
+    <g transform="translate(266 236) scale(2.3)">
+      <path class="neutral" d="M14 0 H68 L90 22 V100 H14 Z" />
+      <path class="white" d="M20 6 H64 L84 26 V94 H20 Z" />
+      <path class="primary-light" d="M64 6 V26 H84 Z" />
+      <path class="pale" d="M30 38H74V44H30ZM30 52H62V58H30ZM30 66H74V72H30ZM30 80H62V86H30Z" />
+    </g>
+    <path class="up" d="M330 300 L346 280 L362 300ZM330 356 L346 336 L362 356Z" />
+    <path class="down" d="M330 384 L346 404 L362 384Z" />
+  </g>
+</svg>

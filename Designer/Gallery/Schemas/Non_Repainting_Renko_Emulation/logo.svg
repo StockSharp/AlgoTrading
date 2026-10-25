@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Non Repainting Renko Emulation schema logo for Designer</title>
+  <desc id="description">Solid bricks, once printed, never change, sealed with a lock.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .secondary { fill: #9f5623; }
+    .white { fill: #ffffff; }
+    .primary-line { fill: none; stroke: #027f5b; }
+    .primary-light-line { fill: none; stroke: #78bfa1; }
+    .neutral-line { fill: none; stroke: #27373d; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .secondary { fill: #e49564; }
+      .white { fill: #16252a; }
+      .primary-line { stroke: #5ac299; }
+      .primary-light-line { stroke: #a6e0c6; }
+      .neutral-line { stroke: #e4eeeb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="down" d="M36 388H94V434H36Z" />
+    <path class="up" d="M100 388H158V434H100ZM164 336H222V382H164ZM228 284H286V330H228ZM292 232H350V278H292ZM356 180H414V226H356Z" />
+    <path class="primary-line" stroke-width="16" d="M40 330 C67 320 152 297 200 270 C248 243 293 195 330 170 C367 145 405 128 420 120" />
+    <path class="primary-light-line" stroke-width="6" d="M40 327 C67 317 152 293 200 267 C248 240 293 192 330 167 C367 142 405 125 420 117" />
+    <g transform="translate(380 290) scale(1.1)">
+      <path class="neutral-line" stroke-width="12" d="M30 46 V30 A20 20 0 0 1 70 30 V46" />
+      <rect class="secondary" x="14" y="42" width="72" height="56" rx="12" />
+      <path class="white" d="M42 64A8 8 0 1 0 58 64A8 8 0 1 0 42 64ZM46 64H54V82H46Z" />
+    </g>
+  </g>
+</svg>

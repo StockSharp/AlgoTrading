@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Moving Averages schema logo for Designer</title>
+  <desc id="description">A fast average crosses over a slow one above a row of candles.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .primary { fill: #4b69ae; }
+    .white { fill: #ffffff; }
+    .accent { fill: #059f64; }
+    .secondary-line { fill: none; stroke: #a44f40; }
+    .secondary-light-line { fill: none; stroke: #de9a8c; }
+    .primary-line { fill: none; stroke: #4b69ae; }
+    .primary-light-line { fill: none; stroke: #94ade5; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .primary { fill: #87a9f4; }
+      .white { fill: #16252a; }
+      .accent { fill: #54cc8e; }
+      .secondary-line { stroke: #ea8f7d; }
+      .secondary-light-line { stroke: #fbc1b5; }
+      .primary-line { stroke: #87a9f4; }
+      .primary-light-line { stroke: #bcd1fd; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="pale" d="M66 300H74V370H66ZM50 330H90V352H50ZM126 320H134V380H126ZM110 330H150V350H110ZM186 270H194V340H186ZM170 284H210V320H170ZM246 220H254V300H246ZM230 236H270V280H230ZM306 176H314V260H306ZM290 190H330V240H290ZM366 140H374V222H366ZM350 160H390V196H350ZM426 100H434V184H426ZM410 122H450V160H410Z" />
+    <path class="secondary-line" stroke-width="34" d="M30 230 C50 238 112 275 150 280 C188 285 221 270 256 262 C291 254 322 239 360 230 C398 221 462 213 482 210" />
+    <path class="secondary-light-line" stroke-width="9" d="M30 223 C50 232 112 268 150 273 C188 279 221 264 256 255 C291 247 322 232 360 223 C398 215 462 207 482 203" />
+    <path class="primary-line" stroke-width="34" d="M30 400 C48 393 102 383 140 360 C178 337 219 294 256 262 C293 230 330 193 360 170 C390 147 425 133 438 125" />
+    <path class="primary-light-line" stroke-width="9" d="M30 393 C48 387 102 376 140 353 C178 330 219 287 256 255 C293 224 330 186 360 163 C390 140 425 126 438 119" />
+    <path class="primary" d="M482 100 L442 168 L404 100Z" />
+    <circle class="white" cx="256" cy="262" r="24" />
+    <circle class="accent" cx="256" cy="262" r="16" />
+  </g>
+</svg>

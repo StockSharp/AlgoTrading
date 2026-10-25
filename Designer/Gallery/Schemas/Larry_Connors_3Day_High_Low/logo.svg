@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Larry Connors 3 Day High Low schema logo for Designer</title>
+  <desc id="description">Three candles of lower highs and lower lows pull back between a fast and a slow average.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #a25232; }
+    .primary-light-line { fill: none; stroke: #dd9c84; }
+    .secondary-line { fill: none; stroke: #007c79; }
+    .secondary-light-line { fill: none; stroke: #68bfbc; }
+    .accent-line { fill: none; stroke: #ba5db3; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #e89270; }
+      .primary-light-line { stroke: #fac3ad; }
+      .secondary-line { stroke: #35c1bd; }
+      .secondary-light-line { stroke: #9ae0dd; }
+      .accent-line { stroke: #e38fdb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-line" stroke-width="22" d="M36 170 C73 167 183 153 256 150 C329 147 439 150 476 150" />
+    <path class="primary-light-line" stroke-width="6" d="M36 166 C73 162 183 149 256 146 C329 142 439 146 476 146" />
+    <path class="secondary-line" stroke-width="22" d="M36 440 C73 437 183 427 256 420 C329 413 439 403 476 400" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 436 C73 432 183 422 256 416 C329 409 439 399 476 396" />
+    <path class="down" d="M104 200H116V330H104ZM80 230H140V300H80ZM194 236H206V360H194ZM170 260H230V330H170ZM284 270H296V390H284ZM260 300H320V370H260Z" />
+    <path class="up" d="M384 120H396V340H384ZM360 140H420V330H360Z" />
+    <path class="accent-line" stroke-width="6" stroke-dasharray="6 10" d="M80 196 L310 266 M80 336 L310 396" />
+  </g>
+</svg>

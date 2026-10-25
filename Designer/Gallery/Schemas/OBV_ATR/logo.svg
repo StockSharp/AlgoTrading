@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">OBV ATR schema logo for Designer</title>
+  <desc id="description">An OBV line breaks out of a channel drawn around its own highs and lows.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary-tint { fill: #efe8d2; }
+    .primary { fill: #6660ab; }
+    .pale { fill: #d4dfdc; }
+    .secondary-line { fill: none; stroke: #826905; }
+    .primary-line { fill: none; stroke: #6660ab; }
+    .primary-light-line { fill: none; stroke: #a8a7e2; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary-tint { fill: #3b3216; }
+      .primary { fill: #a3a0f1; }
+      .pale { fill: #3a4b50; }
+      .secondary-line { stroke: #c5a84d; }
+      .primary-line { stroke: #a3a0f1; }
+      .primary-light-line { stroke: #cbcbfe; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-tint" d="M36 140 L166 140 L166 120 L286 120 L286 150 L416 150 L416 320 L276 320 L276 350 L146 350 L146 330 L36 330Z" />
+    <path class="secondary-line" stroke-width="14" d="M36 140 L166 140 L166 120 L286 120 L286 150 L416 150" />
+    <path class="secondary-line" stroke-width="14" d="M36 330 L146 330 L146 350 L276 350 L276 320 L416 320" />
+    <path class="primary-line" stroke-width="26" d="M40 260 C52 253 88 215 110 220 C132 225 148 287 170 290 C192 293 217 255 240 240 C263 225 287 220 310 200 C333 180 363 140 380 120 C397 100 409 86 415 80" />
+    <path class="primary-light-line" stroke-width="7" d="M40 255 C52 248 88 210 110 215 C132 220 148 281 170 285 C192 288 217 250 240 235 C263 220 287 215 310 195 C333 175 363 135 380 115 C397 95 409 81 415 74" />
+    <path class="primary" d="M440 50 L429 109 L383 70Z" />
+    <path class="pale" d="M40 420H80V470H40ZM94 400H134V470H94ZM148 430H188V470H148ZM202 380H242V470H202ZM256 410H296V470H256ZM310 360H350V470H310ZM364 390H404V470H364ZM418 350H458V470H418Z" />
+  </g>
+</svg>

@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Zigzag Candles schema logo for Designer</title>
+  <desc id="description">A zigzag touches the swing high and the swing low, raising one flag per swing.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .neutral { fill: #27373d; }
+    .up { fill: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .primary-line { fill: none; stroke: #6e7207; }
+    .primary-light-line { fill: none; stroke: #afb474; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .neutral { fill: #e4eeeb; }
+      .up { fill: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+      .up-line { stroke: #72cf8e; }
+      .primary-line { stroke: #adb257; }
+      .primary-light-line { stroke: #d2d6a1; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="down-line" stroke-width="10" stroke-dasharray="16 12" d="M36 110 H476" />
+    <path class="up-line" stroke-width="10" stroke-dasharray="16 12" d="M36 400 H476" />
+    <path class="primary-line" stroke-width="22" d="M36 300 L130 110 L230 400 L330 110 L430 400 L476 300" />
+    <path class="primary-light-line" stroke-width="6" d="M36 296 L130 106 L230 396 L330 106 L430 396 L476 296" />
+    <g transform="translate(110 20) scale(0.8)">
+      <path class="down" d="M18 6 L92 26 L18 48 Z" />
+      <path class="neutral" d="M8 2H18V98H8Z" />
+    </g>
+    <g transform="translate(212 410) scale(0.8)">
+      <path class="up" d="M18 6 L92 26 L18 48 Z" />
+      <path class="neutral" d="M8 2H18V98H8Z" />
+    </g>
+  </g>
+</svg>

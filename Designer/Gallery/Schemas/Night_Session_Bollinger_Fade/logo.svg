@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Night Session Bollinger Fade schema logo for Designer</title>
+  <desc id="description">Under the evening moon a narrow channel fades its band touch back to the middle line.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary { fill: #7b59a1; }
+    .primary-tint { fill: #d2efee; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #107b7b; }
+    .primary-shade-line { fill: none; stroke: #075353; }
+    .primary-light-line { fill: none; stroke: #67bfbf; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary { fill: #bc98e5; }
+      .primary-tint { fill: #113a3a; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #34c1c1; }
+      .primary-shade-line { stroke: #118c8c; }
+      .primary-light-line { stroke: #9ae0df; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(30 24) scale(1.2)">
+      <path class="secondary" d="M62 4 A46 46 0 1 0 96 66 A36 36 0 1 1 62 4 Z" />
+    </g>
+    <path class="primary-tint" d="M36 200 C73 198 183 190 256 190 C329 190 439 198 476 200 L476 330 C439 328 329 320 256 320 C183 320 73 328 36 330Z" />
+    <path class="primary-line" stroke-width="14" d="M36 200 C73 198 183 190 256 190 C329 190 439 198 476 200" />
+    <path class="primary-line" stroke-width="14" d="M36 330 C73 328 183 320 256 320 C329 320 439 328 476 330" />
+    <path class="primary-shade-line" stroke-width="16" d="M36 265 C73 263 183 255 256 255 C329 255 439 263 476 265" />
+    <path class="primary-light-line" stroke-width="6" d="M36 262 C73 260 183 252 256 252 C329 252 439 260 476 262" />
+    <path class="down" d="M225 280H235V380H225ZM205 300H255V350H205Z" />
+    <path class="up-line" stroke-width="18" d="M270 380 C280 380 313 388 330 380 C347 372 362 343 370 330 C378 317 374 305 375 300" />
+    <path class="up" d="M380 270 L393 311 L354 304Z" />
+    <g transform="translate(180 40) scale(0.36)">
+      <path class="secondary" d="M50 0 L62 38 L100 50 L62 62 L50 100 L38 62 L0 50 L38 38Z" />
+    </g>
+    <g transform="translate(400 80) scale(0.3)">
+      <path class="secondary" d="M50 0 L62 38 L100 50 L62 62 L50 100 L38 62 L0 50 L38 38Z" />
+    </g>
+  </g>
+</svg>

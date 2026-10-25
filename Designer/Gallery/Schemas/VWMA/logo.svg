@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">VWMA schema logo for Designer</title>
+  <desc id="description">Price crosses a volume-weighted average that leans toward the heaviest bars.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .white { fill: #ffffff; }
+    .accent { fill: #8a70dd; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #027f5b; }
+    .primary-light-line { fill: none; stroke: #78bfa1; }
+    .neutral-line { fill: none; stroke: #27373d; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .white { fill: #16252a; }
+      .accent { fill: #b3a1fe; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #5ac299; }
+      .primary-light-line { stroke: #a6e0c6; }
+      .neutral-line { stroke: #e4eeeb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="pale" d="M40 430H74V470H40ZM86 410H120V470H86ZM132 320H166V470H132ZM178 420H212V470H178ZM224 440H258V470H224ZM270 300H304V470H270ZM316 410H350V470H316ZM362 430H396V470H362ZM408 380H442V470H408Z" />
+    <path class="primary-line" stroke-width="28" d="M36 260 C52 258 99 258 130 250 C161 242 187 215 220 210 C253 205 287 223 330 220 C373 217 452 195 476 190" />
+    <path class="primary-light-line" stroke-width="7" d="M36 254 C52 253 99 253 130 244 C161 236 187 209 220 204 C253 199 287 218 330 214 C373 211 452 189 476 184" />
+    <path class="neutral-line" stroke-width="14" d="M40 330 C55 325 100 308 130 300 C160 292 193 295 220 280 C247 265 267 232 290 210 C313 188 335 167 360 150 C385 133 427 117 440 110" />
+    <circle class="white" cx="290" cy="216" r="24" />
+    <circle class="accent" cx="290" cy="216" r="16" />
+    <rect class="up" x="400" y="30" width="76" height="44" rx="10" />
+  </g>
+</svg>

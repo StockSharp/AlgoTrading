@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">KDJ Expert Advisor schema logo for Designer</title>
+  <desc id="description">The K, D and J strands weave, and the volatile J line crosses zero.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .white { fill: #ffffff; }
+    .accent { fill: #c96805; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .secondary-line { fill: none; stroke: #7b59a1; }
+    .primary-line { fill: none; stroke: #107b7b; }
+    .accent-line { fill: none; stroke: #c96805; }
+    .accent-light-line { fill: none; stroke: #edb793; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .white { fill: #16252a; }
+      .accent { fill: #f49752; }
+      .neutral-line { stroke: #e4eeeb; }
+      .secondary-line { stroke: #bc98e5; }
+      .primary-line { stroke: #34c1c1; }
+      .accent-line { stroke: #f49752; }
+      .accent-light-line { stroke: #fdccac; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="32" y="60" width="448" height="392" rx="24" />
+    <path class="neutral-line" stroke-width="7" stroke-dasharray="14 10" d="M48 256 H464" />
+    <path class="secondary-line" stroke-width="14" d="M48 300 C65 303 116 323 150 320 C184 317 217 297 250 280 C283 263 314 233 350 220 C386 207 445 203 464 200" />
+    <path class="primary-line" stroke-width="18" d="M48 330 C65 330 116 342 150 330 C184 318 217 282 250 260 C283 238 314 215 350 200 C386 185 445 175 464 170" />
+    <path class="accent-line" stroke-width="22" d="M48 380 C62 383 103 408 130 400 C157 392 188 354 210 330 C232 306 242 284 260 256 C278 228 297 184 320 160 C343 136 376 115 400 110 C424 105 453 127 464 130" />
+    <path class="accent-light-line" stroke-width="6" d="M48 376 C62 379 103 404 130 396 C157 387 188 350 210 326 C232 302 242 280 260 252 C278 223 297 180 320 156 C343 131 376 111 400 106 C424 101 453 122 464 126" />
+    <circle class="white" cx="260" cy="256" r="23" />
+    <circle class="accent" cx="260" cy="256" r="15" />
+  </g>
+</svg>

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Stochastic Overbought Oversold schema logo for Designer</title>
+  <desc id="description">Stochastic %K drops through the oversold line and climbs through the overbought line.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .down-tint { fill: #ffdfdc; }
+    .up-tint { fill: #d5f0db; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .primary-line { fill: none; stroke: #765ba4; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .down-tint { fill: #4c2b28; }
+      .up-tint { fill: #203d28; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .down-line { stroke: #f47b74; }
+      .up-line { stroke: #72cf8e; }
+      .primary-line { stroke: #b69ae9; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="28" y="50" width="456" height="412" rx="24" />
+    <rect class="down-tint" x="28" y="50" width="456" height="124" rx="24" />
+    <rect class="up-tint" x="28" y="338" width="456" height="124" rx="24" />
+    <path class="pale" d="M28 150H484V362H28Z" />
+    <path class="down-line" stroke-width="7" stroke-dasharray="16 12" d="M44 150 H468" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M44 362 H468" />
+    <path class="primary-line" stroke-width="22" d="M48 260 L100 300 L140 280 L190 420 L230 380 L270 300 L310 200 L350 90 L400 120 L464 240" />
+    <circle class="white" cx="168" cy="362" r="24" />
+    <circle class="up" cx="168" cy="362" r="16" />
+    <circle class="white" cx="326" cy="150" r="24" />
+    <circle class="down" cx="326" cy="150" r="16" />
+  </g>
+</svg>

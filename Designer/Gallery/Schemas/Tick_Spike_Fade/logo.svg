@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Tick Spike Fade schema logo for Designer</title>
+  <desc id="description">One print spikes far from the tape and is faded back toward the reference close.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .neutral { fill: #27373d; }
+    .accent { fill: #c96805; }
+    .down { fill: #cb4644; }
+    .primary-line { fill: none; stroke: #107b7b; }
+    .down-line { fill: none; stroke: #cb4644; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .neutral { fill: #e4eeeb; }
+      .accent { fill: #f49752; }
+      .down { fill: #f47b74; }
+      .primary-line { stroke: #34c1c1; }
+      .down-line { stroke: #f47b74; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="20" y="300" width="472" height="70" rx="35" />
+    <path class="neutral" d="M50 335A10 10 0 1 0 70 335A10 10 0 1 0 50 335ZM90 335A10 10 0 1 0 110 335A10 10 0 1 0 90 335ZM130 335A10 10 0 1 0 150 335A10 10 0 1 0 130 335ZM170 335A10 10 0 1 0 190 335A10 10 0 1 0 170 335ZM370 335A10 10 0 1 0 390 335A10 10 0 1 0 370 335ZM410 335A10 10 0 1 0 430 335A10 10 0 1 0 410 335ZM450 335A10 10 0 1 0 470 335A10 10 0 1 0 450 335Z" />
+    <path class="accent" d="M246 330 L280 60 L314 330 Z" />
+    <circle class="accent" cx="280" cy="335" r="22" />
+    <path class="primary-line" stroke-width="8" stroke-dasharray="14 12" d="M40 250 H476" />
+    <path class="down-line" stroke-width="20" d="M330 90 C342 95 383 102 400 120 C417 138 426 181 430 200 C434 219 426 231 425 237" />
+    <path class="down" d="M420 270 L404 225 L448 232Z" />
+  </g>
+</svg>

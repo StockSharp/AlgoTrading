@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Ichimoku Tenkan Kijun Cross schema logo for Designer</title>
+  <desc id="description">A Tenkan-Kijun cross above the cloud is approved, and a fall back through the cloud ends it.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary-tint { fill: #f5e1f0; }
+    .down { fill: #cb4644; }
+    .secondary-line { fill: none; stroke: #945086; }
+    .secondary-shade-line { fill: none; stroke: #65335b; }
+    .secondary-light-line { fill: none; stroke: #d09ac3; }
+    .primary-line { fill: none; stroke: #007d70; }
+    .primary-light-line { fill: none; stroke: #6cc0b2; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .down-light-line { fill: none; stroke: #eeb3ad; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary-tint { fill: #412a3c; }
+      .down { fill: #f47b74; }
+      .secondary-line { stroke: #d88fc8; }
+      .secondary-shade-line { stroke: #9f6392; }
+      .secondary-light-line { stroke: #efc0e3; }
+      .primary-line { stroke: #40c2b0; }
+      .primary-light-line { stroke: #9de1d4; }
+      .up-line { stroke: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+      .down-light-line { stroke: #fdc9c4; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-tint" d="M36 320 C72 317 177 307 250 300 C323 293 438 283 476 280 L476 380 C438 385 323 400 250 410 C177 420 72 435 36 440Z" />
+    <path class="secondary-line" stroke-width="12" d="M36 320 C72 317 177 307 250 300 C323 293 438 283 476 280" />
+    <path class="secondary-shade-line" stroke-width="12" d="M36 440 C72 435 177 420 250 410 C323 400 438 385 476 380" />
+    <path class="secondary-line" stroke-width="18" d="M36 170 C52 173 96 185 130 190 C164 195 222 198 240 200" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 166 C52 170 96 181 130 186 C164 191 222 195 240 196" />
+    <path class="primary-line" stroke-width="18" d="M36 240 C52 233 96 215 130 200 C164 185 222 158 240 150" />
+    <path class="primary-light-line" stroke-width="6" d="M36 236 C52 230 96 211 130 196 C164 181 222 155 240 146" />
+    <path class="up-line" stroke-width="15" d="M240 110 L261 131 L300 86" />
+    <path class="down-line" stroke-width="20" d="M360 120 C367 137 388 185 400 220 C412 255 424 298 430 330 C436 362 436 397 437 410" />
+    <path class="down-light-line" stroke-width="6" d="M360 116 C367 133 388 181 400 216 C412 251 424 294 430 326 C436 358 436 393 437 406" />
+    <path class="down" d="M440 440 L413 402 L459 398Z" />
+  </g>
+</svg>

@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Low Vol Reversion schema logo for Designer</title>
+  <desc id="description">In a calm market price strays from its average and is drawn back.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .white { fill: #ffffff; }
+    .accent { fill: #019f68; }
+    .up { fill: #2e9052; }
+    .neutral { fill: #27373d; }
+    .pale { fill: #d4dfdc; }
+    .primary-line { fill: none; stroke: #9a5a12; }
+    .primary-light-line { fill: none; stroke: #d5a276; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .pale-line { fill: none; stroke: #d4dfdc; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .white { fill: #16252a; }
+      .accent { fill: #4fcc92; }
+      .up { fill: #72cf8e; }
+      .neutral { fill: #e4eeeb; }
+      .pale { fill: #3a4b50; }
+      .primary-line { stroke: #df9a5a; }
+      .primary-light-line { stroke: #f3c7a2; }
+      .neutral-line { stroke: #e4eeeb; }
+      .up-line { stroke: #72cf8e; }
+      .pale-line { stroke: #3a4b50; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-line" stroke-width="26" d="M36 200 C73 198 183 190 256 190 C329 190 439 198 476 200" />
+    <path class="primary-light-line" stroke-width="7" d="M36 195 C73 193 183 185 256 185 C329 185 439 193 476 195" />
+    <path class="neutral-line" stroke-width="14" d="M40 230 C52 235 87 243 110 260 C133 277 157 313 180 330 C203 347 230 357 250 360 C270 363 292 352 300 350" />
+    <circle class="white" cx="300" cy="350" r="24" />
+    <circle class="accent" cx="300" cy="350" r="16" />
+    <path class="up-line" stroke-width="20" d="M340 350 C348 345 377 337 390 320 C403 303 415 261 420 250 C425 239 420 253 420 254" />
+    <path class="up" d="M420 220 L442 262 L398 262Z" />
+    <g transform="translate(40 360) scale(1.4)">
+      <path class="up-line" stroke-width="16" d="M8 70 A42 42 0 0 1 29 34" />
+      <path class="pale-line" stroke-width="16" d="M37 30 A42 42 0 0 1 63 30" />
+      <path class="pale-line" stroke-width="16" d="M71 34 A42 42 0 0 1 92 70" />
+      <path class="neutral-line" stroke-width="9" d="M50 70 L18 57" />
+      <circle class="neutral" cx="50" cy="70" r="10" />
+    </g>
+    <path class="pale" d="M250 440H270V470H250ZM280 444H300V470H280ZM310 436H330V470H310ZM340 442H360V470H340ZM370 446H390V470H370ZM400 440H420V470H400ZM430 444H450V470H430Z" />
+  </g>
+</svg>

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Cross Timeframe MA Cross schema logo for Designer</title>
+  <desc id="description">An average from large candles crosses an average from the small candles inside them.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .up { fill: #2e9052; }
+    .secondary-line { fill: none; stroke: #a1532e; }
+    .secondary-light-line { fill: none; stroke: #dc9d81; }
+    .primary-line { fill: none; stroke: #05759f; }
+    .primary-light-line { fill: none; stroke: #74b8db; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .up { fill: #72cf8e; }
+      .secondary-line { stroke: #e7936c; }
+      .secondary-light-line { stroke: #f9c3ab; }
+      .primary-line { stroke: #54b7e7; }
+      .primary-light-line { stroke: #a3daf7; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="pale" d="M60 200H172V420H60ZM200 150H312V400H200ZM340 90H452V350H340Z" />
+    <path class="up" d="M82 340H90V420H82ZM74 360H98V400H74ZM112 300H120V380H112ZM104 320H128V360H104ZM142 250H150V340H142ZM134 270H158V320H134ZM222 330H230V396H222ZM214 344H238V380H214ZM252 260H260V360H252ZM244 280H268V344H244ZM282 210H290V300H282ZM274 232H298V290H274ZM362 240H370V320H362ZM354 260H378V300H354ZM392 160H400V270H392ZM384 190H408V260H384ZM422 120H430V210H422ZM414 140H438V200H414Z" />
+    <path class="secondary-line" stroke-width="24" d="M36 300 C63 300 127 312 200 300 C273 288 430 242 476 230" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 295 C63 295 127 307 200 295 C273 284 430 237 476 225" />
+    <path class="primary-line" stroke-width="18" d="M36 420 C60 410 131 388 180 360 C229 332 281 285 330 250 C379 215 452 167 476 150" />
+    <path class="primary-light-line" stroke-width="6" d="M36 416 C60 406 131 385 180 356 C229 328 281 281 330 246 C379 211 452 163 476 146" />
+  </g>
+</svg>

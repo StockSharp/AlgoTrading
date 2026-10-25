@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">MACD Zero Cross schema logo for Designer</title>
+  <desc id="description">The MACD line climbs through the zero axis from the red side to the green side.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down-tint { fill: #ffdfdc; }
+    .up-tint { fill: #d5f0db; }
+    .white { fill: #ffffff; }
+    .accent { fill: #cd568b; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .primary-line { fill: none; stroke: #3a6dad; }
+    .primary-light-line { fill: none; stroke: #89b1e3; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down-tint { fill: #4c2b28; }
+      .up-tint { fill: #203d28; }
+      .white { fill: #16252a; }
+      .accent { fill: #f589b6; }
+      .neutral-line { stroke: #e4eeeb; }
+      .primary-line { stroke: #78aef2; }
+      .primary-light-line { stroke: #b3d4ff; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="down-tint" d="M36 400 C50 403 93 427 120 420 C147 413 177 387 200 360 C223 333 247 273 256 256 L256 256 L36 256 Z" />
+    <path class="up-tint" d="M256 256 C268 240 306 183 330 160 C354 137 376 125 400 120 C424 115 463 128 476 130 L476 256 Z" />
+    <path class="neutral-line" stroke-width="12" d="M30 256 H482" />
+    <path class="primary-line" stroke-width="28" d="M36 400 C50 403 93 427 120 420 C147 413 177 387 200 360 C223 333 234 289 256 256 C278 223 306 183 330 160 C354 137 376 125 400 120 C424 115 463 128 476 130" />
+    <path class="primary-light-line" stroke-width="7" d="M36 394 C50 398 93 421 120 414 C147 408 177 382 200 354 C223 327 234 284 256 250 C278 217 306 177 330 154 C354 132 376 119 400 114 C424 109 463 123 476 124" />
+    <circle class="white" cx="256" cy="256" r="26" />
+    <circle class="accent" cx="256" cy="256" r="18" />
+  </g>
+</svg>

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Super Trend schema logo for Designer</title>
+  <desc id="description">A Supertrend stair trails under the price and switches above it when the close crosses.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .white { fill: #ffffff; }
+    .accent { fill: #099b8f; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .neutral-light-line { fill: none; stroke: #62777e; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .white { fill: #16252a; }
+      .accent { fill: #12ccbc; }
+      .neutral-line { stroke: #e4eeeb; }
+      .neutral-light-line { stroke: #ffffff; }
+      .up-line { stroke: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="neutral-line" stroke-width="22" d="M36 330 C47 322 79 285 100 280 C121 275 138 313 160 300 C182 287 207 225 230 200 C253 175 278 155 300 150 C322 145 340 145 360 170 C380 195 401 268 420 300 C439 332 467 350 476 360" />
+    <path class="neutral-light-line" stroke-width="6" d="M36 326 C47 317 79 281 100 276 C121 271 138 309 160 296 C182 282 207 221 230 196 C253 171 278 151 300 146 C322 141 340 141 360 166 C380 191 401 264 420 296 C439 327 467 346 476 356" />
+    <path class="up-line" stroke-width="18" d="M36 400 L116 400 L116 360 L196 360 L196 290 L286 290 L286 230 L326 230 L326 230" />
+    <path class="down-line" stroke-width="18" d="M340 110 L410 110 L410 150 L476 150 L476 150" />
+    <circle class="white" cx="396" cy="250" r="24" />
+    <circle class="accent" cx="396" cy="250" r="16" />
+  </g>
+</svg>

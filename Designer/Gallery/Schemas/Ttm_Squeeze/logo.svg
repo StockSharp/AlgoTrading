@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">TTM Squeeze schema logo for Designer</title>
+  <desc id="description">Bands squeeze a spring tight, and the release fires as the squeeze dots turn green.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .accent { fill: #d55753; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #107a84; }
+    .secondary-line { fill: none; stroke: #9b5916; }
+    .accent-line { fill: none; stroke: #d55753; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .accent { fill: #fe8b83; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #34bfcd; }
+      .secondary-line { stroke: #e0995c; }
+      .accent-line { stroke: #fe8b83; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-line" stroke-width="14" d="M36 120 C150 120 180 210 256 210 C330 210 360 120 476 120 M36 392 C150 392 180 302 256 302 C330 302 360 392 476 392" />
+    <g transform="translate(186 216) scale(1.4)">
+      <path class="secondary-line" stroke-width="9" d="M0 50 L9 14 L18 86 L27 14 L36 86 L45 14 L55 86 L64 14 L73 86 L82 14 L91 86 L100 50" />
+    </g>
+    <path class="accent-line" stroke-width="18" d="M256 200 L256 90" />
+    <path class="accent" d="M256 60 L276 98 L236 98Z" />
+    <path class="down" d="M47 450A13 13 0 1 0 73 450A13 13 0 1 0 47 450ZM97 450A13 13 0 1 0 123 450A13 13 0 1 0 97 450ZM147 450A13 13 0 1 0 173 450A13 13 0 1 0 147 450ZM197 450A13 13 0 1 0 223 450A13 13 0 1 0 197 450Z" />
+    <path class="up" d="M287 450A13 13 0 1 0 313 450A13 13 0 1 0 287 450ZM337 450A13 13 0 1 0 363 450A13 13 0 1 0 337 450ZM387 450A13 13 0 1 0 413 450A13 13 0 1 0 387 450ZM437 450A13 13 0 1 0 463 450A13 13 0 1 0 437 450Z" />
+  </g>
+</svg>

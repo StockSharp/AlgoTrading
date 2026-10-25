@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Fractal Trailing Stop schema logo for Designer</title>
+  <desc id="description">Fractal arrowheads become stop steps that only move up, and breaking them flips the position.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .neutral-light-line { fill: none; stroke: #62777e; }
+    .accent-line { fill: none; stroke: #c96805; }
+    .down-line { fill: none; stroke: #cb4644; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .neutral-line { stroke: #e4eeeb; }
+      .neutral-light-line { stroke: #ffffff; }
+      .accent-line { stroke: #f49752; }
+      .down-line { stroke: #f47b74; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="neutral-line" stroke-width="20" d="M36 360 C45 350 74 305 90 300 C106 295 113 342 130 330 C147 318 172 240 190 230 C208 220 222 280 240 270 C258 260 282 180 300 170 C318 160 335 213 350 210 C365 207 372 130 390 150 C408 170 448 300 460 330" />
+    <path class="neutral-light-line" stroke-width="6" d="M36 356 C45 346 74 301 90 296 C106 291 113 338 130 326 C147 314 172 236 190 226 C208 216 222 276 240 266 C258 256 282 176 300 166 C318 156 335 209 350 206 C365 203 372 126 390 146 C408 166 448 296 460 326" />
+    <path class="accent-line" stroke-width="16" d="M120 360 L230 360 L230 264 L340 264 L340 204 L450 204 L450 204" />
+    <path class="up" d="M130 352 L144 382 L116 382Z" />
+    <path class="up" d="M240 292 L254 322 L226 322Z" />
+    <path class="up" d="M350 232 L364 262 L336 262Z" />
+    <path class="down" d="M300 140 L286 110 L314 110Z" />
+    <path class="down-line" stroke-width="18" d="M456 380 L456 440" />
+    <path class="down" d="M456 470 L436 432 L476 432Z" />
+  </g>
+</svg>

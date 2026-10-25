@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Basket Vector Trend schema logo for Designer</title>
+  <desc id="description">A basket carries two coins while a synthetic trend vector points the way for both.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary { fill: #307e46; }
+    .primary-light { fill: #87be92; }
+    .primary-shade { fill: #1b552c; }
+    .secondary { fill: #a44f42; }
+    .secondary-light { fill: #df9a8e; }
+    .secondary-shade { fill: #703229; }
+    .accent { fill: #4e82e5; }
+    .secondary-shade-line { fill: none; stroke: #703229; }
+    .accent-line { fill: none; stroke: #4e82e5; }
+    .accent-light-line { fill: none; stroke: #a8c5f9; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary { fill: #73bf84; }
+      .primary-light { fill: #b1dfb9; }
+      .primary-shade { fill: #4b8b5a; }
+      .secondary { fill: #ea8e7f; }
+      .secondary-light { fill: #fcc1b6; }
+      .secondary-shade { fill: #ae6256; }
+      .accent { fill: #87b1fd; }
+      .secondary-shade-line { stroke: #ae6256; }
+      .accent-line { stroke: #87b1fd; }
+      .accent-light-line { stroke: #c3d8ff; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(140 228) scale(1.1)">
+      <circle class="primary" cx="50" cy="50" r="50" />
+      <circle class="primary-light" cx="50" cy="50" r="36" />
+      <path class="primary-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+    <g transform="translate(262 218) scale(1.1)">
+      <circle class="secondary" cx="50" cy="50" r="50" />
+      <circle class="secondary-light" cx="50" cy="50" r="36" />
+      <path class="secondary-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+    <g transform="translate(106 264) scale(3)">
+      <path class="secondary-shade-line" stroke-width="9" d="M18 46 C18 4 82 4 82 46" />
+      <path class="secondary" d="M2 42 H98 L86 98 H14 Z" />
+      <path class="secondary-shade" d="M4 54H96V61H4ZM8 72H92V79H8ZM30 42H37V98H30ZM63 42H70V98H63Z" />
+    </g>
+    <path class="accent-line" stroke-width="28" d="M46 210 C72 198 153 159 200 140 C247 121 292 109 330 96 C368 83 413 69 430 63" />
+    <path class="accent-light-line" stroke-width="7" d="M46 204 C72 193 153 153 200 134 C247 115 292 103 330 90 C368 78 413 63 430 58" />
+    <path class="accent" d="M470 50 L427 98 L407 37Z" />
+  </g>
+</svg>

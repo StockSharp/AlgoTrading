@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Arbitrage schema logo for Designer</title>
+  <desc id="description">Two coins on a tipped balance: the light one is bought and the heavy one sold.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .neutral { fill: #27373d; }
+    .primary { fill: #945086; }
+    .primary-light { fill: #d09ac3; }
+    .primary-shade { fill: #65335b; }
+    .secondary { fill: #107a84; }
+    .secondary-light { fill: #67bec7; }
+    .secondary-shade { fill: #075259; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .neutral { fill: #e4eeeb; }
+      .primary { fill: #d88fc8; }
+      .primary-light { fill: #efc0e3; }
+      .primary-shade { fill: #9f6392; }
+      .secondary { fill: #34bfcd; }
+      .secondary-light { fill: #9adfe7; }
+      .secondary-shade { fill: #118a95; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .neutral-line { stroke: #e4eeeb; }
+      .up-line { stroke: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="neutral" d="M256 236 L300 440 H212 ZM186 436H326V456H186Z" />
+    <path class="neutral-line" stroke-width="18" d="M66 196 L446 276" />
+    <circle class="neutral" cx="256" cy="236" r="18" />
+    <path class="neutral-line" stroke-width="8" d="M86 200 V242 M426 272 V314" />
+    <g transform="translate(26 236) scale(1.2)">
+      <circle class="primary" cx="50" cy="50" r="50" />
+      <circle class="primary-light" cx="50" cy="50" r="36" />
+      <path class="primary-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+    <g transform="translate(366 312) scale(1.2)">
+      <circle class="secondary" cx="50" cy="50" r="50" />
+      <circle class="secondary-light" cx="50" cy="50" r="36" />
+      <path class="secondary-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+    <path class="up-line" stroke-width="22" d="M86 186 L86 97" />
+    <path class="up" d="M86 60 L110 106 L62 106Z" />
+    <path class="down-line" stroke-width="22" d="M426 140 L426 225" />
+    <path class="down" d="M426 262 L402 216 L450 216Z" />
+  </g>
+</svg>

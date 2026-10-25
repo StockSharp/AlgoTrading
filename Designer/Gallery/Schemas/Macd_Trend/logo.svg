@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">MACD Trend schema logo for Designer</title>
+  <desc id="description">The MACD line crosses its signal line as the histogram flips from red to green.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .white { fill: #ffffff; }
+    .accent { fill: #d55753; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .secondary-line { fill: none; stroke: #9b5916; }
+    .primary-line { fill: none; stroke: #107a84; }
+    .primary-light-line { fill: none; stroke: #67bec7; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .white { fill: #16252a; }
+      .accent { fill: #fe8b83; }
+      .neutral-line { stroke: #e4eeeb; }
+      .secondary-line { stroke: #e0995c; }
+      .primary-line { stroke: #34bfcd; }
+      .primary-light-line { stroke: #9adfe7; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="neutral-line" stroke-width="7" d="M30 300 H482" />
+    <path class="down" d="M48 300H84V340H48ZM96 300H132V370H96ZM144 300H180V360H144ZM192 300H228V330H192Z" />
+    <path class="up" d="M240 270H276V300H240ZM288 240H324V300H288ZM336 210H372V300H336ZM384 190H420V300H384ZM432 180H468V300H432Z" />
+    <path class="secondary-line" stroke-width="16" d="M40 330 C60 330 124 342 160 330 C196 318 223 283 256 260 C289 237 323 207 360 190 C397 173 457 165 476 160" />
+    <path class="primary-line" stroke-width="26" d="M40 380 C60 377 124 380 160 360 C196 340 223 295 256 260 C289 225 323 177 360 150 C397 123 457 108 476 100" />
+    <path class="primary-light-line" stroke-width="7" d="M40 375 C60 371 124 375 160 355 C196 335 223 290 256 255 C289 220 323 171 360 145 C397 118 457 103 476 95" />
+    <circle class="white" cx="256" cy="262" r="25" />
+    <circle class="accent" cx="256" cy="262" r="17" />
+  </g>
+</svg>

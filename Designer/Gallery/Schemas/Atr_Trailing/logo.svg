@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">ATR Trailing schema logo for Designer</title>
+  <desc id="description">A ratcheting stair follows the rising price and closes the trade when price falls back through it.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .accent-line { fill: none; stroke: #ba5db3; }
+    .primary-line { fill: none; stroke: #a25232; }
+    .primary-light-line { fill: none; stroke: #dd9c84; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .accent-line { stroke: #e38fdb; }
+      .primary-line { stroke: #e89270; }
+      .primary-light-line { stroke: #fac3ad; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="accent-line" stroke-width="18" d="M36 400 L116 400 L116 360 L186 360 L186 310 L256 310 L256 270 L326 270 L326 210 L406 210 L406 210" />
+    <path class="primary-line" stroke-width="28" d="M36 330 C48 325 88 313 110 300 C132 287 148 263 170 250 C192 237 218 233 240 220 C262 207 282 185 300 170 C318 155 333 132 350 130 C367 128 385 135 400 160 C415 185 433 260 440 280" />
+    <path class="primary-light-line" stroke-width="7" d="M36 324 C48 319 88 308 110 294 C132 281 148 258 170 244 C192 231 218 228 240 214 C262 201 282 179 300 164 C318 149 333 126 350 124 C367 123 385 129 400 154 C415 179 433 254 440 274" />
+    <path class="accent-line" stroke-width="14" d="M416 276 L464 324 M464 276 L416 324" />
+  </g>
+</svg>

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Trailing Stop schema logo for Designer</title>
+  <desc id="description">An EMA crossover hands the trade to a protection shield between a target and a stop.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary { fill: #6660ab; }
+    .secondary-line { fill: none; stroke: #826905; }
+    .secondary-light-line { fill: none; stroke: #c1ad6e; }
+    .primary-line { fill: none; stroke: #6660ab; }
+    .primary-light-line { fill: none; stroke: #a8a7e2; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .white-line { fill: none; stroke: #ffffff; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary { fill: #a3a0f1; }
+      .secondary-line { stroke: #c5a84d; }
+      .secondary-light-line { stroke: #e1d09d; }
+      .primary-line { stroke: #a3a0f1; }
+      .primary-light-line { stroke: #cbcbfe; }
+      .up-line { stroke: #72cf8e; }
+      .neutral-line { stroke: #e4eeeb; }
+      .down-line { stroke: #f47b74; }
+      .white-line { stroke: #16252a; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="24" d="M36 220 C52 225 99 237 130 250 C161 263 205 292 220 300" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 215 C52 220 99 232 130 245 C161 259 205 287 220 295" />
+    <path class="primary-line" stroke-width="24" d="M36 330 C52 323 99 307 130 290 C161 273 205 240 220 230" />
+    <path class="primary-light-line" stroke-width="6" d="M36 325 C52 319 99 302 130 285 C161 269 205 235 220 225" />
+    <path class="up-line" stroke-width="10" stroke-dasharray="16 12" d="M220 110 H476" />
+    <path class="neutral-line" stroke-width="10" d="M220 256 H476" />
+    <path class="down-line" stroke-width="10" stroke-dasharray="16 12" d="M220 400 H476" />
+    <g transform="translate(300 150) scale(1.5)">
+      <path class="primary" d="M50 2 L92 16 V46 C92 72 74 90 50 99 C26 90 8 72 8 46 V16 Z" />
+      <path class="white-line" stroke-width="11" d="M30 50 L45 65 L71 36" />
+    </g>
+  </g>
+</svg>

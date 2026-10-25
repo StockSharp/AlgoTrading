@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">MA Crossover schema logo for Designer</title>
+  <desc id="description">A fast ribbon crosses over a slow one with a stop shield waiting below.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary { fill: #1b72a8; }
+    .down { fill: #cb4644; }
+    .secondary-line { fill: none; stroke: #a34c56; }
+    .secondary-light-line { fill: none; stroke: #de989d; }
+    .primary-line { fill: none; stroke: #1b72a8; }
+    .primary-light-line { fill: none; stroke: #7db5df; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .white-line { fill: none; stroke: #ffffff; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary { fill: #64b3ed; }
+      .down { fill: #f47b74; }
+      .secondary-line { stroke: #ea8c93; }
+      .secondary-light-line { stroke: #fcbfc2; }
+      .primary-line { stroke: #64b3ed; }
+      .primary-light-line { stroke: #a9d7fc; }
+      .down-line { stroke: #f47b74; }
+      .white-line { stroke: #16252a; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="34" d="M36 130 C60 137 136 148 180 170 C224 192 251 233 300 260 C349 287 447 318 476 330" />
+    <path class="secondary-light-line" stroke-width="9" d="M36 123 C60 130 136 142 180 163 C224 185 251 227 300 253 C349 280 447 312 476 323" />
+    <path class="primary-line" stroke-width="38" d="M36 400 C60 390 136 370 180 340 C224 310 260 257 300 220 C340 183 398 138 420 120 C442 102 428 114 430 113" />
+    <path class="primary-light-line" stroke-width="10" d="M36 392 C60 382 136 362 180 332 C224 302 260 249 300 212 C340 176 398 130 420 112 C442 95 428 107 430 106" />
+    <path class="primary" d="M476 80 L440 160 L389 89Z" />
+    <path class="down-line" stroke-width="10" stroke-dasharray="18 14" d="M120 448 H380" />
+    <g transform="translate(384 380) scale(1.1)">
+      <path class="down" d="M50 2 L92 16 V46 C92 72 74 90 50 99 C26 90 8 72 8 46 V16 Z" />
+      <path class="white-line" stroke-width="11" d="M30 50 L45 65 L71 36" />
+    </g>
+  </g>
+</svg>

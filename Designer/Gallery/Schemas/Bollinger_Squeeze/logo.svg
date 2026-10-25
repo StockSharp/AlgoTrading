@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Bollinger Squeeze schema logo for Designer</title>
+  <desc id="description">The bands pinch into a waist and price bursts out through the upper band.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-tint { fill: #e1ecd8; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #52792c; }
+    .primary-shade-line { fill: none; stroke: #355119; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .up-light-line { fill: none; stroke: #9dd4ab; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-tint { fill: #2a381f; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #90ba6c; }
+      .primary-shade-line { stroke: #648746; }
+      .up-line { stroke: #72cf8e; }
+      .up-light-line { stroke: #c1eacb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-tint" d="M36 96 C58 113 134 179 170 200 C206 221 223 221 250 222 C277 223 292 225 330 204 C368 183 452 114 476 96 L476 416 C452 398 368 329 330 308 C292 287 277 289 250 290 C223 291 206 291 170 312 C134 333 58 399 36 416Z" />
+    <path class="primary-line" stroke-width="16" d="M36 96 C58 113 134 179 170 200 C206 221 223 221 250 222 C277 223 292 225 330 204 C368 183 452 114 476 96" />
+    <path class="primary-line" stroke-width="16" d="M36 416 C58 399 134 333 170 312 C206 291 223 291 250 290 C277 289 292 287 330 308 C368 329 452 398 476 416" />
+    <path class="primary-shade-line" stroke-width="10" stroke-dasharray="18 14" d="M36 256 C58 256 134 256 170 256 C206 256 223 256 250 256 C277 256 292 256 330 256 C368 256 452 256 476 256" />
+    <path class="up-line" stroke-width="28" d="M60 256 C90 256 195 262 240 256 C285 250 303 241 330 220 C357 199 384 151 400 130 C416 109 421 100 426 94" />
+    <path class="up-light-line" stroke-width="7" d="M60 250 C90 250 195 256 240 250 C285 244 303 235 330 214 C357 193 384 145 400 124 C416 103 421 95 426 89" />
+    <path class="up" d="M450 60 L444 124 L391 87Z" />
+  </g>
+</svg>

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Hull MA Trend schema logo for Designer</title>
+  <desc id="description">A fast, smooth Hull curve turns up past a slope threshold.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary { fill: #05759f; }
+    .accent-light { fill: #86d5cb; }
+    .primary-line { fill: none; stroke: #05759f; }
+    .primary-light-line { fill: none; stroke: #74b8db; }
+    .accent-line { fill: none; stroke: #099b8f; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary { fill: #54b7e7; }
+      .accent-light { fill: #a3e7dd; }
+      .primary-line { stroke: #54b7e7; }
+      .primary-light-line { stroke: #a3daf7; }
+      .accent-line { stroke: #12ccbc; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-line" stroke-width="34" d="M36 200 C50 217 93 277 120 300 C147 323 173 340 200 340 C227 340 253 325 280 300 C307 275 337 222 360 190 C383 158 410 123 420 110" />
+    <path class="primary-light-line" stroke-width="9" d="M36 193 C50 210 93 270 120 293 C147 317 173 333 200 333 C227 333 253 318 280 293 C307 268 337 215 360 183 C383 152 410 117 420 103" />
+    <path class="primary" d="M470 50 L449 124 L401 83Z" />
+    <path class="accent-light" d="M290 400 L430 400 L430 220Z" />
+    <path class="accent-line" stroke-width="10" d="M290 400 H430 V220" />
+  </g>
+</svg>

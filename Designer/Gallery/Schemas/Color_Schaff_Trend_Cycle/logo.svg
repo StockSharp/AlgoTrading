@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Color Schaff Trend Cycle schema logo for Designer</title>
+  <desc id="description">A flat-topped cycle wave climbs through its upper level above positive MACD bars.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .primary-tint { fill: #dbe9fc; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #3a6dad; }
+    .secondary-line { fill: none; stroke: #886605; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .primary-tint { fill: #23344a; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #78aef2; }
+      .secondary-line { stroke: #cca54e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="32" y="40" width="448" height="300" rx="24" />
+    <rect class="primary-tint" x="32" y="40" width="448" height="94" rx="24" />
+    <rect class="primary-tint" x="32" y="246" width="448" height="94" rx="24" />
+    <path class="pale" d="M32 110H480V270H32Z" />
+    <path class="primary-line" stroke-width="7" stroke-dasharray="16 12" d="M48 110 H464" />
+    <path class="primary-line" stroke-width="7" stroke-dasharray="16 12" d="M48 270 H464" />
+    <path class="secondary-line" stroke-width="28" d="M48 300 C120 300 120 296 160 296 C210 296 220 80 270 80 C330 80 330 84 360 84 C410 84 410 300 464 300" />
+    <circle class="white" cx="248" cy="110" r="26" />
+    <circle class="up" cx="248" cy="110" r="18" />
+    <path class="up" d="M48 440H88V470H48ZM102 420H142V470H102ZM156 396H196V470H156ZM210 380H250V470H210ZM264 374H304V470H264ZM318 386H358V470H318ZM372 404H412V470H372ZM426 420H466V470H426Z" />
+  </g>
+</svg>

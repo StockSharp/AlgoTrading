@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Session Window Breakout schema logo for Designer</title>
+  <desc id="description">A breakout counts only inside the open window of the trading day.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary-tint { fill: #efe8d2; }
+    .secondary { fill: #826905; }
+    .up { fill: #2e9052; }
+    .pale { fill: #d4dfdc; }
+    .primary-line { fill: none; stroke: #6660ab; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .accent-line { fill: none; stroke: #0a999f; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary-tint { fill: #3b3216; }
+      .secondary { fill: #c5a84d; }
+      .up { fill: #72cf8e; }
+      .pale { fill: #3a4b50; }
+      .primary-line { stroke: #a3a0f1; }
+      .up-line { stroke: #72cf8e; }
+      .accent-line { stroke: #0cc9d1; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-line" stroke-width="12" stroke-dasharray="18 12" d="M36 170 H476" />
+    <path class="primary-line" stroke-width="12" stroke-dasharray="18 12" d="M36 360 H476" />
+    <rect class="secondary-tint" x="220" y="24" width="150" height="464" rx="16" />
+    <path class="secondary" d="M220 24H370V38H220ZM220 474H370V488H220ZM288 24H302V488H288Z" />
+    <path class="up" d="M256 120H264V320H256ZM237 140H283V300H237Z" />
+    <path class="up-line" stroke-width="18" d="M330 260 L330 110" />
+    <path class="up" d="M330 80 L350 118 L310 118Z" />
+    <path class="pale" d="M106 120H114V320H106ZM87 150H133V300H87Z" />
+    <path class="accent-line" stroke-width="10" d="M92 62 L128 98 M128 62 L92 98" />
+  </g>
+</svg>

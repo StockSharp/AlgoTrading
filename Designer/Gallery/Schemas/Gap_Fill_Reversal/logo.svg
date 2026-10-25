@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Gap Fill Reversal schema logo for Designer</title>
+  <desc id="description">A candle opens across a gap and is traded back down to fill it.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .accent-light { fill: #83d4d8; }
+    .down { fill: #cb4644; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .secondary-line { fill: none; stroke: #826905; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .accent-light { fill: #a0e6ea; }
+      .down { fill: #f47b74; }
+      .neutral-line { stroke: #e4eeeb; }
+      .down-line { stroke: #f47b74; }
+      .secondary-line { stroke: #c5a84d; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="up" d="M113 260H127V400H113ZM85 290H155V380H85Z" />
+    <rect class="accent-light" x="160" y="170" width="230" height="120" rx="6" />
+    <path class="down" d="M293 150H307V300H293ZM265 170H335V270H265Z" />
+    <path class="neutral-line" stroke-width="8" stroke-dasharray="14 12" d="M90 290 H476" />
+    <path class="down-line" stroke-width="20" d="M360 160 C370 165 407 177 420 190 C433 203 433 230 436 238" />
+    <path class="down" d="M446 270 L412 237 L454 223Z" />
+    <path class="secondary-line" stroke-width="12" stroke-dasharray="18 14" d="M36 440 C73 437 183 421 256 420 C329 419 439 430 476 432" />
+  </g>
+</svg>

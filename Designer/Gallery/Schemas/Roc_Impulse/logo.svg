@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">ROC Impulse schema logo for Designer</title>
+  <desc id="description">Momentum pulses through the zero line, flipping the position on every impulse.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .primary-line { fill: none; stroke: #107a84; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .neutral-line { stroke: #e4eeeb; }
+      .primary-line { stroke: #34bfcd; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="neutral-line" stroke-width="10" d="M30 256 H482" />
+    <path class="primary-line" stroke-width="16" d="M36 256 L80 256 L100 120 L124 330 L150 256 L210 256 L230 390 L254 160 L280 256 L340 256 L360 100 L384 330 L410 256 L476 256" />
+    <circle class="white" cx="108" cy="200" r="21" />
+    <circle class="up" cx="108" cy="200" r="13" />
+    <circle class="white" cx="238" cy="330" r="21" />
+    <circle class="down" cx="238" cy="330" r="13" />
+    <circle class="white" cx="368" cy="190" r="21" />
+    <circle class="up" cx="368" cy="190" r="13" />
+  </g>
+</svg>

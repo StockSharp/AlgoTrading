@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Standard Deviation schema logo for Designer</title>
+  <desc id="description">A deviation curve hangs over the price, which rebounds from its low line.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary-tint { fill: #f1e7d2; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .secondary-line { fill: none; stroke: #886605; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .primary-line { fill: none; stroke: #3a6dad; }
+    .primary-light-line { fill: none; stroke: #89b1e3; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary-tint { fill: #3d3116; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .secondary-line { stroke: #cca54e; }
+      .down-line { stroke: #f47b74; }
+      .up-line { stroke: #72cf8e; }
+      .primary-line { stroke: #78aef2; }
+      .primary-light-line { stroke: #b3d4ff; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-tint" d="M56 178 C62 178 78 177 89 173 C100 170 112 167 123 160 C134 153 145 143 156 131 C167 120 178 103 189 89 C200 75 212 57 223 48 C234 38 245 30 256 30 C267 30 278 38 289 48 C300 57 312 75 323 89 C334 103 345 120 356 131 C367 143 378 153 389 160 C400 167 412 170 423 173 C434 177 450 178 456 178Z" />
+    <path class="secondary-line" stroke-width="10" d="M56 178 C62 178 78 177 89 173 C100 170 112 167 123 160 C134 153 145 143 156 131 C167 120 178 103 189 89 C200 75 212 57 223 48 C234 38 245 30 256 30 C267 30 278 38 289 48 C300 57 312 75 323 89 C334 103 345 120 356 131 C367 143 378 153 389 160 C400 167 412 170 423 173 C434 177 450 178 456 178" />
+    <path class="down-line" stroke-width="9" stroke-dasharray="14 12" d="M36 230 H476" />
+    <path class="up-line" stroke-width="9" stroke-dasharray="14 12" d="M36 420 H476" />
+    <path class="primary-line" stroke-width="24" d="M40 280 C53 288 93 308 120 330 C147 352 177 395 200 410 C223 425 238 428 260 420 C282 412 303 380 330 360 C357 340 405 310 420 300" />
+    <path class="primary-light-line" stroke-width="6" d="M40 275 C53 284 93 304 120 325 C147 347 177 390 200 405 C223 420 238 424 260 415 C282 407 303 375 330 355 C357 335 405 305 420 295" />
+    <circle class="white" cx="236" cy="420" r="24" />
+    <circle class="up" cx="236" cy="420" r="16" />
+    <path class="up-line" stroke-width="18" d="M420 300 L451 263" />
+    <path class="up" d="M470 240 L461 282 L431 256Z" />
+  </g>
+</svg>

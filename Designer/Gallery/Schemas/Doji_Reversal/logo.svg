@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Doji Reversal schema logo for Designer</title>
+  <desc id="description">A thin doji cross after two falling candles turns the path back up.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .accent { fill: #c96805; }
+    .up { fill: #2e9052; }
+    .secondary-line { fill: none; stroke: #7b59a1; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .accent { fill: #f49752; }
+      .up { fill: #72cf8e; }
+      .secondary-line { stroke: #bc98e5; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="12" stroke-dasharray="20 14" d="M36 214 C72 212 177 204 250 200 C323 196 438 190 476 188" />
+    <path class="down" d="M80 100H92V250H80ZM56 120H116V230H56ZM170 196H182V336H170ZM146 214H206V316H146Z" />
+    <path class="accent" d="M263 262H277V446H263ZM222 348H318V362H222Z" />
+    <path class="up-line" stroke-width="24" d="M320 340 C330 332 363 313 380 290 C397 267 410 225 420 200 C430 175 435 149 438 139" />
+    <path class="up" d="M450 100 L461 156 L410 141Z" />
+  </g>
+</svg>

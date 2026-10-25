@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Scheduled Hour SMA Cross schema logo for Designer</title>
+  <desc id="description">Two averages set the trend, and the clock at noon admits the entry.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-shade { fill: #355119; }
+    .white { fill: #ffffff; }
+    .accent { fill: #d16022; }
+    .pale { fill: #d4dfdc; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .secondary-line { fill: none; stroke: #6c5ea9; }
+    .secondary-light-line { fill: none; stroke: #ada5e1; }
+    .primary-line { fill: none; stroke: #52792c; }
+    .primary-light-line { fill: none; stroke: #9aba81; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-shade { fill: #648746; }
+      .white { fill: #16252a; }
+      .accent { fill: #f99262; }
+      .pale { fill: #3a4b50; }
+      .neutral-line { stroke: #e4eeeb; }
+      .secondary-line { stroke: #aa9eee; }
+      .secondary-light-line { stroke: #d0cafd; }
+      .primary-line { stroke: #90ba6c; }
+      .primary-light-line { stroke: #c0dbac; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(156 20) scale(2)">
+      <circle class="primary-shade" cx="50" cy="50" r="50" />
+      <circle class="white" cx="50" cy="50" r="39" />
+      <path class="primary-shade" d="M47 14H53V24H47ZM47 76H53V86H47ZM14 47H24V53H14ZM76 47H86V53H76Z" />
+      <path class="neutral-line" stroke-width="8" d="M50 50 L50 30 M50 50 L50 20" />
+      <circle class="accent" cx="50" cy="50" r="7" />
+    </g>
+    <path class="secondary-line" stroke-width="24" d="M36 310 C57 313 116 318 160 330 C204 342 247 365 300 380 C353 395 447 413 476 420" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 305 C57 309 116 314 160 325 C204 337 247 360 300 375 C353 390 447 409 476 415" />
+    <path class="primary-line" stroke-width="24" d="M36 440 C57 433 116 417 160 400 C204 383 247 358 300 340 C353 322 447 298 476 290" />
+    <path class="primary-light-line" stroke-width="6" d="M36 435 C57 429 116 412 160 395 C204 379 247 354 300 335 C353 317 447 294 476 285" />
+    <path class="pale" d="M330 464H344V480H330ZM350 464H364V480H350ZM370 464H384V480H370ZM390 464H404V480H390ZM410 464H424V480H410ZM430 464H444V480H430ZM450 464H464V480H450ZM470 464H484V480H470Z" />
+  </g>
+</svg>

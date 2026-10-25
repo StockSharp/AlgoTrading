@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Trade By Time schema logo for Designer</title>
+  <desc id="description">A clock and a calendar decide when the trade opens and when it closes.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-shade { fill: #6b314d; }
+    .white { fill: #ffffff; }
+    .accent { fill: #2389e2; }
+    .primary { fill: #9d4d73; }
+    .pale { fill: #d4dfdc; }
+    .neutral { fill: #27373d; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-shade { fill: #a76080; }
+      .white { fill: #16252a; }
+      .accent { fill: #71b6fd; }
+      .primary { fill: #e28cb2; }
+      .pale { fill: #3a4b50; }
+      .neutral { fill: #e4eeeb; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .neutral-line { stroke: #e4eeeb; }
+      .up-line { stroke: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(30 30) scale(1.6)">
+      <circle class="primary-shade" cx="50" cy="50" r="50" />
+      <circle class="white" cx="50" cy="50" r="39" />
+      <path class="primary-shade" d="M47 14H53V24H47ZM47 76H53V86H47ZM14 47H24V53H14ZM76 47H86V53H76Z" />
+      <path class="neutral-line" stroke-width="8" d="M50 50 L67 40 M50 50 L50 20" />
+      <circle class="accent" cx="50" cy="50" r="7" />
+    </g>
+    <g transform="translate(330 40) scale(1.4)">
+      <rect class="primary" x="4" y="12" width="92" height="84" rx="12" />
+      <rect class="white" x="10" y="34" width="80" height="56" rx="6" />
+      <path class="pale" d="M14 38H29V51H14ZM33 38H48V51H33ZM52 38H67V51H52ZM71 38H86V51H71ZM14 55H29V69H14ZM33 55H48V69H33ZM71 55H86V69H71ZM14 73H29V86H14ZM33 73H48V86H33ZM52 73H67V86H52ZM71 73H86V86H71Z" />
+      <path class="accent" d="M52 55H67V69H52Z" />
+      <path class="neutral" d="M24 2H34V22H24ZM66 2H76V22H66Z" />
+    </g>
+    <rect class="pale" x="36" y="300" width="440" height="44" rx="22" />
+    <path class="up" d="M170 322A30 30 0 1 0 230 322A30 30 0 1 0 170 322Z" />
+    <path class="down" d="M270 322A30 30 0 1 0 330 322A30 30 0 1 0 270 322Z" />
+    <path class="up-line" stroke-width="18" d="M200 460 L200 400" />
+    <path class="up" d="M200 370 L220 408 L180 408Z" />
+    <path class="down-line" stroke-width="18" d="M300 370 L300 430" />
+    <path class="down" d="M300 460 L280 422 L320 422Z" />
+  </g>
+</svg>

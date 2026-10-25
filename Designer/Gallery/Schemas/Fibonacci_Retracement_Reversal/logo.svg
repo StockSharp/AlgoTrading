@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Fibonacci Retracement Reversal schema logo for Designer</title>
+  <desc id="description">A golden spiral settles on the 0.618 level of a swing, where price turns back up.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .pale-line { fill: none; stroke: #d4dfdc; }
+    .secondary-line { fill: none; stroke: #107a84; }
+    .primary-line { fill: none; stroke: #945086; }
+    .primary-light-line { fill: none; stroke: #d09ac3; }
+    .accent-line { fill: none; stroke: #a5810c; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .pale-line { stroke: #3a4b50; }
+      .secondary-line { stroke: #34bfcd; }
+      .primary-line { stroke: #d88fc8; }
+      .primary-light-line { stroke: #efc0e3; }
+      .accent-line { stroke: #d6ab32; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="pale-line" stroke-width="8" d="M36 80 H476" />
+    <path class="pale-line" stroke-width="8" d="M36 214 H476" />
+    <path class="secondary-line" stroke-width="10" d="M36 296 H476" />
+    <path class="pale-line" stroke-width="8" d="M36 430 H476" />
+    <path class="primary-line" stroke-width="22" d="M40 430 L130 330 L210 160 L290 80 L350 200 L380 296" />
+    <path class="primary-light-line" stroke-width="6" d="M40 426 L130 326 L210 156 L290 76 L350 196 L380 292" />
+    <path class="accent-line" stroke-width="10" d="M470 296 C463 288 445 255 430 246 C415 237 393 237 380 240 C367 244 355 256 349 265 C343 274 344 288 346 296 C348 304 355 312 361 315 C367 319 375 318 380 317 C385 316 390 311 392 308 C394 304 394 299 393 296 C392 293 389 290 387 289 C385 287 382 287 380 288 C378 288 376 290 375 291 C375 293 375 295 375 296 C375 297 376 298 377 299 C378 299 379 299 380 299 C381 299 381 298 382 298 C382 297 382 296 382 296 C382 296 381 295 381 295 C381 295 380 295 380 295 C380 295 379 295 379 295 C379 296 379 296 379 296 C379 296 379 296 380 296 C380 296 380 296 380 296 C380 296 380 296 380 296 C380 296 380 296 380 296 C380 296 380 296 380 296 C380 296 380 296 380 296 C380 296 380 296 380 296 C380 296 380 296 380 296 C380 296 380 296 380 296 C380 296 380 296 380 296 C380 296 380 296 380 296 C380 296 380 296 380 296 C380 296 380 296 380 296 C380 296 380 296 380 296 C380 296 380 296 380 296 C380 296 380 296 380 296 C380 296 380 296 380 296 C380 296 380 296 380 296 C380 296 380 296 380 296 C380 296 380 296 380 296" />
+    <path class="up-line" stroke-width="22" d="M400 300 L453 193" />
+    <path class="up" d="M470 160 L471 212 L428 190Z" />
+  </g>
+</svg>

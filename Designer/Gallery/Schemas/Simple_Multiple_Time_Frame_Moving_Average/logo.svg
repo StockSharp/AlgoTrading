@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Simple Multiple Time Frame Moving Average schema logo for Designer</title>
+  <desc id="description">Two averages of different lengths rise together over the candles.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .secondary { fill: #007c79; }
+    .primary { fill: #a25232; }
+    .secondary-line { fill: none; stroke: #007c79; }
+    .secondary-light-line { fill: none; stroke: #68bfbc; }
+    .primary-line { fill: none; stroke: #a25232; }
+    .primary-light-line { fill: none; stroke: #dd9c84; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .secondary { fill: #35c1bd; }
+      .primary { fill: #e89270; }
+      .secondary-line { stroke: #35c1bd; }
+      .secondary-light-line { stroke: #9ae0dd; }
+      .primary-line { stroke: #e89270; }
+      .primary-light-line { stroke: #fac3ad; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="pale" d="M84 340H96V420H84ZM62 360H118V400H62ZM164 290H176V380H164ZM142 300H198V360H142ZM244 230H256V330H244ZM222 250H278V310H222ZM324 180H336V280H324ZM302 190H358V260H302Z" />
+    <path class="secondary-line" stroke-width="26" d="M36 430 C60 418 133 385 180 360 C227 335 279 303 320 280 C361 257 408 229 426 219" />
+    <path class="secondary-light-line" stroke-width="7" d="M36 425 C60 413 133 380 180 355 C227 330 279 298 320 275 C361 251 408 224 426 214" />
+    <path class="secondary" d="M460 200 L430 252 L400 200Z" />
+    <path class="primary-line" stroke-width="26" d="M36 330 C58 317 126 277 170 250 C214 223 260 195 300 170 C340 145 389 113 407 101" />
+    <path class="primary-light-line" stroke-width="7" d="M36 325 C58 311 126 271 170 245 C214 218 260 190 300 165 C340 140 389 107 407 96" />
+    <path class="primary" d="M440 80 L412 133 L380 83Z" />
+  </g>
+</svg>

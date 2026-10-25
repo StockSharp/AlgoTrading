@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Two Leg Spread Divergence schema logo for Designer</title>
+  <desc id="description">Two legs climb together but one falls behind; the laggard is bought and the leader sold.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .secondary-line { fill: none; stroke: #945086; }
+    .secondary-light-line { fill: none; stroke: #d09ac3; }
+    .primary-line { fill: none; stroke: #007d70; }
+    .primary-light-line { fill: none; stroke: #6cc0b2; }
+    .accent-line { fill: none; stroke: #b67703; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .secondary-line { stroke: #d88fc8; }
+      .secondary-light-line { stroke: #efc0e3; }
+      .primary-line { stroke: #40c2b0; }
+      .primary-light-line { stroke: #9de1d4; }
+      .accent-line { stroke: #e7a13c; }
+      .up-line { stroke: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="24" d="M36 400 C57 383 116 338 160 300 C204 262 257 207 300 170 C343 133 400 95 420 80" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 395 C57 379 116 334 160 295 C204 257 257 202 300 165 C343 129 400 90 420 75" />
+    <path class="primary-line" stroke-width="24" d="M36 430 C57 422 116 397 160 380 C204 363 257 345 300 330 C343 315 400 297 420 290" />
+    <path class="primary-light-line" stroke-width="6" d="M36 425 C57 417 116 392 160 375 C204 359 257 340 300 325 C343 310 400 292 420 285" />
+    <path class="accent-line" stroke-width="10" d="M342 136 H378 M360 136 V316 M342 316 H378" />
+    <path class="up-line" stroke-width="18" d="M450 380 L450 330" />
+    <path class="up" d="M450 300 L470 338 L430 338Z" />
+    <path class="down-line" stroke-width="18" d="M470 60 L470 110" />
+    <path class="down" d="M470 140 L450 102 L490 102Z" />
+  </g>
+</svg>

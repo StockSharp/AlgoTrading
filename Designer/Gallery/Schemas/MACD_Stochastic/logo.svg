@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">MACD Stochastic schema logo for Designer</title>
+  <desc id="description">A MACD cross under the zero line meets stochastic lines turning up together.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .down { fill: #cb4644; }
+    .white { fill: #ffffff; }
+    .accent { fill: #d5584d; }
+    .up-tint { fill: #d5f0db; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .secondary-line { fill: none; stroke: #346eac; }
+    .primary-line { fill: none; stroke: #6e7207; }
+    .primary-light-line { fill: none; stroke: #afb474; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .up-light-line { fill: none; stroke: #9dd4ab; }
+    .down-line { fill: none; stroke: #cb4644; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .down { fill: #f47b74; }
+      .white { fill: #16252a; }
+      .accent { fill: #fd8c7e; }
+      .up-tint { fill: #203d28; }
+      .neutral-line { stroke: #e4eeeb; }
+      .secondary-line { stroke: #73aff1; }
+      .primary-line { stroke: #adb257; }
+      .primary-light-line { stroke: #d2d6a1; }
+      .up-line { stroke: #72cf8e; }
+      .up-light-line { stroke: #c1eacb; }
+      .down-line { stroke: #f47b74; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="32" y="32" width="448" height="220" rx="22" />
+    <path class="neutral-line" stroke-width="7" stroke-dasharray="12 10" d="M48 120 H464" />
+    <path class="down" d="M120 120H152V180H120ZM170 120H202V204H170ZM220 120H252V180H220ZM270 120H302V150H270Z" />
+    <path class="secondary-line" stroke-width="12" d="M48 160 C73 170 158 213 200 220 C242 227 256 212 300 200 C344 188 437 158 464 150" />
+    <path class="primary-line" stroke-width="18" d="M48 190 C73 198 158 238 200 236 C242 234 256 196 300 180 C344 164 437 147 464 140" />
+    <path class="primary-light-line" stroke-width="6" d="M48 186 C73 194 158 234 200 232 C242 231 256 192 300 176 C344 160 437 143 464 136" />
+    <circle class="white" cx="270" cy="196" r="22" />
+    <circle class="accent" cx="270" cy="196" r="14" />
+    <rect class="pale" x="32" y="288" width="448" height="192" rx="24" />
+    <rect class="up-tint" x="32" y="396" width="448" height="84" rx="24" />
+    <path class="pale" d="M32 396H480V420H32Z" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M48 420 H464" />
+    <path class="up-line" stroke-width="18" d="M48 330 C67 338 126 360 160 380 C194 400 222 447 250 450 C278 453 294 420 330 400 C366 380 442 342 464 330" />
+    <path class="up-light-line" stroke-width="6" d="M48 326 C67 335 126 356 160 376 C194 396 222 443 250 446 C278 450 294 416 330 396 C366 376 442 338 464 326" />
+    <path class="down-line" stroke-width="12" d="M48 320 C67 327 126 342 160 360 C194 378 222 417 250 430 C278 443 294 450 330 440 C366 430 442 382 464 370" />
+  </g>
+</svg>

@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Two Of Three Signals schema logo for Designer</title>
+  <desc id="description">Two of three signal lamps are lit, and the majority wins.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up-light { fill: #9dd4ab; }
+    .up { fill: #2e9052; }
+    .neutral { fill: #27373d; }
+    .white { fill: #ffffff; }
+    .pale { fill: #d4dfdc; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .pale-line { fill: none; stroke: #d4dfdc; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up-light { fill: #c1eacb; }
+      .up { fill: #72cf8e; }
+      .neutral { fill: #e4eeeb; }
+      .white { fill: #16252a; }
+      .pale { fill: #3a4b50; }
+      .up-line { stroke: #72cf8e; }
+      .pale-line { stroke: #3a4b50; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(30 110) scale(1.4)">
+      <circle class="up-light" cx="50" cy="42" r="42" />
+      <circle class="up" cx="50" cy="42" r="28" />
+      <path class="neutral" d="M34 80H66V96H34Z" />
+    </g>
+    <g transform="translate(186 110) scale(1.4)">
+      <circle class="up-light" cx="50" cy="42" r="42" />
+      <circle class="up" cx="50" cy="42" r="28" />
+      <path class="neutral" d="M34 80H66V96H34Z" />
+    </g>
+    <g transform="translate(342 110) scale(1.4)">
+      <circle class="white" cx="50" cy="42" r="42" />
+      <circle class="pale" cx="50" cy="42" r="28" />
+      <path class="neutral" d="M34 80H66V96H34Z" />
+    </g>
+    <path class="up-line" stroke-width="20" d="M140 380 L168 408 L220 348" />
+    <path class="pale-line" stroke-width="8" d="M36 460 H476" />
+  </g>
+</svg>

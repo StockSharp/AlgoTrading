@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Market Maker Quotes schema logo for Designer</title>
+  <desc id="description">A quote ticket rides the best bid, replaced as it drifts and crossing the spread after a timeout.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .pale { fill: #d4dfdc; }
+    .white { fill: #ffffff; }
+    .neutral { fill: #27373d; }
+    .accent { fill: #4e82e5; }
+    .accent-line { fill: none; stroke: #4e82e5; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .pale { fill: #3a4b50; }
+      .white { fill: #16252a; }
+      .neutral { fill: #e4eeeb; }
+      .accent { fill: #87b1fd; }
+      .accent-line { stroke: #87b1fd; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="down" d="M386 60H476V90H386ZM346 100H476V130H346ZM306 140H476V170H306Z" />
+    <path class="up" d="M306 250H476V280H306ZM346 290H476V320H346ZM386 330H476V360H386Z" />
+    <path class="pale" d="M160 265 L135 240 L50 240 L50 290 L135 290Z" />
+    <circle class="white" cx="131" cy="265" r="7" />
+    <path class="pale" d="M230 265 L205 240 L120 240 L120 290 L205 290Z" />
+    <circle class="white" cx="201" cy="265" r="7" />
+    <path class="up" d="M300 265 L275 240 L190 240 L190 290 L275 290Z" />
+    <circle class="white" cx="271" cy="265" r="7" />
+    <g transform="translate(40 330) scale(1.3)">
+      <path class="neutral" d="M40 0H60V12H40ZM46 8H54V18H46Z" />
+      <circle class="neutral" cx="50" cy="58" r="42" />
+      <circle class="white" cx="50" cy="58" r="33" />
+      <path class="accent" d="M50 58 L50 30 A28 28 0 1 1 27 42 Z" />
+    </g>
+    <path class="accent-line" stroke-width="18" d="M200 420 C217 420 273 430 300 420 C327 410 347 393 360 360 C373 327 374 243 376 220" />
+    <path class="accent" d="M380 190 L395 230 L356 225Z" />
+  </g>
+</svg>

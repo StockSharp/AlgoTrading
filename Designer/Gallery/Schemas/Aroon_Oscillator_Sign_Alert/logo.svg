@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Aroon Oscillator Sign Alert schema logo for Designer</title>
+  <desc id="description">An oscillator climbs back over its lower level and rings a bell.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .down-tint { fill: #ffdfdc; }
+    .up-tint { fill: #d5f0db; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .accent { fill: #c96805; }
+    .neutral { fill: #27373d; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .primary-line { fill: none; stroke: #107b7b; }
+    .primary-light-line { fill: none; stroke: #67bfbf; }
+    .accent-line { fill: none; stroke: #c96805; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .down-tint { fill: #4c2b28; }
+      .up-tint { fill: #203d28; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .accent { fill: #f49752; }
+      .neutral { fill: #e4eeeb; }
+      .down-line { stroke: #f47b74; }
+      .up-line { stroke: #72cf8e; }
+      .primary-line { stroke: #34c1c1; }
+      .primary-light-line { stroke: #9ae0df; }
+      .accent-line { stroke: #f49752; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="32" y="150" width="448" height="330" rx="24" />
+    <rect class="down-tint" x="32" y="150" width="448" height="94" rx="24" />
+    <rect class="up-tint" x="32" y="376" width="448" height="104" rx="24" />
+    <path class="pale" d="M32 220H480V400H32Z" />
+    <path class="down-line" stroke-width="7" stroke-dasharray="16 12" d="M48 220 H464" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M48 400 H464" />
+    <path class="primary-line" stroke-width="28" d="M48 300 C58 313 90 357 110 380 C130 403 150 437 170 440 C190 443 208 423 230 400 C252 377 277 325 300 300 C323 275 343 265 370 250 C397 235 445 217 460 210" />
+    <path class="primary-light-line" stroke-width="7" d="M48 294 C58 308 90 351 110 374 C130 398 150 431 170 434 C190 438 208 418 230 394 C252 371 277 319 300 294 C323 269 343 259 370 244 C397 229 445 211 460 204" />
+    <circle class="white" cx="220" cy="400" r="28" />
+    <circle class="up" cx="220" cy="400" r="20" />
+    <g transform="translate(336 18) scale(1.3)">
+      <path class="accent" d="M50 10 C29 10 22 28 22 46 V62 L10 78 H90 L78 62 V46 C78 28 71 10 50 10 Z" />
+      <path class="neutral" d="M40 88A10 10 0 1 0 60 88A10 10 0 1 0 40 88ZM43 8A7 7 0 1 0 57 8A7 7 0 1 0 43 8Z" />
+    </g>
+    <path class="accent-line" stroke-width="9" d="M310 52 C298 70 298 96 310 114 M480 52 C492 70 492 96 480 114" />
+  </g>
+</svg>

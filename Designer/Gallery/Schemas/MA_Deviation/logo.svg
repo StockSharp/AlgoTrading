@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">MA Deviation schema logo for Designer</title>
+  <desc id="description">A spring stretches between a runaway price and its average, pulling it back.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .white { fill: #ffffff; }
+    .accent { fill: #c96805; }
+    .secondary { fill: #7b59a1; }
+    .primary-line { fill: none; stroke: #107b7b; }
+    .primary-light-line { fill: none; stroke: #67bfbf; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .secondary-line { fill: none; stroke: #7b59a1; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .white { fill: #16252a; }
+      .accent { fill: #f49752; }
+      .secondary { fill: #bc98e5; }
+      .primary-line { stroke: #34c1c1; }
+      .primary-light-line { stroke: #9ae0df; }
+      .neutral-line { stroke: #e4eeeb; }
+      .secondary-line { stroke: #bc98e5; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-line" stroke-width="28" d="M36 380 C73 377 183 362 256 360 C329 358 439 368 476 370" />
+    <path class="primary-light-line" stroke-width="7" d="M36 374 C73 371 183 356 256 354 C329 353 439 363 476 364" />
+    <path class="neutral-line" stroke-width="16" d="M40 350 C53 345 93 342 120 320 C147 298 178 255 200 220 C222 185 242 128 250 110" />
+    <circle class="white" cx="250" cy="110" r="26" />
+    <circle class="accent" cx="250" cy="110" r="18" />
+    <path class="secondary-line" stroke-width="10" d="M250 140 L250 160 L220 180 L280 210 L220 240 L280 270 L220 300 L250 320 L250 346" />
+    <path class="secondary-line" stroke-width="22" d="M300 100 C315 105 368 108 390 130 C412 152 424 204 430 230 C436 256 425 274 424 283" />
+    <path class="secondary" d="M420 320 L401 271 L449 277Z" />
+  </g>
+</svg>

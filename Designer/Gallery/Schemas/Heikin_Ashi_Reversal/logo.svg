@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Heikin Ashi Reversal schema logo for Designer</title>
+  <desc id="description">Smoothed candles turn from red to green at the bottom of a bend.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .accent { fill: #4e82e5; }
+    .accent-line { fill: none; stroke: #4e82e5; }
+    .secondary-line { fill: none; stroke: #a44f42; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .accent { fill: #87b1fd; }
+      .accent-line { stroke: #87b1fd; }
+      .secondary-line { stroke: #ea8e7f; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="down" d="M55 196H65V224H55Z" />
+    <rect class="down" x="32" y="120" width="56" height="80" rx="10" />
+    <path class="down" d="M123 266H133V294H123Z" />
+    <rect class="down" x="100" y="190" width="56" height="80" rx="10" />
+    <path class="down" d="M191 326H201V354H191Z" />
+    <rect class="down" x="168" y="262" width="56" height="68" rx="10" />
+    <path class="up" d="M271 246H281V274H271Z" />
+    <rect class="up" x="248" y="270" width="56" height="70" rx="10" />
+    <path class="up" d="M339 176H349V204H339Z" />
+    <rect class="up" x="316" y="200" width="56" height="70" rx="10" />
+    <path class="up" d="M407 96H417V124H407Z" />
+    <rect class="up" x="384" y="120" width="56" height="80" rx="10" />
+    <path class="accent-line" stroke-width="20" d="M70 300 C83 317 119 377 150 400 C181 423 221 440 256 440 C291 440 333 419 360 400 C387 381 409 339 419 326" />
+    <path class="accent" d="M440 300 L431 347 L397 319Z" />
+    <path class="secondary-line" stroke-width="10" stroke-dasharray="16 12" d="M36 236 C73 238 183 253 256 250 C329 247 439 225 476 220" />
+  </g>
+</svg>

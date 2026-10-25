@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Grid Trading schema logo for Designer</title>
+  <desc id="description">Price climbs a fixed grid of levels and acts on every new rung it reaches.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .accent { fill: #d55661; }
+    .pale-line { fill: none; stroke: #d4dfdc; }
+    .primary-line { fill: none; stroke: #017890; }
+    .primary-light-line { fill: none; stroke: #6bbbd2; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .accent { fill: #fd8a8f; }
+      .pale-line { stroke: #3a4b50; }
+      .primary-line { stroke: #40bcdb; }
+      .primary-light-line { stroke: #9cddf0; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="pale-line" stroke-width="8" d="M36 90 H476" />
+    <path class="pale-line" stroke-width="8" d="M36 156 H476" />
+    <path class="pale-line" stroke-width="8" d="M36 222 H476" />
+    <path class="pale-line" stroke-width="8" d="M36 288 H476" />
+    <path class="pale-line" stroke-width="8" d="M36 354 H476" />
+    <path class="pale-line" stroke-width="8" d="M36 420 H476" />
+    <path class="primary-line" stroke-width="22" d="M40 420 L100 360 L140 390 L200 290 L250 320 L310 220 L350 250 L410 150 L460 90" />
+    <path class="primary-light-line" stroke-width="6" d="M40 416 L100 356 L140 386 L200 286 L250 316 L310 216 L350 246 L410 146 L460 86" />
+    <path class="accent" d="M109 354A13 13 0 1 0 135 354A13 13 0 1 0 109 354ZM173 288A13 13 0 1 0 199 288A13 13 0 1 0 173 288ZM245 222A13 13 0 1 0 271 222A13 13 0 1 0 245 222ZM313 222A13 13 0 1 0 339 222A13 13 0 1 0 313 222ZM385 156A13 13 0 1 0 411 156A13 13 0 1 0 385 156Z" />
+  </g>
+</svg>

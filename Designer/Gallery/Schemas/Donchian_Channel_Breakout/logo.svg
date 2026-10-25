@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Donchian Channel Breakout schema logo for Designer</title>
+  <desc id="description">Price steps out of a stair-shaped channel through its top edge.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-tint { fill: #f9e0ea; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #9d4d73; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .up-light-line { fill: none; stroke: #9dd4ab; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-tint { fill: #452935; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #e28cb2; }
+      .up-line { stroke: #72cf8e; }
+      .up-light-line { stroke: #c1eacb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-tint" d="M36 176 L136 176 L136 156 L246 156 L346 156 L346 120 L476 120 L476 388 L366 388 L366 376 L256 376 L156 376 L156 392 L36 392Z" />
+    <path class="primary-line" stroke-width="16" d="M36 176 L136 176 L136 156 L246 156 L346 156 L346 120 L476 120" />
+    <path class="primary-line" stroke-width="16" d="M36 392 L156 392 L156 376 L256 376 L366 376 L366 388 L476 388" />
+    <path class="up-line" stroke-width="28" d="M56 320 C72 317 118 308 150 300 C182 292 220 283 250 270 C280 257 305 245 330 220 C355 195 385 142 400 120 C415 98 418 94 422 88" />
+    <path class="up-light-line" stroke-width="7" d="M56 314 C72 311 118 303 150 294 C182 286 220 278 250 264 C280 251 305 239 330 214 C355 189 385 136 400 114 C415 92 418 88 422 83" />
+    <path class="up" d="M446 54 L440 118 L388 82Z" />
+  </g>
+</svg>

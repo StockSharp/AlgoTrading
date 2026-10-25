@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Volume Spike schema logo for Designer</title>
+  <desc id="description">One volume bar doubles the one before it as a candle rides above the average.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .pale { fill: #d4dfdc; }
+    .accent { fill: #c96805; }
+    .primary-line { fill: none; stroke: #107b7b; }
+    .primary-light-line { fill: none; stroke: #67bfbf; }
+    .accent-line { fill: none; stroke: #c96805; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .pale { fill: #3a4b50; }
+      .accent { fill: #f49752; }
+      .primary-line { stroke: #34c1c1; }
+      .primary-light-line { stroke: #9ae0df; }
+      .accent-line { stroke: #f49752; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-line" stroke-width="20" d="M36 200 C73 198 183 197 256 190 C329 183 439 165 476 160" />
+    <path class="primary-light-line" stroke-width="6" d="M36 196 C73 194 183 193 256 186 C329 179 439 161 476 156" />
+    <path class="up" d="M324 90H336V220H324ZM300 110H360V210H300Z" />
+    <path class="pale" d="M50 410H110V470H50ZM134 400H194V470H134Z" />
+    <path class="accent" d="M218 390H278V470H218Z" />
+    <path class="up" d="M302 300H362V470H302Z" />
+    <path class="accent-line" stroke-width="6" stroke-dasharray="6 8" d="M300 390 H360 M300 300 H360" />
+    <path class="pale" d="M386 420H446V470H386Z" />
+  </g>
+</svg>

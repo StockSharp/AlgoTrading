@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Limit Grid Straddle schema logo for Designer</title>
+  <desc id="description">Two limit tickets straddle the close, each backed by a farther grid level.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .white { fill: #ffffff; }
+    .down-light { fill: #eeb3ad; }
+    .up-light { fill: #9dd4ab; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .down-light-line { fill: none; stroke: #eeb3ad; }
+    .up-light-line { fill: none; stroke: #9dd4ab; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .white { fill: #16252a; }
+      .down-light { fill: #fdc9c4; }
+      .up-light { fill: #c1eacb; }
+      .neutral-line { stroke: #e4eeeb; }
+      .down-line { stroke: #f47b74; }
+      .up-line { stroke: #72cf8e; }
+      .down-light-line { stroke: #fdc9c4; }
+      .up-light-line { stroke: #c1eacb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="neutral-line" stroke-width="10" d="M36 256 H476" />
+    <path class="up" d="M84 200H96V330H84ZM62 256H118V300H62Z" />
+    <path class="down" d="M220 176 L247 149 L340 149 L340 203 L247 203Z" />
+    <circle class="white" cx="251" cy="176" r="8" />
+    <path class="up" d="M220 336 L247 309 L340 309 L340 363 L247 363Z" />
+    <circle class="white" cx="251" cy="336" r="8" />
+    <path class="down-light" d="M330 90 L357 63 L450 63 L450 117 L357 117Z" />
+    <circle class="white" cx="361" cy="90" r="8" />
+    <path class="up-light" d="M330 422 L357 395 L450 395 L450 449 L357 449Z" />
+    <circle class="white" cx="361" cy="422" r="8" />
+    <path class="down-line" stroke-width="7" stroke-dasharray="10 10" d="M150 176 H220" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="10 10" d="M150 336 H220" />
+    <path class="down-light-line" stroke-width="7" stroke-dasharray="10 10" d="M260 90 H330" />
+    <path class="up-light-line" stroke-width="7" stroke-dasharray="10 10" d="M260 422 H330" />
+  </g>
+</svg>

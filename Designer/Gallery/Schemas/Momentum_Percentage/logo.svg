@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Momentum Percentage schema logo for Designer</title>
+  <desc id="description">Momentum swings up through zero while price holds above its average.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .pale { fill: #d4dfdc; }
+    .white { fill: #ffffff; }
+    .accent { fill: #a1830c; }
+    .secondary-line { fill: none; stroke: #067797; }
+    .secondary-light-line { fill: none; stroke: #6fbad7; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .primary-line { fill: none; stroke: #a44e49; }
+    .primary-light-line { fill: none; stroke: #df9993; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .pale { fill: #3a4b50; }
+      .white { fill: #16252a; }
+      .accent { fill: #d1ad32; }
+      .secondary-line { stroke: #49bae1; }
+      .secondary-light-line { stroke: #9fdbf4; }
+      .neutral-line { stroke: #e4eeeb; }
+      .primary-line { stroke: #eb8d86; }
+      .primary-light-line { stroke: #fcc0ba; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="20" d="M36 200 C73 195 183 182 256 170 C329 158 439 137 476 130" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 196 C73 191 183 178 256 166 C329 154 439 133 476 126" />
+    <path class="up" d="M296 150H304V220H296ZM278 170H322V200H278ZM366 110H374V190H366ZM348 130H392V170H348ZM436 70H444V160H436ZM418 90H462V140H418Z" />
+    <rect class="pale" x="32" y="260" width="448" height="220" rx="22" />
+    <path class="neutral-line" stroke-width="8" d="M48 370 H464" />
+    <path class="primary-line" stroke-width="24" d="M48 430 C63 432 110 445 140 440 C170 435 205 412 230 400 C255 388 268 383 290 370 C312 357 331 332 360 320 C389 308 447 303 464 300" />
+    <path class="primary-light-line" stroke-width="6" d="M48 425 C63 427 110 440 140 435 C170 430 205 407 230 395 C255 384 268 379 290 365 C312 352 331 327 360 315 C389 304 447 299 464 295" />
+    <circle class="white" cx="290" cy="370" r="24" />
+    <circle class="accent" cx="290" cy="370" r="16" />
+  </g>
+</svg>

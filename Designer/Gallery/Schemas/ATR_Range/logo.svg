@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">ATR Range schema logo for Designer</title>
+  <desc id="description">A bracket shows the move of a few candles outgrowing one true-range block.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .secondary { fill: #9f5623; }
+    .secondary-light { fill: #da9f7c; }
+    .pale-line { fill: none; stroke: #d4dfdc; }
+    .accent-line { fill: none; stroke: #8a70dd; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .up-light-line { fill: none; stroke: #9dd4ab; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .secondary { fill: #e49564; }
+      .secondary-light { fill: #f7c5a7; }
+      .pale-line { stroke: #3a4b50; }
+      .accent-line { stroke: #b3a1fe; }
+      .up-line { stroke: #72cf8e; }
+      .up-light-line { stroke: #c1eacb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="up" d="M65 360H75V420H65ZM45 372H95V390H45ZM135 320H145V390H135ZM115 336H165V372H115ZM205 250H215V344H205ZM185 270H235V330H185ZM275 160H285V290H275ZM255 180H305V270H255Z" />
+    <path class="pale-line" stroke-width="8" stroke-dasharray="14 12" d="M30 372 H470" />
+    <path class="pale-line" stroke-width="8" stroke-dasharray="14 12" d="M30 180 H470" />
+    <path class="accent-line" stroke-width="12" d="M328 180 H372 M350 180 V372 M328 372 H372" />
+    <rect class="secondary" x="408" y="248" width="56" height="124" rx="10" />
+    <rect class="secondary-light" x="408" y="248" width="56" height="22" rx="10" />
+    <path class="up-line" stroke-width="22" d="M280 150 C288 143 313 122 330 110 C347 98 368 87 380 80 C392 73 397 72 400 70" />
+    <path class="up-light-line" stroke-width="6" d="M280 146 C288 139 313 117 330 106 C347 94 368 82 380 76 C392 69 397 68 400 66" />
+    <path class="up" d="M430 56 L401 98 L379 52Z" />
+  </g>
+</svg>

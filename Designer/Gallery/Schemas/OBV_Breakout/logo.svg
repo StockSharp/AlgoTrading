@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">OBV Breakout schema logo for Designer</title>
+  <desc id="description">An OBV line rises out of the volume bars while price holds above its average.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .primary { fill: #a25232; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #a25232; }
+    .primary-light-line { fill: none; stroke: #dd9c84; }
+    .secondary-line { fill: none; stroke: #007c79; }
+    .secondary-light-line { fill: none; stroke: #68bfbc; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .primary { fill: #e89270; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #e89270; }
+      .primary-light-line { stroke: #fac3ad; }
+      .secondary-line { stroke: #35c1bd; }
+      .secondary-light-line { stroke: #9ae0dd; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="pale" d="M36 430H78V470H36ZM90 406H132V470H90ZM144 420H186V470H144ZM198 380H240V470H198ZM252 400H294V470H252ZM306 360H348V470H306ZM360 374H402V470H360ZM414 330H456V470H414Z" />
+    <path class="primary-line" stroke-width="28" d="M36 330 C50 325 93 303 120 300 C147 297 172 318 200 310 C228 302 260 270 290 250 C320 230 358 207 380 190 C402 173 414 156 420 150" />
+    <path class="primary-light-line" stroke-width="7" d="M36 324 C50 319 93 298 120 294 C147 291 172 313 200 304 C228 296 260 264 290 244 C320 224 358 201 380 184 C402 168 414 151 420 144" />
+    <path class="primary" d="M450 120 L433 182 L388 137Z" />
+    <path class="secondary-line" stroke-width="16" d="M36 210 C73 202 183 175 256 160 C329 145 439 127 476 120" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 207 C73 198 183 172 256 157 C329 142 439 123 476 117" />
+    <path class="up" d="M326 90H334V160H326ZM310 104H350V140H310ZM396 50H404V130H396ZM380 70H420V110H380Z" />
+  </g>
+</svg>

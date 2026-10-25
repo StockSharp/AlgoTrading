@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Armed Session Box schema logo for Designer</title>
+  <desc id="description">A night range under the moon freezes its top and bottom, and the morning breaks out over the top.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-tint { fill: #d7ebfb; }
+    .pale { fill: #d4dfdc; }
+    .secondary { fill: #a34c56; }
+    .up { fill: #2e9052; }
+    .primary-shade-line { fill: none; stroke: #094c74; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .up-light-line { fill: none; stroke: #9dd4ab; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-tint { fill: #1d3648; }
+      .pale { fill: #3a4b50; }
+      .secondary { fill: #ea8c93; }
+      .up { fill: #72cf8e; }
+      .primary-shade-line { stroke: #3e81b0; }
+      .up-line { stroke: #72cf8e; }
+      .up-light-line { stroke: #c1eacb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="primary-tint" x="40" y="188" width="210" height="150" rx="14" />
+    <path class="primary-shade-line" stroke-width="12" d="M40 188 H476" />
+    <path class="primary-shade-line" stroke-width="12" d="M40 338 H476" />
+    <path class="pale" d="M82 236H90V320H82ZM68 264H104V300H68ZM142 220H150V300H142ZM128 262H164V284H128ZM202 244H210V324H202ZM188 262H224V290H188Z" />
+    <g transform="translate(48 38) scale(1.2)">
+      <path class="secondary" d="M62 4 A46 46 0 1 0 96 66 A36 36 0 1 1 62 4 Z" />
+    </g>
+    <path class="up-line" stroke-width="30" d="M250 290 C263 292 307 312 330 300 C353 288 375 251 390 220 C405 189 417 131 423 113" />
+    <path class="up-light-line" stroke-width="8" d="M250 284 C263 286 307 306 330 294 C353 282 375 245 390 214 C405 183 417 125 423 107" />
+    <path class="up" d="M436 70 L451 137 L385 117Z" />
+  </g>
+</svg>

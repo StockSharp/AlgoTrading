@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">False Breakout Trap schema logo for Designer</title>
+  <desc id="description">A candle dips through the range floor into a trap and springs back inside.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-tint { fill: #d3efe9; }
+    .neutral { fill: #27373d; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #007d70; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .secondary-line { fill: none; stroke: #945086; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-tint { fill: #133a34; }
+      .neutral { fill: #e4eeeb; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #40c2b0; }
+      .up-line { stroke: #72cf8e; }
+      .secondary-line { stroke: #d88fc8; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="primary-tint" x="36" y="150" width="440" height="180" />
+    <path class="primary-line" stroke-width="12" d="M36 150 H476" />
+    <path class="primary-line" stroke-width="12" d="M36 330 H476" />
+    <path class="neutral" d="M230 350 L250 382 L270 350 L290 382 L310 350 L330 382 L350 350 L370 382 L390 350Z" />
+    <path class="up" d="M294 240H306V420H294ZM270 260H330V300H270Z" />
+    <path class="up-line" stroke-width="18" d="M350 410 C362 405 404 398 420 380 C436 362 442 322 446 300 C450 278 446 259 446 250" />
+    <path class="up" d="M446 220 L466 258 L426 258Z" />
+    <path class="secondary-line" stroke-width="9" stroke-dasharray="14 12" d="M36 240 C72 239 177 236 250 236 C323 236 438 239 476 240" />
+  </g>
+</svg>

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Equity Drawdown Watch schema logo for Designer</title>
+  <desc id="description">An eye watches an equity curve fall from its peak line and measures the drawdown.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-tint { fill: #d5ecf9; }
+    .neutral { fill: #27373d; }
+    .white { fill: #ffffff; }
+    .secondary { fill: #a1532e; }
+    .primary-line { fill: none; stroke: #05759f; }
+    .primary-light-line { fill: none; stroke: #74b8db; }
+    .accent-line { fill: none; stroke: #099b8f; }
+    .down-line { fill: none; stroke: #cb4644; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-tint { fill: #183746; }
+      .neutral { fill: #e4eeeb; }
+      .white { fill: #16252a; }
+      .secondary { fill: #e7936c; }
+      .primary-line { stroke: #54b7e7; }
+      .primary-light-line { stroke: #a3daf7; }
+      .accent-line { stroke: #12ccbc; }
+      .down-line { stroke: #f47b74; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-tint" d="M36 400 C50 388 91 360 120 330 C149 300 185 250 210 220 C235 190 250 145 270 150 C290 155 308 240 330 250 C352 260 376 232 400 210 C424 188 463 135 476 120 L476 470 L36 470 Z" />
+    <path class="primary-line" stroke-width="22" d="M36 400 C50 388 91 360 120 330 C149 300 185 250 210 220 C235 190 250 145 270 150 C290 155 308 240 330 250 C352 260 376 232 400 210 C424 188 463 135 476 120" />
+    <path class="primary-light-line" stroke-width="6" d="M36 396 C50 384 91 356 120 326 C149 296 185 246 210 216 C235 186 250 141 270 146 C290 151 308 236 330 246 C352 256 376 227 400 206 C424 184 463 131 476 116" />
+    <path class="accent-line" stroke-width="9" stroke-dasharray="16 12" d="M270 150 H476" />
+    <path class="down-line" stroke-width="10" d="M322 156 H358 M340 156 V250 M322 250 H358" />
+    <g transform="translate(30 40) scale(1.5)">
+      <path class="neutral" d="M0 50 C22 14 78 14 100 50 C78 86 22 86 0 50 Z" />
+      <path class="white" d="M10 50 C30 22 70 22 90 50 C70 78 30 78 10 50 Z" />
+      <circle class="secondary" cx="50" cy="50" r="20" />
+      <circle class="neutral" cx="50" cy="50" r="9" />
+    </g>
+  </g>
+</svg>

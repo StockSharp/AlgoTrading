@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">One Trade Per Day schema logo for Designer</title>
+  <desc id="description">A 24-hour dial admits a single trade token per turn of the clock.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-shade { fill: #055061; }
+    .white { fill: #ffffff; }
+    .accent { fill: #d55661; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #017890; }
+    .secondary-line { fill: none; stroke: #417c3b; }
+    .secondary-light-line { fill: none; stroke: #8fbc8a; }
+    .primary-light-line { fill: none; stroke: #6bbbd2; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-shade { fill: #1488a2; }
+      .white { fill: #16252a; }
+      .accent { fill: #fd8a8f; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #40bcdb; }
+      .secondary-line { stroke: #80bd79; }
+      .secondary-light-line { stroke: #b8ddb3; }
+      .primary-light-line { stroke: #9cddf0; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(116 30) scale(2.8)">
+      <circle class="primary-shade" cx="50" cy="50" r="50" />
+      <circle class="white" cx="50" cy="50" r="41" />
+      <path class="primary-line" stroke-width="3" d="M50 12 L50 21 M60 13 L59 18 M69 17 L66 21 M77 23 L73 27 M83 31 L79 34 M87 40 L82 41 M88 50 L79 50 M87 60 L82 59 M83 69 L79 66 M77 77 L73 73 M69 83 L66 79 M60 87 L59 82 M50 88 L50 79 M40 87 L41 82 M31 83 L34 79 M23 77 L27 73 M17 69 L21 67 M13 60 L18 59 M12 50 L21 50 M13 40 L18 41 M17 31 L21 34 M23 23 L27 27 M31 17 L33 21 M40 13 L41 18" />
+      <circle class="accent" cx="62" cy="29" r="9" />
+    </g>
+    <path class="secondary-line" stroke-width="18" d="M36 360 C55 363 113 370 150 380 C187 390 202 407 256 420 C310 433 439 453 476 460" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 356 C55 360 113 366 150 376 C187 386 202 403 256 416 C310 430 439 450 476 456" />
+    <path class="primary-line" stroke-width="18" d="M36 460 C55 455 113 438 150 430 C187 422 202 422 256 410 C310 398 439 368 476 360" />
+    <path class="primary-light-line" stroke-width="6" d="M36 456 C55 451 113 435 150 426 C187 418 202 418 256 406 C310 395 439 365 476 356" />
+    <path class="up-line" stroke-width="20" d="M440 200 L440 124" />
+    <path class="up" d="M440 90 L462 132 L418 132Z" />
+  </g>
+</svg>

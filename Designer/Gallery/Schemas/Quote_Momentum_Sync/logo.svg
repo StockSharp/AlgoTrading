@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Quote Momentum Sync schema logo for Designer</title>
+  <desc id="description">A candle clears the previous close by a fixed step, in time with a metronome.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .secondary { fill: #9f5623; }
+    .secondary-light { fill: #da9f7c; }
+    .neutral { fill: #27373d; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .accent-line { fill: none; stroke: #8a70dd; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .secondary { fill: #e49564; }
+      .secondary-light { fill: #f7c5a7; }
+      .neutral { fill: #e4eeeb; }
+      .neutral-line { stroke: #e4eeeb; }
+      .accent-line { stroke: #b3a1fe; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="up" d="M103 250H117V380H103ZM75 270H145V360H75Z" />
+    <path class="neutral-line" stroke-width="8" stroke-dasharray="12 10" d="M70 270 H340" />
+    <path class="up" d="M223 120H237V310H223ZM195 140H265V290H195Z" />
+    <path class="accent-line" stroke-width="10" d="M292 140 H328 M310 140 V270 M292 270 H328" />
+    <g transform="translate(350 220) scale(1.4)">
+      <path class="secondary" d="M34 2 H66 L94 98 H6 Z" />
+      <path class="secondary-light" d="M40 14 H60 L80 80 H20 Z" />
+      <path class="neutral-line" stroke-width="8" d="M50 84 L22 20" />
+      <circle class="neutral" cx="31" cy="42" r="9" />
+    </g>
+  </g>
+</svg>

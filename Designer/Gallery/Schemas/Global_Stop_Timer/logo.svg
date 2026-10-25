@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Global Stop Timer schema logo for Designer</title>
+  <desc id="description">Momentum crosses its level with the trend, and a money rail with a stop coin and a target coin owns the exit.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .down { fill: #cb4644; }
+    .down-light { fill: #eeb3ad; }
+    .up { fill: #2e9052; }
+    .up-light { fill: #9dd4ab; }
+    .neutral { fill: #27373d; }
+    .secondary-line { fill: none; stroke: #007c79; }
+    .secondary-light-line { fill: none; stroke: #68bfbc; }
+    .pale-line { fill: none; stroke: #d4dfdc; }
+    .primary-line { fill: none; stroke: #a25232; }
+    .primary-light-line { fill: none; stroke: #dd9c84; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .down { fill: #f47b74; }
+      .down-light { fill: #fdc9c4; }
+      .up { fill: #72cf8e; }
+      .up-light { fill: #c1eacb; }
+      .neutral { fill: #e4eeeb; }
+      .secondary-line { stroke: #35c1bd; }
+      .secondary-light-line { stroke: #9ae0dd; }
+      .pale-line { stroke: #3a4b50; }
+      .primary-line { stroke: #e89270; }
+      .primary-light-line { stroke: #fac3ad; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="18" d="M36 250 C63 245 127 235 200 220 C273 205 430 170 476 160" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 246 C63 241 127 231 200 216 C273 201 430 166 476 156" />
+    <path class="pale-line" stroke-width="7" stroke-dasharray="12 10" d="M36 190 H476" />
+    <path class="primary-line" stroke-width="24" d="M36 300 C50 293 94 275 120 260 C146 245 167 228 190 210 C213 192 237 165 260 150 C283 135 307 128 330 120 C353 112 388 103 400 100" />
+    <path class="primary-light-line" stroke-width="6" d="M36 295 C50 289 94 270 120 255 C146 240 167 224 190 205 C213 187 237 160 260 145 C283 130 307 124 330 115 C353 107 388 99 400 95" />
+    <rect class="pale" x="60" y="380" width="392" height="40" rx="20" />
+    <g transform="translate(26 350)">
+      <circle class="down" cx="50" cy="50" r="50" />
+      <circle class="down-light" cx="50" cy="50" r="36" />
+    </g>
+    <g transform="translate(386 350)">
+      <circle class="up" cx="50" cy="50" r="50" />
+      <circle class="up-light" cx="50" cy="50" r="36" />
+    </g>
+    <rect class="neutral" x="240" y="362" width="20" height="76" rx="10" />
+  </g>
+</svg>

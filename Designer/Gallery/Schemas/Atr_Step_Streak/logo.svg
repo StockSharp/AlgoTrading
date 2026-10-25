@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">ATR Step Streak schema logo for Designer</title>
+  <desc id="description">After two averages cross, counted steps lead to an entry one ATR below the channel high.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .white { fill: #ffffff; }
+    .accent { fill: #0a999f; }
+    .primary-light { fill: #a8a7e2; }
+    .primary { fill: #6660ab; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #6660ab; }
+    .primary-light-line { fill: none; stroke: #a8a7e2; }
+    .secondary-line { fill: none; stroke: #826905; }
+    .secondary-light-line { fill: none; stroke: #c1ad6e; }
+    .secondary-shade-line { fill: none; stroke: #584600; }
+    .accent-line { fill: none; stroke: #0a999f; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .white { fill: #16252a; }
+      .accent { fill: #0cc9d1; }
+      .primary-light { fill: #cbcbfe; }
+      .primary { fill: #a3a0f1; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #a3a0f1; }
+      .primary-light-line { stroke: #cbcbfe; }
+      .secondary-line { stroke: #c5a84d; }
+      .secondary-light-line { stroke: #e1d09d; }
+      .secondary-shade-line { stroke: #90782a; }
+      .accent-line { stroke: #0cc9d1; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-line" stroke-width="22" d="M36 300 C48 293 84 277 110 260 C136 243 177 210 190 200" />
+    <path class="primary-light-line" stroke-width="6" d="M36 296 C48 289 84 272 110 256 C136 239 177 206 190 196" />
+    <path class="secondary-line" stroke-width="22" d="M36 200 C48 207 84 225 110 240 C136 255 177 282 190 290" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 196 C48 202 84 221 110 236 C136 251 177 277 190 286" />
+    <circle class="white" cx="110" cy="250" r="24" />
+    <circle class="accent" cx="110" cy="250" r="16" />
+    <rect class="primary-light" x="214" y="350" width="44" height="44" rx="8" />
+    <rect class="primary-light" x="264" y="300" width="44" height="94" rx="8" />
+    <rect class="primary-light" x="314" y="250" width="44" height="144" rx="8" />
+    <rect class="primary" x="364" y="200" width="44" height="194" rx="8" />
+    <path class="secondary-shade-line" stroke-width="10" d="M214 112 H476" />
+    <path class="accent-line" stroke-width="10" d="M422 112 H458 M440 112 V190 M422 190 H458" />
+    <path class="up-line" stroke-width="20" d="M440 300 L440 244" />
+    <path class="up" d="M440 210 L462 252 L418 252Z" />
+  </g>
+</svg>

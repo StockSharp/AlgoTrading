@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">TRIX Crossover schema logo for Designer</title>
+  <desc id="description">A jagged price is smoothed three times into a TRIX curve that turns up.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary { fill: #6e7207; }
+    .pale-line { fill: none; stroke: #d4dfdc; }
+    .primary-light-line { fill: none; stroke: #afb474; }
+    .primary-shade-line { fill: none; stroke: #494c04; }
+    .primary-line { fill: none; stroke: #6e7207; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary { fill: #adb257; }
+      .pale-line { stroke: #3a4b50; }
+      .primary-light-line { stroke: #d2d6a1; }
+      .primary-shade-line { stroke: #7c8033; }
+      .primary-line { stroke: #adb257; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="pale-line" stroke-width="10" d="M36 300 L80 250 L120 330 L160 260 L200 350 L240 300 L290 320 L340 200 L380 250 L430 150 L476 170" />
+    <path class="primary-light-line" stroke-width="12" d="M36 300 C50 300 93 297 120 300 C147 303 172 322 200 320 C228 318 260 308 290 290 C320 272 349 232 380 210 C411 188 460 168 476 160" />
+    <path class="primary-shade-line" stroke-width="14" d="M36 310 C53 312 106 318 140 320 C174 322 207 328 240 320 C273 312 301 290 340 270 C379 250 453 212 476 200" />
+    <path class="primary-line" stroke-width="24" d="M36 350 C57 352 119 360 160 360 C201 360 243 360 280 350 C317 340 347 318 380 300 C413 282 460 250 476 240" />
+    <path class="primary-light-line" stroke-width="6" d="M36 345 C57 347 119 355 160 355 C201 355 243 355 280 345 C317 335 347 314 380 295 C413 277 460 245 476 235" />
+    <path class="primary" d="M496 228 L465 268 L446 231Z" />
+  </g>
+</svg>

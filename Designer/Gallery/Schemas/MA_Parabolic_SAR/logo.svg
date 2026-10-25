@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">MA Parabolic SAR schema logo for Designer</title>
+  <desc id="description">Parabolic dots flip from above the price to below it while the average points up.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .secondary-line { fill: none; stroke: #007f65; }
+    .secondary-light-line { fill: none; stroke: #72c0a8; }
+    .primary-line { fill: none; stroke: #9d4d73; }
+    .primary-light-line { fill: none; stroke: #d998b4; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .secondary-line { stroke: #4ec2a2; }
+      .secondary-light-line { stroke: #a2e1cc; }
+      .primary-line { stroke: #e28cb2; }
+      .primary-light-line { stroke: #f6bfd6; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="20" d="M36 440 C73 430 183 403 256 380 C329 357 439 313 476 300" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 436 C73 426 183 399 256 376 C329 353 439 309 476 296" />
+    <path class="primary-line" stroke-width="26" d="M36 300 C48 305 86 330 110 330 C134 330 157 317 180 300 C203 283 225 252 250 230 C275 208 302 190 330 170 C358 150 405 120 420 110" />
+    <path class="primary-light-line" stroke-width="7" d="M36 295 C48 300 86 325 110 325 C134 325 157 311 180 295 C203 278 225 246 250 225 C275 203 302 185 330 165 C358 145 405 115 420 105" />
+    <path class="down" d="M44 230A12 12 0 1 0 68 230A12 12 0 1 0 44 230ZM88 252A12 12 0 1 0 112 252A12 12 0 1 0 88 252ZM132 268A12 12 0 1 0 156 268A12 12 0 1 0 132 268Z" />
+    <path class="up" d="M194 340A12 12 0 1 0 218 340A12 12 0 1 0 194 340ZM244 300A12 12 0 1 0 268 300A12 12 0 1 0 244 300ZM294 256A12 12 0 1 0 318 256A12 12 0 1 0 294 256ZM344 218A12 12 0 1 0 368 218A12 12 0 1 0 344 218ZM394 186A12 12 0 1 0 418 186A12 12 0 1 0 394 186Z" />
+    <path class="up-line" stroke-width="18" d="M420 110 L451 73" />
+    <path class="up" d="M470 50 L461 92 L431 66Z" />
+  </g>
+</svg>

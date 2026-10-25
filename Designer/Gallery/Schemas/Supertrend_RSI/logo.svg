@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Supertrend RSI schema logo for Designer</title>
+  <desc id="description">A Supertrend stair points the way while an RSI gauge waits on the quiet side.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .neutral { fill: #27373d; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .neutral-light-line { fill: none; stroke: #62777e; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .primary-light-line { fill: none; stroke: #df9993; }
+    .down-line { fill: none; stroke: #cb4644; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .neutral { fill: #e4eeeb; }
+      .neutral-line { stroke: #e4eeeb; }
+      .neutral-light-line { stroke: #ffffff; }
+      .up-line { stroke: #72cf8e; }
+      .primary-light-line { stroke: #fcc0ba; }
+      .down-line { stroke: #f47b74; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="neutral-line" stroke-width="20" d="M36 300 C50 292 93 267 120 250 C147 233 173 215 200 200 C227 185 253 175 280 160 C307 145 347 118 360 110" />
+    <path class="neutral-light-line" stroke-width="6" d="M36 296 C50 288 93 263 120 246 C147 229 173 211 200 196 C227 181 253 171 280 156 C307 141 347 114 360 106" />
+    <path class="up-line" stroke-width="16" d="M36 380 L126 380 L126 340 L216 340 L216 290 L306 290 L306 240 L386 240 L386 240" />
+    <g transform="translate(300 300) scale(1.8)">
+      <path class="up-line" stroke-width="16" d="M8 70 A42 42 0 0 1 29 34" />
+      <path class="primary-light-line" stroke-width="16" d="M37 30 A42 42 0 0 1 63 30" />
+      <path class="down-line" stroke-width="16" d="M71 34 A42 42 0 0 1 92 70" />
+      <path class="neutral-line" stroke-width="9" d="M50 70 L35 40" />
+      <circle class="neutral" cx="50" cy="70" r="10" />
+    </g>
+    <path class="up-line" stroke-width="8" stroke-dasharray="10 8" d="M380 60 H476" />
+    <path class="down-line" stroke-width="8" stroke-dasharray="10 8" d="M380 200 H476" />
+  </g>
+</svg>

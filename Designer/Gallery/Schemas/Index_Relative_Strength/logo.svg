@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Index Relative Strength schema logo for Designer</title>
+  <desc id="description">The ratio of two coins rises clear of its own average.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary { fill: #9a5a12; }
+    .primary-light { fill: #d5a276; }
+    .primary-shade { fill: #693b03; }
+    .neutral { fill: #27373d; }
+    .secondary { fill: #2471a9; }
+    .secondary-light { fill: #80b4e1; }
+    .secondary-shade { fill: #114b75; }
+    .up { fill: #2e9052; }
+    .secondary-line { fill: none; stroke: #2471a9; }
+    .primary-line { fill: none; stroke: #9a5a12; }
+    .primary-light-line { fill: none; stroke: #d5a276; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .pale-line { fill: none; stroke: #d4dfdc; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary { fill: #df9a5a; }
+      .primary-light { fill: #f3c7a2; }
+      .primary-shade { fill: #a46c36; }
+      .neutral { fill: #e4eeeb; }
+      .secondary { fill: #68b2ef; }
+      .secondary-light { fill: #abd7fd; }
+      .secondary-shade { fill: #4280b2; }
+      .up { fill: #72cf8e; }
+      .secondary-line { stroke: #68b2ef; }
+      .primary-line { stroke: #df9a5a; }
+      .primary-light-line { stroke: #f3c7a2; }
+      .up-line { stroke: #72cf8e; }
+      .pale-line { stroke: #3a4b50; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(36 40) scale(0.96)">
+      <circle class="primary" cx="50" cy="50" r="50" />
+      <circle class="primary-light" cx="50" cy="50" r="36" />
+      <path class="primary-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+    <rect class="neutral" x="36" y="150" width="96" height="12" rx="6" />
+    <g transform="translate(36 176) scale(0.96)">
+      <circle class="secondary" cx="50" cy="50" r="50" />
+      <circle class="secondary-light" cx="50" cy="50" r="36" />
+      <path class="secondary-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+    <path class="secondary-line" stroke-width="12" stroke-dasharray="18 14" d="M160 330 C183 327 247 317 300 310 C353 303 447 293 476 290" />
+    <path class="primary-line" stroke-width="26" d="M160 380 C172 377 207 373 230 360 C253 347 277 320 300 300 C323 280 350 258 370 240 C390 222 412 198 420 190" />
+    <path class="primary-light-line" stroke-width="7" d="M160 375 C172 371 207 368 230 355 C253 341 277 315 300 295 C323 275 350 253 370 235 C390 216 412 193 420 185" />
+    <path class="up-line" stroke-width="26" d="M420 190 L449 138" />
+    <path class="up" d="M470 100 L469 162 L418 134Z" />
+    <path class="pale-line" stroke-width="10" d="M36 450 H476" />
+  </g>
+</svg>

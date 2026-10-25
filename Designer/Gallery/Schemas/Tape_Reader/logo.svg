@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Tape Reader schema logo for Designer</title>
+  <desc id="description">A lens over the tape of prints finds one oversized print above the previous close.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .neutral { fill: #27373d; }
+    .accent { fill: #019f68; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .primary-line { fill: none; stroke: #9a5a12; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .neutral { fill: #e4eeeb; }
+      .accent { fill: #4fcc92; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .neutral-line { stroke: #e4eeeb; }
+      .primary-line { stroke: #df9a5a; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="20" y="226" width="472" height="84" rx="42" />
+    <path class="neutral" d="M56 268A10 10 0 1 0 76 268A10 10 0 1 0 56 268ZM112 268A10 10 0 1 0 132 268A10 10 0 1 0 112 268ZM160 268A10 10 0 1 0 180 268A10 10 0 1 0 160 268ZM204 268A10 10 0 1 0 224 268A10 10 0 1 0 204 268ZM252 268A10 10 0 1 0 272 268A10 10 0 1 0 252 268ZM404 268A10 10 0 1 0 424 268A10 10 0 1 0 404 268ZM450 268A10 10 0 1 0 470 268A10 10 0 1 0 450 268Z" />
+    <path class="neutral" d="M79 268A15 15 0 1 0 109 268A15 15 0 1 0 79 268ZM177 268A15 15 0 1 0 207 268A15 15 0 1 0 177 268ZM421 268A15 15 0 1 0 451 268A15 15 0 1 0 421 268Z" />
+    <circle class="accent" cx="330" cy="268" r="36" />
+    <g transform="translate(262 196) scale(1.62)">
+      <path class="neutral-line" stroke-width="16" d="M64 64 L94 94" />
+      <circle class="neutral" cx="40" cy="40" r="38" />
+      <circle class="white" cx="40" cy="40" r="28" />
+    </g>
+    <path class="primary-line" stroke-width="10" stroke-dasharray="20 14" d="M40 150 H300" />
+    <path class="up-line" stroke-width="20" d="M330 196 L330 94" />
+    <path class="up" d="M330 60 L352 102 L308 102Z" />
+  </g>
+</svg>

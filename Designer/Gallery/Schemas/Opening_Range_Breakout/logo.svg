@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Opening Range Breakout schema logo for Designer</title>
+  <desc id="description">Price passes through an open gate at the upper band while the average points up.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .neutral { fill: #27373d; }
+    .primary { fill: #4b69ae; }
+    .up { fill: #2e9052; }
+    .secondary-line { fill: none; stroke: #a44f40; }
+    .secondary-light-line { fill: none; stroke: #de9a8c; }
+    .primary-shade-line { fill: none; stroke: #2f4578; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .up-light-line { fill: none; stroke: #9dd4ab; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .neutral { fill: #e4eeeb; }
+      .primary { fill: #87a9f4; }
+      .up { fill: #72cf8e; }
+      .secondary-line { stroke: #ea8f7d; }
+      .secondary-light-line { stroke: #fbc1b5; }
+      .primary-shade-line { stroke: #5d79b6; }
+      .up-line { stroke: #72cf8e; }
+      .up-light-line { stroke: #c1eacb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="20" d="M36 440 C73 433 183 415 256 400 C329 385 439 358 476 350" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 436 C73 429 183 411 256 396 C329 381 439 354 476 346" />
+    <g transform="translate(220 60) scale(1.6)">
+      <path class="neutral" d="M0 0H12V100H0ZM88 0H100V100H88Z" />
+      <path class="primary" d="M12 10 L20 20 V80 L12 90 Z M88 10 L80 20 V80 L88 90 Z" />
+    </g>
+    <path class="primary-shade-line" stroke-width="12" d="M36 140 H220" />
+    <path class="primary-shade-line" stroke-width="12" d="M380 140 H476" />
+    <path class="up-line" stroke-width="26" d="M60 330 C83 325 160 322 200 300 C240 278 280 234 300 200 C320 166 318 115 322 98" />
+    <path class="up-light-line" stroke-width="7" d="M60 325 C83 320 160 316 200 295 C240 273 280 228 300 195 C320 161 318 110 322 93" />
+    <path class="up" d="M330 60 L348 117 L290 105Z" />
+  </g>
+</svg>

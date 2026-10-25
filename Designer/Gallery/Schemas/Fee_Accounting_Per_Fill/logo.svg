@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Fee Accounting Per Fill schema logo for Designer</title>
+  <desc id="description">Each fill cuts a small commission coin from the money and drops it into a ledger.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary { fill: #587826; }
+    .secondary-light { fill: #9eb97e; }
+    .secondary-shade { fill: #395014; }
+    .white { fill: #ffffff; }
+    .accent { fill: #d45c36; }
+    .accent-light { fill: #f3b39f; }
+    .neutral { fill: #27373d; }
+    .pale { fill: #d4dfdc; }
+    .accent-line { fill: none; stroke: #d45c36; }
+    .primary-line { fill: none; stroke: #5965ae; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary { fill: #96b967; }
+      .secondary-light { fill: #c4daa9; }
+      .secondary-shade { fill: #698542; }
+      .white { fill: #16252a; }
+      .accent { fill: #fc8f6e; }
+      .accent-light { fill: #fdcaba; }
+      .neutral { fill: #e4eeeb; }
+      .pale { fill: #3a4b50; }
+      .accent-line { stroke: #fc8f6e; }
+      .primary-line { stroke: #96a5f3; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(36 120) scale(1.7)">
+      <circle class="secondary" cx="50" cy="50" r="50" />
+      <circle class="secondary-light" cx="50" cy="50" r="36" />
+      <path class="secondary-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+    <path class="white" d="M121 205 L206 165 A85 85 0 0 1 206 245 Z" />
+    <g transform="translate(214 174) scale(0.6)">
+      <circle class="accent" cx="50" cy="50" r="50" />
+      <circle class="accent-light" cx="50" cy="50" r="36" />
+    </g>
+    <path class="accent-line" stroke-width="8" stroke-dasharray="4 14" d="M200 150 C230 120 270 130 290 160" />
+    <g transform="translate(270 150) scale(2.3)">
+      <path class="neutral" d="M14 0 H68 L90 22 V100 H14 Z" />
+      <path class="white" d="M20 6 H64 L84 26 V94 H20 Z" />
+      <path class="secondary-light" d="M64 6 V26 H84 Z" />
+      <path class="pale" d="M30 38H74V44H30ZM30 52H62V58H30ZM30 66H74V72H30ZM30 80H62V86H30Z" />
+    </g>
+    <path class="primary-line" stroke-width="12" d="M36 400 L90 380 L130 460 L170 410 L220 420" />
+  </g>
+</svg>

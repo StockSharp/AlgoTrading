@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Pending Orders By Time schema logo for Designer</title>
+  <desc id="description">A clock arms two virtual levels around the morning close, and another clock clears them at night.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-shade { fill: #693b03; }
+    .white { fill: #ffffff; }
+    .accent { fill: #019f68; }
+    .neutral { fill: #27373d; }
+    .up { fill: #2e9052; }
+    .secondary-shade { fill: #114b75; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .primary-line { fill: none; stroke: #9a5a12; }
+    .primary-light-line { fill: none; stroke: #d5a276; }
+    .accent-line { fill: none; stroke: #019f68; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-shade { fill: #a46c36; }
+      .white { fill: #16252a; }
+      .accent { fill: #4fcc92; }
+      .neutral { fill: #e4eeeb; }
+      .up { fill: #72cf8e; }
+      .secondary-shade { fill: #4280b2; }
+      .neutral-line { stroke: #e4eeeb; }
+      .up-line { stroke: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+      .primary-line { stroke: #df9a5a; }
+      .primary-light-line { stroke: #f3c7a2; }
+      .accent-line { stroke: #4fcc92; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(30 30) scale(1.3)">
+      <circle class="primary-shade" cx="50" cy="50" r="50" />
+      <circle class="white" cx="50" cy="50" r="39" />
+      <path class="primary-shade" d="M47 14H53V24H47ZM47 76H53V86H47ZM14 47H24V53H14ZM76 47H86V53H76Z" />
+      <path class="neutral-line" stroke-width="8" d="M50 50 L67 40 M50 50 L50 20" />
+      <circle class="accent" cx="50" cy="50" r="7" />
+    </g>
+    <path class="up-line" stroke-width="10" stroke-dasharray="16 12" d="M180 130 H476" />
+    <path class="down-line" stroke-width="10" stroke-dasharray="16 12" d="M180 350 H476" />
+    <circle class="white" cx="210" cy="240" r="24" />
+    <circle class="neutral" cx="210" cy="240" r="16" />
+    <path class="primary-line" stroke-width="18" d="M210 240 C222 235 260 208 280 210 C300 212 312 255 330 250 C348 245 373 200 390 180 C407 160 423 138 430 130" />
+    <path class="primary-light-line" stroke-width="6" d="M210 236 C222 231 260 205 280 206 C300 208 312 251 330 246 C348 241 373 196 390 176 C407 156 423 135 430 126" />
+    <path class="up-line" stroke-width="18" d="M430 130 L455 86" />
+    <path class="up" d="M470 60 L468 103 L434 83Z" />
+    <g transform="translate(30 330) scale(1.1)">
+      <circle class="secondary-shade" cx="50" cy="50" r="50" />
+      <circle class="white" cx="50" cy="50" r="39" />
+      <path class="secondary-shade" d="M47 14H53V24H47ZM47 76H53V86H47ZM14 47H24V53H14ZM76 47H86V53H76Z" />
+      <path class="neutral-line" stroke-width="8" d="M50 50 L40 33 M50 50 L50 20" />
+      <circle class="accent" cx="50" cy="50" r="7" />
+    </g>
+    <path class="accent-line" stroke-width="9" d="M144 424 L176 456 M176 424 L144 456" />
+  </g>
+</svg>

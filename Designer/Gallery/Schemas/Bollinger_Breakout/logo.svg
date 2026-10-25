@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Bollinger Breakout schema logo for Designer</title>
+  <desc id="description">A bearish candle punches through the lower band above a slow average and turns back to the middle.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-tint { fill: #d3efe9; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #007d70; }
+    .primary-shade-line { fill: none; stroke: #05544a; }
+    .secondary-line { fill: none; stroke: #945086; }
+    .secondary-light-line { fill: none; stroke: #d09ac3; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-tint { fill: #133a34; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #40c2b0; }
+      .primary-shade-line { stroke: #148d7f; }
+      .secondary-line { stroke: #d88fc8; }
+      .secondary-light-line { stroke: #efc0e3; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-tint" d="M36 110 C63 108 127 94 200 96 C273 98 430 116 476 120 L476 296 C430 293 273 278 200 276 C127 274 63 284 36 286Z" />
+    <path class="primary-line" stroke-width="14" d="M36 110 C63 108 127 94 200 96 C273 98 430 116 476 120" />
+    <path class="primary-line" stroke-width="14" d="M36 286 C63 284 127 274 200 276 C273 278 430 293 476 296" />
+    <path class="primary-shade-line" stroke-width="8" stroke-dasharray="18 14" d="M36 198 C63 196 127 184 200 186 C273 188 430 204 476 208" />
+    <path class="secondary-line" stroke-width="22" d="M36 430 C70 425 167 408 240 400 C313 392 437 383 476 380" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 426 C70 421 167 404 240 396 C313 387 437 379 476 376" />
+    <path class="down" d="M184 190H196V352H184ZM158 210H222V262H158Z" />
+    <path class="up-line" stroke-width="18" d="M234 346 C245 343 281 344 300 330 C319 316 337 278 350 260 C363 242 373 229 378 222" />
+    <path class="up" d="M396 198 L389 240 L358 217Z" />
+  </g>
+</svg>

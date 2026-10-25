@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">CMO Zero Cross schema logo for Designer</title>
+  <desc id="description">The momentum oscillator leaps from below zero clear over a strength band above it.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .secondary-tint { fill: #f8e4d4; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .secondary-line { fill: none; stroke: #9b5916; }
+    .primary-line { fill: none; stroke: #107a84; }
+    .primary-light-line { fill: none; stroke: #67bec7; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .secondary-tint { fill: #442d1a; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .neutral-line { stroke: #e4eeeb; }
+      .secondary-line { stroke: #e0995c; }
+      .primary-line { stroke: #34bfcd; }
+      .primary-light-line { stroke: #9adfe7; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="32" y="60" width="448" height="392" rx="24" />
+    <rect class="secondary-tint" x="32" y="200" width="448" height="76" />
+    <path class="neutral-line" stroke-width="8" d="M48 276 H464" />
+    <path class="secondary-line" stroke-width="7" stroke-dasharray="16 12" d="M48 200 H464" />
+    <path class="primary-line" stroke-width="28" d="M48 360 C60 363 96 385 120 380 C144 375 170 343 190 330 C210 317 222 330 240 300 C258 270 277 180 300 150 C323 120 353 117 380 120 C407 123 447 162 460 170" />
+    <path class="primary-light-line" stroke-width="7" d="M48 354 C60 358 96 379 120 374 C144 369 170 338 190 324 C210 311 222 324 240 294 C258 264 277 174 300 144 C323 114 353 111 380 114 C407 118 447 156 460 164" />
+    <circle class="white" cx="296" cy="166" r="26" />
+    <circle class="up" cx="296" cy="166" r="18" />
+  </g>
+</svg>

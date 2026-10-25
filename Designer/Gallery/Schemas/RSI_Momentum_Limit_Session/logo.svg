@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">RSI Momentum Limit Session schema logo for Designer</title>
+  <desc id="description">Oversold RSI and weak momentum place a buy ticket below the open inside the session.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .secondary { fill: #027f5b; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .white { fill: #ffffff; }
+    .up-tint { fill: #d5f0db; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .accent-line { fill: none; stroke: #bd720c; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .primary-line { fill: none; stroke: #765ba4; }
+    .primary-light-line { fill: none; stroke: #b6a2dc; }
+    .secondary-line { fill: none; stroke: #027f5b; }
+    .secondary-light-line { fill: none; stroke: #78bfa1; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .secondary { fill: #5ac299; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .white { fill: #16252a; }
+      .up-tint { fill: #203d28; }
+      .neutral-line { stroke: #e4eeeb; }
+      .accent-line { stroke: #ed9d44; }
+      .up-line { stroke: #72cf8e; }
+      .primary-line { stroke: #b69ae9; }
+      .primary-light-line { stroke: #d8c7f9; }
+      .secondary-line { stroke: #5ac299; }
+      .secondary-light-line { stroke: #a6e0c6; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="36" y="30" width="440" height="36" rx="18" />
+    <rect class="secondary" x="36" y="30" width="440" height="36" rx="18" opacity="0.6" />
+    <path class="down" d="M114 120H126V260H114ZM90 150H150V230H90Z" />
+    <path class="neutral-line" stroke-width="8" stroke-dasharray="12 10" d="M60 150 H330" />
+    <path class="up" d="M180 230 L206 204 L300 204 L300 256 L206 256Z" />
+    <circle class="white" cx="210" cy="230" r="7" />
+    <path class="accent-line" stroke-width="9" d="M324 150 H356 M340 150 V230 M324 230 H356" />
+    <rect class="pale" x="32" y="330" width="210" height="150" rx="24" />
+    <rect class="up-tint" x="32" y="416" width="210" height="64" rx="24" />
+    <path class="pale" d="M32 416H242V440H32Z" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M48 440 H226" />
+    <path class="primary-line" stroke-width="14" d="M48 360 C58 367 93 383 110 400 C127 417 131 457 150 460 C169 463 213 427 226 420" />
+    <path class="primary-light-line" stroke-width="6" d="M48 357 C58 364 93 381 110 397 C127 414 131 454 150 457 C169 461 213 424 226 417" />
+    <rect class="pale" x="270" y="330" width="210" height="150" rx="24" />
+    <rect class="up-tint" x="270" y="416" width="210" height="64" rx="24" />
+    <path class="pale" d="M270 416H480V440H270Z" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M286 440 H464" />
+    <path class="secondary-line" stroke-width="14" d="M286 370 C297 378 331 406 350 420 C369 434 381 454 400 456 C419 458 453 434 464 430" />
+    <path class="secondary-light-line" stroke-width="6" d="M286 367 C297 376 331 403 350 417 C369 432 381 452 400 453 C419 455 453 432 464 427" />
+  </g>
+</svg>

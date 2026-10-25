@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Cumulative Delta Breakout schema logo for Designer</title>
+  <desc id="description">Buy and sell delta bars sum into a running total that breaks its threshold.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .primary { fill: #007d70; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .accent-line { fill: none; stroke: #b67703; }
+    .primary-line { fill: none; stroke: #007d70; }
+    .primary-light-line { fill: none; stroke: #6cc0b2; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .primary { fill: #40c2b0; }
+      .neutral-line { stroke: #e4eeeb; }
+      .accent-line { stroke: #e7a13c; }
+      .primary-line { stroke: #40c2b0; }
+      .primary-light-line { stroke: #9de1d4; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="up" d="M36 360H66V400H36ZM116 344H146V400H116ZM156 370H186V400H156ZM236 330H266V400H236ZM276 350H306V400H276ZM356 320H386V400H356ZM396 336H426V400H396ZM436 310H466V400H436Z" />
+    <path class="down" d="M76 400H106V440H76ZM196 400H226V430H196ZM316 400H346V426H316Z" />
+    <path class="neutral-line" stroke-width="6" d="M30 400 H482" />
+    <path class="accent-line" stroke-width="9" stroke-dasharray="18 14" d="M30 170 H482" />
+    <path class="primary-line" stroke-width="28" d="M40 320 C52 322 87 335 110 330 C133 325 157 300 180 290 C203 280 227 282 250 270 C273 258 298 238 320 220 C342 202 361 180 380 160 C399 140 423 111 432 101" />
+    <path class="primary-light-line" stroke-width="7" d="M40 314 C52 316 87 329 110 324 C133 319 157 294 180 284 C203 274 227 276 250 264 C273 253 298 233 320 214 C342 196 361 174 380 154 C399 135 423 106 432 96" />
+    <path class="primary" d="M460 70 L447 133 L399 90Z" />
+  </g>
+</svg>

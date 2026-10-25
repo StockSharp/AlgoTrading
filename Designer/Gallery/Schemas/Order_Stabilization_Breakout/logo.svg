@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Order Stabilization Breakout schema logo for Designer</title>
+  <desc id="description">Small steady bodies give way to one expanding candle, and a limit ticket waits at its close.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary-tint { fill: #f8e4d4; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .white { fill: #ffffff; }
+    .pale { fill: #d4dfdc; }
+    .accent { fill: #d55753; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary-tint { fill: #442d1a; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .white { fill: #16252a; }
+      .pale { fill: #3a4b50; }
+      .accent { fill: #fe8b83; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="secondary-tint" x="26" y="266" width="204" height="72" rx="14" />
+    <path class="down" d="M52 286H60V320H52ZM39 300H73V308H39ZM148 284H156V316H148ZM135 298H169V306H135Z" />
+    <path class="up" d="M100 294H108V322H100ZM87 298H121V308H87ZM196 290H204V318H196ZM183 294H217V304H183Z" />
+    <path class="up" d="M283 120H297V340H283ZM255 140H325V330H255Z" />
+    <path class="up-line" stroke-width="8" stroke-dasharray="12 10" d="M290 140 H476" />
+    <path class="up" d="M336 140 L363 113 L456 113 L456 167 L363 167Z" />
+    <circle class="white" cx="367" cy="140" r="8" />
+    <path class="pale" d="M340 210H374V244H340ZM384 210H418V244H384ZM428 210H462V244H428Z" />
+    <rect class="accent" x="340" y="210" width="34" height="34" rx="6" />
+  </g>
+</svg>

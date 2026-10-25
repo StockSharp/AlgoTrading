@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Channel Cross PnL Guard schema logo for Designer</title>
+  <desc id="description">Price crosses the channel midline while a coin shield guards the money result.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .white { fill: #ffffff; }
+    .accent { fill: #ba5db3; }
+    .secondary { fill: #007c79; }
+    .accent-light { fill: #e2b2dd; }
+    .accent-shade { fill: #823b7d; }
+    .primary-line { fill: none; stroke: #a25232; }
+    .primary-shade-line { fill: none; stroke: #6f351d; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .neutral-light-line { fill: none; stroke: #62777e; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .white { fill: #16252a; }
+      .accent { fill: #e38fdb; }
+      .secondary { fill: #35c1bd; }
+      .accent-light { fill: #f3c7ee; }
+      .accent-shade { fill: #ae6aa8; }
+      .primary-line { stroke: #e89270; }
+      .primary-shade-line { stroke: #ac6549; }
+      .neutral-line { stroke: #e4eeeb; }
+      .neutral-light-line { stroke: #ffffff; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-line" stroke-width="14" d="M36 160 L136 160 L136 180 L246 180 L246 150 L376 150 L376 150" />
+    <path class="primary-line" stroke-width="14" d="M36 400 L156 400 L156 380 L256 380 L256 410 L376 410 L376 410" />
+    <path class="primary-shade-line" stroke-width="9" stroke-dasharray="18 14" d="M36 282 H376" />
+    <path class="neutral-line" stroke-width="24" d="M40 360 C53 355 93 343 120 330 C147 317 175 299 200 282 C225 265 247 244 270 230 C293 216 328 205 340 200" />
+    <path class="neutral-light-line" stroke-width="6" d="M40 355 C53 350 93 338 120 325 C147 312 175 294 200 277 C225 261 247 239 270 225 C293 212 328 200 340 195" />
+    <circle class="white" cx="200" cy="282" r="24" />
+    <circle class="accent" cx="200" cy="282" r="16" />
+    <g transform="translate(352 230) scale(1.36)">
+      <path class="secondary" d="M50 2 L92 16 V46 C92 72 74 90 50 99 C26 90 8 72 8 46 V16 Z" />
+    </g>
+    <g transform="translate(382 268) scale(0.76)">
+      <circle class="accent" cx="50" cy="50" r="50" />
+      <circle class="accent-light" cx="50" cy="50" r="36" />
+      <path class="accent-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+  </g>
+</svg>

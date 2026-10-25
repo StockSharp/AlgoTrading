@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Bullish 80-20 schema logo for Designer</title>
+  <desc id="description">A tall bullish body fills almost all of its range, measured by an 80-20 bar.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .pale { fill: #d4dfdc; }
+    .accent { fill: #c96805; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .pale { fill: #3a4b50; }
+      .accent { fill: #f49752; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="up" d="M181 72H199V440H181ZM115 92H265V420H115Z" />
+    <rect class="pale" x="372" y="72" width="64" height="368" rx="14" />
+    <rect class="up" x="372" y="104" width="64" height="304" rx="14" />
+    <path class="accent" d="M352 92H456V100H352ZM352 420H456V428H352Z" />
+  </g>
+</svg>

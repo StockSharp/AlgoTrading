@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">ADX Breakout schema logo for Designer</title>
+  <desc id="description">A strength line bursts out of the band wrapped around its own average.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary-tint { fill: #d4edf7; }
+    .primary { fill: #a44e49; }
+    .up { fill: #2e9052; }
+    .secondary-line { fill: none; stroke: #067797; }
+    .secondary-shade-line { fill: none; stroke: #045066; }
+    .primary-line { fill: none; stroke: #a44e49; }
+    .primary-light-line { fill: none; stroke: #df9993; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary-tint { fill: #163844; }
+      .primary { fill: #eb8d86; }
+      .up { fill: #72cf8e; }
+      .secondary-line { stroke: #49bae1; }
+      .secondary-shade-line { stroke: #2286a7; }
+      .primary-line { stroke: #eb8d86; }
+      .primary-light-line { stroke: #fcc0ba; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-tint" d="M36 284 C57 281 116 271 160 264 C204 257 247 252 300 244 C353 236 447 219 476 214 L476 326 C447 331 353 348 300 356 C247 364 204 369 160 376 C116 383 57 393 36 396Z" />
+    <path class="secondary-line" stroke-width="12" d="M36 284 C57 281 116 271 160 264 C204 257 247 252 300 244 C353 236 447 219 476 214" />
+    <path class="secondary-line" stroke-width="12" d="M36 396 C57 393 116 383 160 376 C204 369 247 364 300 356 C353 348 447 331 476 326" />
+    <path class="secondary-shade-line" stroke-width="7" stroke-dasharray="18 14" d="M36 340 C57 337 116 327 160 320 C204 313 247 308 300 300 C353 292 447 275 476 270" />
+    <path class="primary-line" stroke-width="32" d="M36 352 C48 347 86 319 110 320 C134 321 157 359 180 356 C203 353 228 324 250 300 C272 276 292 238 310 210 C328 182 346 148 360 130 C374 112 388 106 394 101" />
+    <path class="primary-light-line" stroke-width="8" d="M36 346 C48 340 86 313 110 314 C134 314 157 353 180 350 C203 346 228 318 250 294 C272 269 292 232 310 204 C328 175 346 142 360 124 C374 105 388 100 394 95" />
+    <path class="primary" d="M430 70 L405 140 L357 84Z" />
+    <path class="up" d="M426 300H438V470H426ZM402 330H462V450H402Z" />
+  </g>
+</svg>

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Random Coin Toss Baseline schema logo for Designer</title>
+  <desc id="description">A tossed coin picks long or short, and ten bar ticks later the trade is closed.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary-shade { fill: #584600; }
+    .secondary { fill: #826905; }
+    .secondary-light { fill: #c1ad6e; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .neutral { fill: #27373d; }
+    .primary-light-line { fill: none; stroke: #a8a7e2; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary-shade { fill: #90782a; }
+      .secondary { fill: #c5a84d; }
+      .secondary-light { fill: #e1d09d; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .neutral { fill: #e4eeeb; }
+      .primary-light-line { stroke: #cbcbfe; }
+      .up-line { stroke: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-light-line" stroke-width="12" stroke-dasharray="4 22" d="M150 300 C150 160 360 160 360 300" />
+    <g transform="translate(256 150) rotate(-24)">
+      <path class="secondary-shade" d="M-80 12 A80 34 0 0 0 80 12 V-2 H-80 Z" />
+      <path class="secondary" d="M-80 -2 A80 34 0 1 1 80 -2 A80 34 0 1 1 -80 -2 Z" />
+      <path class="secondary-light" d="M-50 -2 A50 20 0 1 1 50 -2 A50 20 0 1 1 -50 -2 Z" />
+    </g>
+    <path class="up-line" stroke-width="26" d="M110 380 L110 284" />
+    <path class="up" d="M110 240 L139 295 L81 295Z" />
+    <path class="down-line" stroke-width="26" d="M402 240 L402 336" />
+    <path class="down" d="M402 380 L373 325 L431 325Z" />
+    <path class="neutral" d="M66 418H88V470H66ZM104 418H126V470H104ZM142 418H164V470H142ZM180 418H202V470H180ZM218 418H240V470H218ZM256 418H278V470H256ZM294 418H316V470H294ZM332 418H354V470H332ZM370 418H392V470H370ZM408 418H430V470H408Z" />
+  </g>
+</svg>

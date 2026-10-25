@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Z-Score schema logo for Designer</title>
+  <desc id="description">A score far out in the tail of the bell is faded back toward zero.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary-tint { fill: #fbe1dc; }
+    .pale { fill: #d4dfdc; }
+    .down { fill: #cb4644; }
+    .accent { fill: #059f64; }
+    .secondary-line { fill: none; stroke: #a44f40; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .accent-line { fill: none; stroke: #059f64; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary-tint { fill: #472a24; }
+      .pale { fill: #3a4b50; }
+      .down { fill: #f47b74; }
+      .accent { fill: #54cc8e; }
+      .secondary-line { stroke: #ea8f7d; }
+      .neutral-line { stroke: #e4eeeb; }
+      .accent-line { stroke: #54cc8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-tint" d="M36 268 C42 267 60 265 73 261 C85 257 97 252 109 243 C122 234 134 221 146 205 C158 189 170 167 183 149 C195 130 207 107 219 94 C232 80 244 70 256 70 C268 70 280 80 293 94 C305 107 317 130 329 149 C342 167 354 189 366 205 C378 221 390 234 403 243 C415 252 427 257 439 261 C452 265 470 267 476 268Z" />
+    <path class="secondary-line" stroke-width="10" d="M36 268 C42 267 60 265 73 261 C85 257 97 252 109 243 C122 234 134 221 146 205 C158 189 170 167 183 149 C195 130 207 107 219 94 C232 80 244 70 256 70 C268 70 280 80 293 94 C305 107 317 130 329 149 C342 167 354 189 366 205 C378 221 390 234 403 243 C415 252 427 257 439 261 C452 265 470 267 476 268" />
+    <rect class="pale" x="140" y="300" width="232" height="40" rx="20" />
+    <path class="neutral-line" stroke-width="8" d="M36 320 H476" />
+    <path class="neutral-line" stroke-width="10" d="M256 290 V350" />
+    <circle class="down" cx="440" cy="320" r="24" />
+    <path class="accent-line" stroke-width="18" d="M440 360 C433 370 420 408 400 420 C380 432 338 434 320 430 C302 426 294 399 289 393" />
+    <path class="accent" d="M270 370 L309 386 L279 412Z" />
+  </g>
+</svg>

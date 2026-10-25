@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Session Range Breakout schema logo for Designer</title>
+  <desc id="description">A daytime range breaks out under the sun once a day.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary { fill: #7b59a1; }
+    .secondary-tint { fill: #ece3f8; }
+    .up { fill: #2e9052; }
+    .accent { fill: #c96805; }
+    .neutral { fill: #27373d; }
+    .secondary-shade-line { fill: none; stroke: #533a6e; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .up-light-line { fill: none; stroke: #9dd4ab; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary { fill: #bc98e5; }
+      .secondary-tint { fill: #382d45; }
+      .up { fill: #72cf8e; }
+      .accent { fill: #f49752; }
+      .neutral { fill: #e4eeeb; }
+      .secondary-shade-line { stroke: #886aaa; }
+      .neutral-line { stroke: #e4eeeb; }
+      .up-line { stroke: #72cf8e; }
+      .up-light-line { stroke: #c1eacb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(26 20) scale(1.2)">
+      <path class="secondary" d="M84 57 L99 50 L84 43ZM69 79 L85 85 L79 69ZM43 84 L50 99 L57 84ZM21 69 L15 85 L31 79ZM16 43 L1 50 L16 57ZM31 21 L15 15 L21 31ZM57 16 L50 1 L43 16ZM79 31 L85 15 L69 21Z" />
+      <circle class="secondary" cx="50" cy="50" r="26" />
+    </g>
+    <rect class="secondary-tint" x="160" y="170" width="220" height="170" rx="14" />
+    <path class="secondary-shade-line" stroke-width="10" d="M160 170 H476" />
+    <path class="secondary-shade-line" stroke-width="10" d="M160 340 H476" />
+    <path class="neutral-line" stroke-width="12" d="M170 300 L210 220 L250 310 L290 230 L340 290 L380 200" />
+    <path class="up-line" stroke-width="24" d="M380 200 L420 140 L437 94" />
+    <path class="up-light-line" stroke-width="6" d="M380 195 L420 135 L437 89" />
+    <path class="up" d="M450 60 L459 115 L407 95Z" />
+    <g transform="translate(40 340) scale(1.1)">
+      <path class="accent" d="M18 6 L92 26 L18 48 Z" />
+      <path class="neutral" d="M8 2H18V98H8Z" />
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Two Session Open Time schema logo for Designer</title>
+  <desc id="description">Two windows of the day each open one long, and a third window closes it.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .up { fill: #2e9052; }
+    .neutral { fill: #27373d; }
+    .primary-shade { fill: #693b03; }
+    .white { fill: #ffffff; }
+    .accent { fill: #019f68; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .accent-line { fill: none; stroke: #019f68; }
+    .neutral-line { fill: none; stroke: #27373d; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .up { fill: #72cf8e; }
+      .neutral { fill: #e4eeeb; }
+      .primary-shade { fill: #a46c36; }
+      .white { fill: #16252a; }
+      .accent { fill: #4fcc92; }
+      .up-line { stroke: #72cf8e; }
+      .accent-line { stroke: #4fcc92; }
+      .neutral-line { stroke: #e4eeeb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="30" y="250" width="452" height="50" rx="25" />
+    <rect class="up" x="70" y="250" width="90" height="50" rx="25" />
+    <rect class="up" x="210" y="250" width="90" height="50" rx="25" />
+    <rect class="neutral" x="370" y="250" width="90" height="50" rx="25" />
+    <path class="up-line" stroke-width="20" d="M115 220 L115 124" />
+    <path class="up" d="M115 90 L137 132 L93 132Z" />
+    <path class="up-line" stroke-width="20" d="M255 220 L255 124" />
+    <path class="up" d="M255 90 L277 132 L233 132Z" />
+    <path class="accent-line" stroke-width="14" d="M389 134 L441 186 M441 134 L389 186" />
+    <g transform="translate(186 340) scale(1.4)">
+      <circle class="primary-shade" cx="50" cy="50" r="50" />
+      <circle class="white" cx="50" cy="50" r="39" />
+      <path class="primary-shade" d="M47 14H53V24H47ZM47 76H53V86H47ZM14 47H24V53H14ZM76 47H86V53H76Z" />
+      <path class="neutral-line" stroke-width="8" d="M50 50 L33 40 M50 50 L76 65" />
+      <circle class="accent" cx="50" cy="50" r="7" />
+    </g>
+  </g>
+</svg>

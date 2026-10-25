@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Day Of Week schema logo for Designer</title>
+  <desc id="description">A week strip buys on its first days above the average and sells on its last days below it.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .pale { fill: #d4dfdc; }
+    .primary-line { fill: none; stroke: #9a5a12; }
+    .primary-light-line { fill: none; stroke: #d5a276; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .up-light-line { fill: none; stroke: #9dd4ab; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .down-light-line { fill: none; stroke: #eeb3ad; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .pale { fill: #3a4b50; }
+      .primary-line { stroke: #df9a5a; }
+      .primary-light-line { stroke: #f3c7a2; }
+      .up-line { stroke: #72cf8e; }
+      .up-light-line { stroke: #c1eacb; }
+      .down-line { stroke: #f47b74; }
+      .down-light-line { stroke: #fdc9c4; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-line" stroke-width="26" d="M40 270 C58 258 114 215 150 200 C186 185 221 178 256 178 C291 178 326 185 362 200 C398 215 454 258 472 270" />
+    <path class="primary-light-line" stroke-width="7" d="M40 265 C58 253 114 210 150 195 C186 179 221 173 256 173 C291 173 326 179 362 195 C398 210 454 253 472 265" />
+    <path class="up-line" stroke-width="18" d="M48 230 C58 220 91 186 110 170 C129 154 155 141 163 135" />
+    <path class="up-light-line" stroke-width="6" d="M48 226 C58 216 91 182 110 166 C129 151 155 137 163 131" />
+    <path class="up" d="M186 120 L167 157 L145 122Z" />
+    <path class="down-line" stroke-width="18" d="M330 250 C342 258 380 290 400 300 C420 310 441 306 449 308" />
+    <path class="down-light-line" stroke-width="6" d="M330 246 C342 255 380 287 400 296 C420 306 441 303 449 304" />
+    <path class="down" d="M476 312 L437 327 L444 286Z" />
+    <g transform="translate(28 350)">
+      <rect class="up" x="0" y="0" width="58" height="120" rx="14" />
+      <rect class="up" x="66" y="0" width="58" height="120" rx="14" />
+      <rect class="pale" x="132" y="0" width="58" height="120" rx="14" />
+      <rect class="pale" x="198" y="0" width="58" height="120" rx="14" />
+      <rect class="pale" x="264" y="0" width="58" height="120" rx="14" />
+      <rect class="down" x="330" y="0" width="58" height="120" rx="14" />
+      <rect class="down" x="396" y="0" width="58" height="120" rx="14" />
+    </g>
+  </g>
+</svg>

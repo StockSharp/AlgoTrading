@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Ichimoku Kumo Breakout schema logo for Designer</title>
+  <desc id="description">Tenkan crosses above Kijun in front of a soft Ichimoku cloud.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary-tint { fill: #d4edf7; }
+    .white { fill: #ffffff; }
+    .accent { fill: #a1830c; }
+    .secondary-line { fill: none; stroke: #067797; }
+    .secondary-light-line { fill: none; stroke: #6fbad7; }
+    .primary-line { fill: none; stroke: #a44e49; }
+    .primary-light-line { fill: none; stroke: #df9993; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary-tint { fill: #163844; }
+      .white { fill: #16252a; }
+      .accent { fill: #d1ad32; }
+      .secondary-line { stroke: #49bae1; }
+      .secondary-light-line { stroke: #9fdbf4; }
+      .primary-line { stroke: #eb8d86; }
+      .primary-light-line { stroke: #fcc0ba; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(60 90) scale(3.6)">
+      <path class="secondary-tint" d="M18 80 C2 80 0 56 16 52 C14 30 38 22 50 36 C58 14 92 18 90 46 C104 50 102 80 84 80 Z" />
+    </g>
+    <path class="secondary-line" stroke-width="24" d="M36 200 C55 207 113 228 150 240 C187 252 206 262 260 270 C314 278 440 287 476 290" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 195 C55 202 113 224 150 235 C187 247 206 257 260 265 C314 274 440 282 476 285" />
+    <path class="primary-line" stroke-width="24" d="M36 380 C55 372 113 348 150 330 C187 312 225 292 260 270 C295 248 324 222 360 200 C396 178 457 150 476 140" />
+    <path class="primary-light-line" stroke-width="6" d="M36 375 C55 367 113 344 150 325 C187 307 225 287 260 265 C295 244 324 217 360 195 C396 174 457 145 476 135" />
+    <circle class="white" cx="260" cy="270" r="25" />
+    <circle class="accent" cx="260" cy="270" r="17" />
+  </g>
+</svg>

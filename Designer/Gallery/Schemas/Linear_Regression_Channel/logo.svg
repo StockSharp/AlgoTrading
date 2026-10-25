@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Linear Regression Channel schema logo for Designer</title>
+  <desc id="description">A straight regression line and its parallel bands slope up, with a buy under the lower band.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-tint { fill: #fce1de; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #a44e49; }
+    .primary-light-line { fill: none; stroke: #df9993; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-tint { fill: #472a27; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #eb8d86; }
+      .primary-light-line { stroke: #fcc0ba; }
+      .neutral-line { stroke: #e4eeeb; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-tint" d="M36 330 L476 110 L476 270 L36 490Z" />
+    <path class="primary-line" stroke-width="10" stroke-dasharray="18 12" d="M36 330 L476 110 M36 490 L476 270" />
+    <path class="primary-line" stroke-width="24" d="M36 410 L476 190" />
+    <path class="primary-light-line" stroke-width="6" d="M36 405 L476 185" />
+    <path class="neutral-line" stroke-width="14" d="M60 380 L110 420 L160 340 L220 400 L260 450" />
+    <circle class="white" cx="260" cy="450" r="24" />
+    <circle class="up" cx="260" cy="450" r="16" />
+    <path class="up-line" stroke-width="18" d="M290 430 C295 422 314 392 320 380 C326 368 323 363 324 360" />
+    <path class="up" d="M330 330 L342 371 L303 363Z" />
+  </g>
+</svg>

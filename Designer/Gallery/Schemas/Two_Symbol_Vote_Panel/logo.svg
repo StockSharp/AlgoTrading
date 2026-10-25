@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Two Symbol Vote Panel schema logo for Designer</title>
+  <desc id="description">Fourteen votes from two instruments tip the panel toward up.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary { fill: #945086; }
+    .primary-light { fill: #d09ac3; }
+    .primary-shade { fill: #65335b; }
+    .secondary { fill: #107a84; }
+    .secondary-light { fill: #67bec7; }
+    .secondary-shade { fill: #075259; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary { fill: #d88fc8; }
+      .primary-light { fill: #efc0e3; }
+      .primary-shade { fill: #9f6392; }
+      .secondary { fill: #34bfcd; }
+      .secondary-light { fill: #9adfe7; }
+      .secondary-shade { fill: #118a95; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(26 92) scale(0.92)">
+      <circle class="primary" cx="50" cy="50" r="50" />
+      <circle class="primary-light" cx="50" cy="50" r="36" />
+      <path class="primary-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+    <g transform="translate(26 292) scale(0.92)">
+      <circle class="secondary" cx="50" cy="50" r="50" />
+      <circle class="secondary-light" cx="50" cy="50" r="36" />
+      <path class="secondary-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+    <path class="up" d="M140 106H178V170H140ZM188 106H226V170H188ZM284 106H322V170H284ZM332 106H370V170H332ZM380 106H418V170H380Z" />
+    <path class="down" d="M236 106H274V170H236ZM428 106H466V170H428Z" />
+    <path class="up" d="M140 306H178V370H140ZM236 306H274V370H236ZM284 306H322V370H284ZM332 306H370V370H332ZM428 306H466V370H428Z" />
+    <path class="down" d="M188 306H226V370H188ZM380 306H418V370H380Z" />
+    <path class="up" d="M300 220 L325 276 L275 276Z" />
+    <path class="up" d="M300 470 L325 526 L275 526Z" />
+  </g>
+</svg>

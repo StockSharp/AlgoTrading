@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">MACD RSI schema logo for Designer</title>
+  <desc id="description">Above a rising MACD pair, an RSI dip into oversold times the entry.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .up-tint { fill: #d5f0db; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #017890; }
+    .primary-light-line { fill: none; stroke: #6bbbd2; }
+    .secondary-line { fill: none; stroke: #417c3b; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .accent-line { fill: none; stroke: #d55661; }
+    .accent-light-line { fill: none; stroke: #f4b0b1; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .up-tint { fill: #203d28; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #40bcdb; }
+      .primary-light-line { stroke: #9cddf0; }
+      .secondary-line { stroke: #80bd79; }
+      .up-line { stroke: #72cf8e; }
+      .accent-line { stroke: #fd8a8f; }
+      .accent-light-line { stroke: #fec8c8; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="32" y="32" width="448" height="200" rx="22" />
+    <path class="primary-line" stroke-width="22" d="M48 190 C70 183 138 167 180 150 C222 133 253 103 300 90 C347 77 437 73 464 70" />
+    <path class="primary-light-line" stroke-width="6" d="M48 186 C70 179 138 162 180 146 C222 129 253 99 300 86 C347 72 437 69 464 66" />
+    <path class="secondary-line" stroke-width="12" d="M48 200 C70 197 138 190 180 180 C222 170 253 152 300 140 C347 128 437 115 464 110" />
+    <rect class="pale" x="32" y="268" width="448" height="212" rx="24" />
+    <rect class="up-tint" x="32" y="396" width="448" height="84" rx="24" />
+    <path class="pale" d="M32 396H480V420H32Z" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M48 420 H464" />
+    <path class="accent-line" stroke-width="20" d="M48 300 C62 305 101 305 130 330 C159 355 192 442 220 450 C248 458 273 400 300 380 C327 360 353 343 380 330 C407 317 450 305 464 300" />
+    <path class="accent-light-line" stroke-width="6" d="M48 296 C62 301 101 301 130 326 C159 351 192 438 220 446 C248 454 273 396 300 376 C327 356 353 339 380 326 C407 313 450 301 464 296" />
+    <circle class="white" cx="230" cy="444" r="22" />
+    <circle class="up" cx="230" cy="444" r="14" />
+  </g>
+</svg>

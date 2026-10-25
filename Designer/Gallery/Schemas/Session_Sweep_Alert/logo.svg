@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Session Sweep Alert schema logo for Designer</title>
+  <desc id="description">A candle sweeps above yesterday's high, closes back inside, and a note is logged.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .neutral { fill: #27373d; }
+    .white { fill: #ffffff; }
+    .secondary-light { fill: #72c0a8; }
+    .pale { fill: #d4dfdc; }
+    .primary { fill: #9d4d73; }
+    .secondary { fill: #007f65; }
+    .secondary-line { fill: none; stroke: #007f65; }
+    .down-line { fill: none; stroke: #cb4644; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .neutral { fill: #e4eeeb; }
+      .white { fill: #16252a; }
+      .secondary-light { fill: #a2e1cc; }
+      .pale { fill: #3a4b50; }
+      .primary { fill: #e28cb2; }
+      .secondary { fill: #4ec2a2; }
+      .secondary-line { stroke: #4ec2a2; }
+      .down-line { stroke: #f47b74; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="12" stroke-dasharray="20 14" d="M36 170 H476" />
+    <path class="secondary-line" stroke-width="12" stroke-dasharray="20 14" d="M36 380 H476" />
+    <path class="down" d="M223 70H237V320H223ZM195 240H265V300H195Z" />
+    <path class="down-line" stroke-width="22" d="M330 230 L330 363" />
+    <path class="down" d="M330 400 L306 354 L354 354Z" />
+    <g transform="translate(380 260) scale(1.1)">
+      <path class="neutral" d="M14 0 H68 L90 22 V100 H14 Z" />
+      <path class="white" d="M20 6 H64 L84 26 V94 H20 Z" />
+      <path class="secondary-light" d="M64 6 V26 H84 Z" />
+      <path class="pale" d="M30 38H74V44H30ZM30 52H62V58H30ZM30 66H74V72H30Z" />
+    </g>
+    <g transform="translate(36 230) scale(1.2)">
+      <rect class="primary" x="4" y="12" width="92" height="84" rx="12" />
+      <rect class="white" x="10" y="34" width="80" height="56" rx="6" />
+      <path class="pale" d="M14 38H35V60H14ZM39 38H61V60H39ZM65 38H86V60H65ZM14 64H35V86H14ZM39 64H61V86H39Z" />
+      <path class="secondary" d="M65 64H86V86H65Z" />
+      <path class="neutral" d="M24 2H34V22H24ZM66 2H76V22H66Z" />
+    </g>
+  </g>
+</svg>

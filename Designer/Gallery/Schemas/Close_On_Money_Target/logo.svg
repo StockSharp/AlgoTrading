@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Close On Money Target schema logo for Designer</title>
+  <desc id="description">A money gauge reaches its bound, the pending tickets are cancelled and the position is closed.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .up { fill: #2e9052; }
+    .secondary { fill: #a44f40; }
+    .secondary-light { fill: #de9a8c; }
+    .secondary-shade { fill: #703327; }
+    .white { fill: #ffffff; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .accent-line { fill: none; stroke: #059f64; }
+    .primary-line { fill: none; stroke: #4b69ae; }
+    .primary-light-line { fill: none; stroke: #94ade5; }
+    .secondary-line { fill: none; stroke: #a44f40; }
+    .secondary-light-line { fill: none; stroke: #de9a8c; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .up { fill: #72cf8e; }
+      .secondary { fill: #ea8f7d; }
+      .secondary-light { fill: #fbc1b5; }
+      .secondary-shade { fill: #ad6354; }
+      .white { fill: #16252a; }
+      .up-line { stroke: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+      .accent-line { stroke: #54cc8e; }
+      .primary-line { stroke: #87a9f4; }
+      .primary-light-line { stroke: #bcd1fd; }
+      .secondary-line { stroke: #ea8f7d; }
+      .secondary-light-line { stroke: #fbc1b5; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="196" y="30" width="92" height="452" rx="46" />
+    <rect class="up" x="210" y="112" width="64" height="356" rx="32" />
+    <path class="up-line" stroke-width="10" d="M150 92 H330" />
+    <path class="down-line" stroke-width="10" d="M150 430 H330" />
+    <g transform="translate(196 70) scale(0.92)">
+      <circle class="secondary" cx="50" cy="50" r="50" />
+      <circle class="secondary-light" cx="50" cy="50" r="36" />
+      <path class="secondary-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+    <path class="pale" d="M340 200 L369 171 L480 171 L480 229 L369 229Z" />
+    <circle class="white" cx="373" cy="200" r="8" />
+    <path class="pale" d="M340 312 L369 283 L480 283 L480 341 L369 341Z" />
+    <circle class="white" cx="373" cy="312" r="8" />
+    <path class="accent-line" stroke-width="11" d="M400 180 L440 220 M440 180 L400 220" />
+    <path class="accent-line" stroke-width="11" d="M400 292 L440 332 M440 292 L400 332" />
+    <path class="primary-line" stroke-width="20" d="M30 360 C40 350 70 315 90 300 C110 285 140 275 150 270" />
+    <path class="primary-light-line" stroke-width="6" d="M30 356 C40 346 70 311 90 296 C110 281 140 271 150 266" />
+    <path class="secondary-line" stroke-width="20" d="M30 270 C40 275 70 288 90 300 C110 312 140 333 150 340" />
+    <path class="secondary-light-line" stroke-width="6" d="M30 266 C40 271 70 284 90 296 C110 308 140 329 150 336" />
+  </g>
+</svg>

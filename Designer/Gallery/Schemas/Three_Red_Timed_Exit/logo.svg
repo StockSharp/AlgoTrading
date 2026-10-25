@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Three Red Timed Exit schema logo for Designer</title>
+  <desc id="description">Three red candles under high volatility set up a long that an hourglass closes in time.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .secondary { fill: #6c5ea9; }
+    .up { fill: #2e9052; }
+    .primary-light { fill: #9aba81; }
+    .neutral { fill: #27373d; }
+    .secondary-shade-line { fill: none; stroke: #483e74; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .secondary { fill: #aa9eee; }
+      .up { fill: #72cf8e; }
+      .primary-light { fill: #c0dbac; }
+      .neutral { fill: #e4eeeb; }
+      .secondary-shade-line { stroke: #7a6fb1; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="down" d="M74 96H86V220H74ZM50 120H110V200H50ZM154 170H166V290H154ZM130 190H190V270H130ZM234 240H246V370H234ZM210 262H270V350H210Z" />
+    <rect class="secondary" x="300" y="300" width="50" height="160" rx="10" />
+    <path class="secondary-shade-line" stroke-width="8" d="M290 360 H360" />
+    <path class="up-line" stroke-width="22" d="M420 300 L420 197" />
+    <path class="up" d="M420 160 L444 206 L396 206Z" />
+    <g transform="translate(370 30) scale(1.1)">
+      <path class="primary-light" d="M20 14 L80 14 L56 50 L80 86 L20 86 L44 50 Z" />
+      <path class="secondary" d="M33 26 L67 26 L52 44 L48 44 Z M50 58 L74 80 L26 80 ZM48 44H52V74H48Z" />
+      <path class="neutral" d="M8 2H92V14H8ZM8 86H92V98H8Z" />
+    </g>
+  </g>
+</svg>

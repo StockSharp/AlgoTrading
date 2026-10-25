@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Low Break Stop schema logo for Designer</title>
+  <desc id="description">Price breaks through the floor of earlier lows with a stop sign guarding the trade.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .white { fill: #ffffff; }
+    .secondary-line { fill: none; stroke: #945086; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .neutral-light-line { fill: none; stroke: #62777e; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .down-light-line { fill: none; stroke: #eeb3ad; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .white { fill: #16252a; }
+      .secondary-line { stroke: #d88fc8; }
+      .neutral-line { stroke: #e4eeeb; }
+      .neutral-light-line { stroke: #ffffff; }
+      .down-line { stroke: #f47b74; }
+      .down-light-line { stroke: #fdc9c4; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="12" stroke-dasharray="20 14" d="M36 330 H476" />
+    <path class="neutral-line" stroke-width="18" d="M36 200 L80 320 L130 230 L180 326 L230 240 L280 324 L330 260 L370 330" />
+    <path class="neutral-light-line" stroke-width="6" d="M36 196 L80 316 L130 226 L180 322 L230 236 L280 320 L330 256 L370 326" />
+    <path class="down-line" stroke-width="24" d="M370 330 L410 400 L426 437" />
+    <path class="down-light-line" stroke-width="6" d="M370 325 L410 395 L426 432" />
+    <path class="down" d="M440 470 L396 437 L446 415Z" />
+    <path class="down-line" stroke-width="9" stroke-dasharray="12 10" d="M300 196 H476" />
+    <path class="down" d="M466 139 L439 166 L401 166 L374 139 L374 101 L401 74 L439 74 L466 101Z" />
+    <path class="white" d="M392 113H448V127H392Z" />
+  </g>
+</svg>

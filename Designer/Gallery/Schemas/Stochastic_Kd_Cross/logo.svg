@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Stochastic KD Cross schema logo for Designer</title>
+  <desc id="description">Stochastic %K crosses %D in the oversold floor and back under it in the overbought ceiling.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .down-tint { fill: #ffdfdc; }
+    .up-tint { fill: #d5f0db; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .secondary-line { fill: none; stroke: #a44f42; }
+    .primary-line { fill: none; stroke: #307e46; }
+    .primary-light-line { fill: none; stroke: #87be92; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .down-tint { fill: #4c2b28; }
+      .up-tint { fill: #203d28; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .down-line { stroke: #f47b74; }
+      .up-line { stroke: #72cf8e; }
+      .secondary-line { stroke: #ea8e7f; }
+      .primary-line { stroke: #73bf84; }
+      .primary-light-line { stroke: #b1dfb9; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="28" y="50" width="456" height="412" rx="24" />
+    <rect class="down-tint" x="28" y="50" width="456" height="124" rx="24" />
+    <rect class="up-tint" x="28" y="338" width="456" height="124" rx="24" />
+    <path class="pale" d="M28 150H484V362H28Z" />
+    <path class="down-line" stroke-width="7" stroke-dasharray="16 12" d="M44 150 H468" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M44 362 H468" />
+    <path class="secondary-line" stroke-width="16" d="M48 250 C62 263 105 305 130 330 C155 355 177 395 200 400 C223 405 247 400 270 360 C293 320 318 202 340 160 C362 118 379 108 400 110 C421 112 453 160 464 170" />
+    <path class="primary-line" stroke-width="22" d="M48 260 C62 277 105 333 130 360 C155 387 177 428 200 420 C223 412 247 358 270 310 C293 262 318 162 340 130 C362 98 379 105 400 120 C421 135 453 203 464 220" />
+    <path class="primary-light-line" stroke-width="6" d="M48 256 C62 272 105 329 130 356 C155 382 177 424 200 416 C223 407 247 354 270 306 C293 257 318 157 340 126 C362 94 379 101 400 116 C421 131 453 199 464 216" />
+    <circle class="white" cx="236" cy="384" r="23" />
+    <circle class="up" cx="236" cy="384" r="15" />
+    <circle class="white" cx="420" cy="140" r="23" />
+    <circle class="down" cx="420" cy="140" r="15" />
+  </g>
+</svg>

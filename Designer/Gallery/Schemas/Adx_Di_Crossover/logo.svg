@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">ADX DI Crossover schema logo for Designer</title>
+  <desc id="description">The plus and minus directional lines cross while the strength line rises beneath them.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .white { fill: #ffffff; }
+    .accent { fill: #b67703; }
+    .primary-line { fill: none; stroke: #007d70; }
+    .primary-light-line { fill: none; stroke: #6cc0b2; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .up-light-line { fill: none; stroke: #9dd4ab; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .down-light-line { fill: none; stroke: #eeb3ad; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .white { fill: #16252a; }
+      .accent { fill: #e7a13c; }
+      .primary-line { stroke: #40c2b0; }
+      .primary-light-line { stroke: #9de1d4; }
+      .up-line { stroke: #72cf8e; }
+      .up-light-line { stroke: #c1eacb; }
+      .down-line { stroke: #f47b74; }
+      .down-light-line { stroke: #fdc9c4; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-line" stroke-width="40" d="M36 470 C63 465 151 458 200 440 C249 422 284 385 330 360 C376 335 452 302 476 290" />
+    <path class="primary-light-line" stroke-width="10" d="M36 462 C63 457 151 450 200 432 C249 414 284 377 330 352 C376 327 452 294 476 282" />
+    <path class="up-line" stroke-width="30" d="M36 360 C55 355 113 348 150 330 C187 312 219 279 256 252 C293 225 333 190 370 170 C407 150 458 137 476 130" />
+    <path class="up-light-line" stroke-width="8" d="M36 354 C55 349 113 342 150 324 C187 306 219 273 256 246 C293 219 333 184 370 164 C407 144 458 131 476 124" />
+    <path class="down-line" stroke-width="30" d="M36 150 C55 155 113 165 150 182 C187 199 219 229 256 252 C293 275 333 304 370 320 C407 336 458 345 476 350" />
+    <path class="down-light-line" stroke-width="8" d="M36 144 C55 149 113 159 150 176 C187 193 219 223 256 246 C293 269 333 298 370 314 C407 330 458 339 476 344" />
+    <circle class="white" cx="256" cy="252" r="30" />
+    <circle class="accent" cx="256" cy="252" r="22" />
+  </g>
+</svg>

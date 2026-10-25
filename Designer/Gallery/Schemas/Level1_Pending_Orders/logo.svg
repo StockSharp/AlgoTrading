@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Level1 Pending Orders schema logo for Designer</title>
+  <desc id="description">CCI returns from its extreme and posts a short-lived limit ticket with a stopwatch running.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .up-tint { fill: #d5f0db; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .neutral { fill: #27373d; }
+    .accent { fill: #cd568b; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .primary-line { fill: none; stroke: #3a6dad; }
+    .primary-light-line { fill: none; stroke: #89b1e3; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .up-tint { fill: #203d28; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .neutral { fill: #e4eeeb; }
+      .accent { fill: #f589b6; }
+      .up-line { stroke: #72cf8e; }
+      .primary-line { stroke: #78aef2; }
+      .primary-light-line { stroke: #b3d4ff; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="32" y="250" width="448" height="230" rx="24" />
+    <rect class="up-tint" x="32" y="396" width="448" height="84" rx="24" />
+    <path class="pale" d="M32 396H480V420H32Z" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M48 420 H464" />
+    <path class="primary-line" stroke-width="20" d="M48 290 C60 305 98 352 120 380 C142 408 160 453 180 456 C200 459 220 421 240 400 C260 379 273 347 300 330 C327 313 373 307 400 300 C427 293 453 292 464 290" />
+    <path class="primary-light-line" stroke-width="6" d="M48 286 C60 301 98 348 120 376 C142 404 160 449 180 452 C200 455 220 417 240 396 C260 375 273 343 300 326 C327 309 373 303 400 296 C427 289 453 288 464 286" />
+    <circle class="white" cx="228" cy="420" r="22" />
+    <circle class="up" cx="228" cy="420" r="14" />
+    <path class="up" d="M115 90H125V200H115ZM95 120H145V150H95Z" />
+    <path class="up" d="M160 120 L187 93 L280 93 L280 147 L187 147Z" />
+    <circle class="white" cx="191" cy="120" r="8" />
+    <g transform="translate(320 40) scale(1.4)">
+      <path class="neutral" d="M40 0H60V12H40ZM46 8H54V18H46Z" />
+      <circle class="neutral" cx="50" cy="58" r="42" />
+      <circle class="white" cx="50" cy="58" r="33" />
+      <path class="accent" d="M50 58 L50 30 A28 28 0 1 1 23 67 Z" />
+    </g>
+  </g>
+</svg>

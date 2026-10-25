@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Scheduled Basket Guard schema logo for Designer</title>
+  <desc id="description">A clock opens a two-coin basket each day while a guard watches its money result.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary { fill: #945086; }
+    .primary-light { fill: #d09ac3; }
+    .primary-shade { fill: #65335b; }
+    .secondary { fill: #107a84; }
+    .secondary-light { fill: #67bec7; }
+    .secondary-shade { fill: #075259; }
+    .white { fill: #ffffff; }
+    .accent { fill: #a5810c; }
+    .secondary-shade-line { fill: none; stroke: #075259; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .white-line { fill: none; stroke: #ffffff; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary { fill: #d88fc8; }
+      .primary-light { fill: #efc0e3; }
+      .primary-shade { fill: #9f6392; }
+      .secondary { fill: #34bfcd; }
+      .secondary-light { fill: #9adfe7; }
+      .secondary-shade { fill: #118a95; }
+      .white { fill: #16252a; }
+      .accent { fill: #d6ab32; }
+      .secondary-shade-line { stroke: #118a95; }
+      .neutral-line { stroke: #e4eeeb; }
+      .white-line { stroke: #16252a; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(160 220) scale(0.96)">
+      <circle class="primary" cx="50" cy="50" r="50" />
+      <circle class="primary-light" cx="50" cy="50" r="36" />
+      <path class="primary-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+    <g transform="translate(256 210) scale(0.96)">
+      <circle class="secondary" cx="50" cy="50" r="50" />
+      <circle class="secondary-light" cx="50" cy="50" r="36" />
+      <path class="secondary-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+    <g transform="translate(110 250) scale(2.8)">
+      <path class="secondary-shade-line" stroke-width="9" d="M18 46 C18 4 82 4 82 46" />
+      <path class="secondary" d="M2 42 H98 L86 98 H14 Z" />
+      <path class="secondary-shade" d="M4 54H96V61H4ZM8 72H92V79H8ZM30 42H37V98H30ZM63 42H70V98H63Z" />
+    </g>
+    <g transform="translate(30 30) scale(1.3)">
+      <circle class="primary-shade" cx="50" cy="50" r="50" />
+      <circle class="white" cx="50" cy="50" r="39" />
+      <path class="primary-shade" d="M47 14H53V24H47ZM47 76H53V86H47ZM14 47H24V53H14ZM76 47H86V53H76Z" />
+      <path class="neutral-line" stroke-width="8" d="M50 50 L33 40 M50 50 L50 20" />
+      <circle class="accent" cx="50" cy="50" r="7" />
+    </g>
+    <g transform="translate(356 30) scale(1.26)">
+      <path class="accent" d="M50 2 L92 16 V46 C92 72 74 90 50 99 C26 90 8 72 8 46 V16 Z" />
+      <path class="white-line" stroke-width="11" d="M30 50 L45 65 L71 36" />
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">RSI Reversion schema logo for Designer</title>
+  <desc id="description">RSI climbs back out of the oversold zone to buy and drops back out of the overbought zone to sell.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .down-tint { fill: #ffdfdc; }
+    .up-tint { fill: #d5f0db; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .accent { fill: #a1830c; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .primary-line { fill: none; stroke: #a44e49; }
+    .primary-light-line { fill: none; stroke: #df9993; }
+    .accent-line { fill: none; stroke: #a1830c; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .down-tint { fill: #4c2b28; }
+      .up-tint { fill: #203d28; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .accent { fill: #d1ad32; }
+      .down-line { stroke: #f47b74; }
+      .up-line { stroke: #72cf8e; }
+      .primary-line { stroke: #eb8d86; }
+      .primary-light-line { stroke: #fcc0ba; }
+      .accent-line { stroke: #d1ad32; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="28" y="120" width="456" height="360" rx="24" />
+    <rect class="down-tint" x="28" y="120" width="456" height="104" rx="24" />
+    <rect class="up-tint" x="28" y="376" width="456" height="104" rx="24" />
+    <path class="pale" d="M28 200H484V400H28Z" />
+    <path class="down-line" stroke-width="7" stroke-dasharray="16 12" d="M44 200 H468" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M44 400 H468" />
+    <path class="primary-line" stroke-width="26" d="M48 300 C58 318 91 385 110 410 C129 435 143 457 160 452 C177 447 190 422 210 380 C230 338 260 238 280 200 C300 162 312 155 330 150 C348 145 372 155 390 170 C408 185 428 222 440 240 C452 258 460 273 464 280" />
+    <path class="primary-light-line" stroke-width="7" d="M48 295 C58 313 91 379 110 405 C129 430 143 452 160 447 C177 442 190 417 210 375 C230 333 260 233 280 195 C300 156 312 150 330 145 C348 140 372 150 390 165 C408 180 428 216 440 235 C452 253 460 268 464 275" />
+    <circle class="white" cx="214" cy="400" r="25" />
+    <circle class="up" cx="214" cy="400" r="17" />
+    <circle class="white" cx="410" cy="200" r="25" />
+    <circle class="down" cx="410" cy="200" r="17" />
+    <path class="up" d="M214 340 L232 380 L196 380Z" />
+    <path class="down" d="M410 262 L392 222 L428 222Z" />
+    <g transform="translate(40 14) scale(0.96)">
+      <path class="accent-line" stroke-width="11" d="M20 39 A32 32 0 0 1 74 30" />
+      <path class="accent-line" stroke-width="11" d="M80 61 A32 32 0 0 1 26 70" />
+      <path class="accent" d="M86 44 L62 27 L87 14Z" />
+      <path class="accent" d="M14 56 L38 73 L13 86Z" />
+    </g>
+  </g>
+</svg>

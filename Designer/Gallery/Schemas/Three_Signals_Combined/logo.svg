@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Three Signals Combined schema logo for Designer</title>
+  <desc id="description">A MACD zero cross opens the first unit and averaging units stack below it, all closed on a rebound.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .white { fill: #ffffff; }
+    .accent { fill: #719500; }
+    .up { fill: #2e9052; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .primary-line { fill: none; stroke: #1b72a8; }
+    .primary-light-line { fill: none; stroke: #7db5df; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .white { fill: #16252a; }
+      .accent { fill: #9dc056; }
+      .up { fill: #72cf8e; }
+      .neutral-line { stroke: #e4eeeb; }
+      .primary-line { stroke: #64b3ed; }
+      .primary-light-line { stroke: #a9d7fc; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="32" y="32" width="448" height="150" rx="22" />
+    <path class="neutral-line" stroke-width="7" stroke-dasharray="12 10" d="M48 120 H464" />
+    <path class="primary-line" stroke-width="18" d="M48 160 C63 158 111 157 140 150 C169 143 193 132 220 120 C247 108 259 90 300 80 C341 70 437 63 464 60" />
+    <path class="primary-light-line" stroke-width="6" d="M48 156 C63 155 111 153 140 146 C169 140 193 128 220 116 C247 105 259 86 300 76 C341 66 437 60 464 56" />
+    <circle class="white" cx="222" cy="120" r="21" />
+    <circle class="accent" cx="222" cy="120" r="13" />
+    <rect class="up" x="60" y="240" width="64" height="40" rx="8" />
+    <rect class="up" x="136" y="276" width="64" height="40" rx="8" />
+    <rect class="up" x="212" y="312" width="64" height="40" rx="8" />
+    <rect class="pale" x="288" y="348" width="64" height="40" rx="8" />
+    <rect class="pale" x="364" y="384" width="64" height="40" rx="8" />
+    <path class="up-line" stroke-width="9" stroke-dasharray="14 10" d="M36 216 H476" />
+    <path class="up-line" stroke-width="18" d="M450 420 L450 290" />
+    <path class="up" d="M450 260 L470 298 L430 298Z" />
+  </g>
+</svg>

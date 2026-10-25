@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Random Volume Entry schema logo for Designer</title>
+  <desc id="description">A die decides the size, so long and short blocks of different heights alternate.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .neutral { fill: #27373d; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .neutral-line { fill: none; stroke: #27373d; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .neutral { fill: #e4eeeb; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .neutral-line { stroke: #e4eeeb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(186 26) scale(1.4)">
+      <rect class="neutral" x="0" y="0" width="100" height="100" rx="20" />
+      <rect class="white" x="8" y="8" width="84" height="84" rx="14" />
+      <path class="neutral" d="M17 26A9 9 0 1 0 35 26A9 9 0 1 0 17 26ZM41 50A9 9 0 1 0 59 50A9 9 0 1 0 41 50ZM65 74A9 9 0 1 0 83 74A9 9 0 1 0 65 74Z" />
+    </g>
+    <path class="up" d="M40 300H100V460H40ZM250 340H310V460H250Z" />
+    <path class="down" d="M110 380H170V460H110ZM180 220H240V460H180ZM320 260H380V460H320Z" />
+    <path class="up" d="M390 400H450V460H390Z" />
+    <path class="neutral-line" stroke-width="6" d="M30 466 H482" />
+  </g>
+</svg>

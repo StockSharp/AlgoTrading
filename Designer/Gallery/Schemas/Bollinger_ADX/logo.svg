@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Bollinger ADX schema logo for Designer</title>
+  <desc id="description">A candle closes above the band while a strength meter stands filled past its mark.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-tint { fill: #d5ecf9; }
+    .up { fill: #2e9052; }
+    .pale { fill: #d4dfdc; }
+    .secondary { fill: #a1532e; }
+    .primary-line { fill: none; stroke: #05759f; }
+    .primary-shade-line { fill: none; stroke: #004f6c; }
+    .accent-line { fill: none; stroke: #099b8f; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-tint { fill: #183746; }
+      .up { fill: #72cf8e; }
+      .pale { fill: #3a4b50; }
+      .secondary { fill: #e7936c; }
+      .primary-line { stroke: #54b7e7; }
+      .primary-shade-line { stroke: #2e84ab; }
+      .accent-line { stroke: #12ccbc; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-tint" d="M36 150 C60 148 128 134 180 136 C232 138 322 156 350 160 L350 370 C322 367 232 352 180 350 C128 348 60 358 36 360Z" />
+    <path class="primary-line" stroke-width="14" d="M36 150 C60 148 128 134 180 136 C232 138 322 156 350 160" />
+    <path class="primary-line" stroke-width="14" d="M36 360 C60 358 128 348 180 350 C232 352 322 367 350 370" />
+    <path class="primary-shade-line" stroke-width="8" stroke-dasharray="18 14" d="M36 255 C60 253 128 241 180 243 C232 245 322 261 350 265" />
+    <path class="up" d="M284 74H296V240H284ZM260 100H320V220H260Z" />
+    <rect class="pale" x="396" y="56" width="76" height="400" rx="38" />
+    <rect class="secondary" x="408" y="150" width="52" height="294" rx="26" />
+    <path class="accent-line" stroke-width="12" d="M380 236 H488" />
+  </g>
+</svg>

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">ADX MACD schema logo for Designer</title>
+  <desc id="description">A MACD histogram turns positive while a strength gauge stands past its threshold.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .neutral { fill: #27373d; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .primary-line { fill: none; stroke: #5965ae; }
+    .primary-light-line { fill: none; stroke: #9eaae4; }
+    .secondary-line { fill: none; stroke: #587826; }
+    .accent-line { fill: none; stroke: #d45c36; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .neutral { fill: #e4eeeb; }
+      .neutral-line { stroke: #e4eeeb; }
+      .primary-line { stroke: #96a5f3; }
+      .primary-light-line { stroke: #c4cefd; }
+      .secondary-line { stroke: #96b967; }
+      .accent-line { stroke: #fc8f6e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="down" d="M36 360H76V406H36ZM90 360H130V430H90ZM144 360H184V412H144ZM198 360H238V382H198Z" />
+    <path class="up" d="M252 330H292V360H252ZM306 294H346V360H306ZM360 264H400V360H360ZM414 236H454V360H414Z" />
+    <path class="neutral-line" stroke-width="6" d="M30 360 H482" />
+    <path class="primary-line" stroke-width="26" d="M40 420 C58 417 113 415 150 400 C187 385 225 355 260 330 C295 305 324 272 360 250 C396 228 457 208 476 200" />
+    <path class="primary-light-line" stroke-width="7" d="M40 415 C58 411 113 410 150 395 C187 380 225 350 260 325 C295 300 324 266 360 245 C396 223 457 203 476 195" />
+    <path class="secondary-line" stroke-width="14" d="M40 380 C58 383 113 403 150 400 C187 397 225 377 260 360 C295 343 324 315 360 300 C396 285 457 275 476 270" />
+    <g transform="translate(40 40) scale(1.9)">
+      <path class="primary-light-line" stroke-width="16" d="M8 70 A42 42 0 0 1 29 34" />
+      <path class="primary-line" stroke-width="16" d="M37 30 A42 42 0 0 1 63 30" />
+      <path class="accent-line" stroke-width="16" d="M71 34 A42 42 0 0 1 92 70" />
+      <path class="neutral-line" stroke-width="9" d="M50 70 L81 56" />
+      <circle class="neutral" cx="50" cy="70" r="10" />
+    </g>
+  </g>
+</svg>

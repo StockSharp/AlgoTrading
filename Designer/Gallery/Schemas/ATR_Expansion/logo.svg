@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">ATR Expansion schema logo for Designer</title>
+  <desc id="description">Candle ranges open up like a fan along a rising average.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary { fill: #007f65; }
+    .up { fill: #2e9052; }
+    .secondary-line { fill: none; stroke: #007f65; }
+    .secondary-light-line { fill: none; stroke: #72c0a8; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary { fill: #4ec2a2; }
+      .up { fill: #72cf8e; }
+      .secondary-line { stroke: #4ec2a2; }
+      .secondary-light-line { stroke: #a2e1cc; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="26" d="M40 450 C63 438 133 407 180 380 C227 353 277 321 320 290 C363 259 420 210 440 194" />
+    <path class="secondary-light-line" stroke-width="7" d="M40 445 C63 433 133 401 180 375 C227 348 277 316 320 285 C363 254 420 205 440 189" />
+    <path class="secondary" d="M470 170 L448 226 L411 179Z" />
+    <path class="up" d="M66 368H74V404H66ZM47 374H93V386H47ZM136 336H144V386H136ZM117 344H163V360H117ZM206 296H214V368H206ZM187 314H233V336H187ZM276 246H284V352H276ZM257 268H303V316H257ZM346 186H354V346H346ZM327 220H373V300H327ZM416 110H424V340H416ZM397 160H443V280H397Z" />
+  </g>
+</svg>

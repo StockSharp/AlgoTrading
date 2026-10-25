@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">DeMarker Pending Orders schema logo for Designer</title>
+  <desc id="description">DeMarker dips through its low line and a buy ticket waits below the close on a four-bar fuse.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .white { fill: #ffffff; }
+    .pale { fill: #d4dfdc; }
+    .accent { fill: #d16022; }
+    .up-tint { fill: #d5f0db; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .secondary-line { fill: none; stroke: #6c5ea9; }
+    .secondary-light-line { fill: none; stroke: #ada5e1; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .white { fill: #16252a; }
+      .pale { fill: #3a4b50; }
+      .accent { fill: #f99262; }
+      .up-tint { fill: #203d28; }
+      .up-line { stroke: #72cf8e; }
+      .secondary-line { stroke: #aa9eee; }
+      .secondary-light-line { stroke: #d0cafd; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="down" d="M144 60H156V210H144ZM118 120H182V180H118Z" />
+    <path class="up-line" stroke-width="9" stroke-dasharray="16 12" d="M60 250 H340" />
+    <path class="up" d="M210 250 L237 223 L330 223 L330 277 L237 277Z" />
+    <circle class="white" cx="241" cy="250" r="8" />
+    <path class="pale" d="M348 230H372V270H348ZM382 230H406V270H382ZM416 230H440V270H416ZM450 230H474V270H450Z" />
+    <rect class="accent" x="348" y="230" width="24" height="40" rx="6" />
+    <rect class="pale" x="32" y="310" width="448" height="170" rx="24" />
+    <rect class="up-tint" x="32" y="396" width="448" height="84" rx="24" />
+    <path class="pale" d="M32 396H480V420H32Z" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M48 420 H464" />
+    <path class="secondary-line" stroke-width="20" d="M48 350 C65 355 120 364 150 380 C180 396 203 441 230 444 C257 447 282 414 310 400 C338 386 375 370 400 360 C425 350 450 343 460 340" />
+    <path class="secondary-light-line" stroke-width="6" d="M48 346 C65 351 120 360 150 376 C180 392 203 437 230 440 C257 443 282 410 310 396 C338 382 375 366 400 356 C425 346 450 339 460 336" />
+  </g>
+</svg>

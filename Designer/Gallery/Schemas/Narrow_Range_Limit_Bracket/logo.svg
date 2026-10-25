@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Narrow Range Limit Bracket schema logo for Designer</title>
+  <desc id="description">Candle ranges shrink to the narrowest, and a bracket around it releases the breakout.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .up { fill: #2e9052; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .accent-line { fill: none; stroke: #d16022; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .up { fill: #72cf8e; }
+      .up-line { stroke: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+      .accent-line { stroke: #f99262; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="pale" d="M56 150H64V400H56ZM37 220H83V300H37ZM126 180H134V360H126ZM107 250H153V300H107ZM196 210H204V330H196ZM177 240H223V300H177ZM266 238H274V300H266ZM247 256H293V270H247Z" />
+    <path class="up-line" stroke-width="10" stroke-dasharray="16 12" d="M236 238 H476" />
+    <path class="down-line" stroke-width="10" stroke-dasharray="16 12" d="M236 300 H476" />
+    <path class="accent-line" stroke-width="10" d="M302 238 H338 M320 238 V300 M302 300 H338" />
+    <path class="up" d="M375 120H385V300H375ZM355 140H405V290H355Z" />
+    <path class="up-line" stroke-width="20" d="M450 220 L450 114" />
+    <path class="up" d="M450 80 L472 122 L428 122Z" />
+  </g>
+</svg>

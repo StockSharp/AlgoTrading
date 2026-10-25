@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Night Session Stochastic schema logo for Designer</title>
+  <desc id="description">A night window split at midnight lets a stochastic buy its oversold dip.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary { fill: #007f65; }
+    .pale { fill: #d4dfdc; }
+    .primary { fill: #9d4d73; }
+    .accent { fill: #2389e2; }
+    .down-tint { fill: #ffdfdc; }
+    .up-tint { fill: #d5f0db; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .secondary-line { fill: none; stroke: #007f65; }
+    .secondary-light-line { fill: none; stroke: #72c0a8; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary { fill: #4ec2a2; }
+      .pale { fill: #3a4b50; }
+      .primary { fill: #e28cb2; }
+      .accent { fill: #71b6fd; }
+      .down-tint { fill: #4c2b28; }
+      .up-tint { fill: #203d28; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+      .up-line { stroke: #72cf8e; }
+      .secondary-line { stroke: #4ec2a2; }
+      .secondary-light-line { stroke: #a2e1cc; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(210 20) scale(0.96)">
+      <path class="secondary" d="M62 4 A46 46 0 1 0 96 66 A36 36 0 1 1 62 4 Z" />
+    </g>
+    <rect class="pale" x="32" y="140" width="448" height="40" rx="20" />
+    <rect class="primary" x="32" y="140" width="180" height="40" rx="20" />
+    <rect class="primary" x="300" y="140" width="180" height="40" rx="20" />
+    <rect class="accent" x="248" y="126" width="16" height="68" rx="6" />
+    <rect class="pale" x="32" y="220" width="448" height="260" rx="24" />
+    <rect class="down-tint" x="32" y="220" width="448" height="74" rx="24" />
+    <rect class="up-tint" x="32" y="396" width="448" height="84" rx="24" />
+    <path class="pale" d="M32 270H480V420H32Z" />
+    <path class="down-line" stroke-width="7" stroke-dasharray="16 12" d="M48 270 H464" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M48 420 H464" />
+    <path class="secondary-line" stroke-width="22" d="M48 300 C62 313 105 355 130 380 C155 405 177 443 200 450 C223 457 245 445 270 420 C295 395 318 327 350 300 C382 273 445 267 464 260" />
+    <path class="secondary-light-line" stroke-width="6" d="M48 296 C62 309 105 351 130 376 C155 401 177 439 200 446 C223 452 245 441 270 416 C295 391 318 322 350 296 C382 269 445 262 464 256" />
+    <circle class="white" cx="190" cy="440" r="22" />
+    <circle class="up" cx="190" cy="440" r="14" />
+  </g>
+</svg>

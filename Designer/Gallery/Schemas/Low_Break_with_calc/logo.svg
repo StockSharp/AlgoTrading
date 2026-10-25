@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Low Break With Calc schema logo for Designer</title>
+  <desc id="description">A calculator sets a high and a low level, and price dipping through the low is bought.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .white { fill: #ffffff; }
+    .accent { fill: #d45c36; }
+    .up { fill: #2e9052; }
+    .neutral { fill: #27373d; }
+    .primary-light { fill: #9eaae4; }
+    .secondary-line { fill: none; stroke: #587826; }
+    .primary-line { fill: none; stroke: #5965ae; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .white { fill: #16252a; }
+      .accent { fill: #fc8f6e; }
+      .up { fill: #72cf8e; }
+      .neutral { fill: #e4eeeb; }
+      .primary-light { fill: #c4cefd; }
+      .secondary-line { stroke: #96b967; }
+      .primary-line { stroke: #96a5f3; }
+      .neutral-line { stroke: #e4eeeb; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="12" d="M36 140 H330" />
+    <path class="primary-line" stroke-width="12" d="M36 330 H476" />
+    <path class="neutral-line" stroke-width="16" d="M40 250 L100 200 L150 280 L200 230 L250 300 L300 380 L340 400" />
+    <circle class="white" cx="286" cy="330" r="24" />
+    <circle class="accent" cx="286" cy="330" r="16" />
+    <path class="up-line" stroke-width="22" d="M400 460 L400 397" />
+    <path class="up" d="M400 360 L424 406 L376 406Z" />
+    <g transform="translate(350 24) scale(1.3)">
+      <rect class="neutral" x="10" y="0" width="80" height="100" rx="12" />
+      <rect class="primary-light" x="20" y="10" width="60" height="22" rx="4" />
+      <path class="white" d="M22 42H37V55H22ZM42 42H57V55H42ZM62 42H77V55H62ZM22 60H37V73H22ZM42 60H57V73H42ZM62 60H77V73H62ZM22 78H37V91H22ZM42 78H57V91H42Z" />
+      <path class="accent" d="M62 78H77V91H62Z" />
+    </g>
+  </g>
+</svg>

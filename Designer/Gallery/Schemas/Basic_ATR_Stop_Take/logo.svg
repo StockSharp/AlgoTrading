@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Basic ATR Stop Take schema logo for Designer</title>
+  <desc id="description">From the entry line, true-range blocks stack up to the target and down to the stop.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .white { fill: #ffffff; }
+    .accent { fill: #059f64; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .primary-line { fill: none; stroke: #4b69ae; }
+    .primary-light-line { fill: none; stroke: #94ade5; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .white { fill: #16252a; }
+      .accent { fill: #54cc8e; }
+      .up-line { stroke: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+      .neutral-line { stroke: #e4eeeb; }
+      .primary-line { stroke: #87a9f4; }
+      .primary-light-line { stroke: #bcd1fd; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="up" d="M312 242H388V294H312ZM312 184H388V236H312ZM312 126H388V178H312Z" />
+    <path class="down" d="M312 306H388V358H312ZM312 364H388V416H312Z" />
+    <path class="up-line" stroke-width="9" stroke-dasharray="16 12" d="M36 120 H476" />
+    <path class="down-line" stroke-width="9" stroke-dasharray="16 12" d="M36 424 H476" />
+    <path class="neutral-line" stroke-width="10" d="M36 303 H476" />
+    <path class="primary-line" stroke-width="24" d="M36 360 C53 355 103 343 140 330 C177 317 240 288 260 280" />
+    <path class="primary-light-line" stroke-width="6" d="M36 355 C53 350 103 339 140 325 C177 312 240 284 260 275" />
+    <path class="neutral-line" stroke-width="12" d="M36 410 L90 360 L140 380 L200 300 L260 250" />
+    <circle class="white" cx="180" cy="303" r="24" />
+    <circle class="accent" cx="180" cy="303" r="16" />
+  </g>
+</svg>

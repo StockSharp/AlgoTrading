@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">PseudoIndex schema logo for Designer</title>
+  <desc id="description">Two coins are divided into one synthetic index line on a chart.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary { fill: #9d4d73; }
+    .primary-light { fill: #d998b4; }
+    .primary-shade { fill: #6b314d; }
+    .neutral { fill: #27373d; }
+    .secondary { fill: #007f65; }
+    .secondary-light { fill: #72c0a8; }
+    .secondary-shade { fill: #005543; }
+    .white { fill: #ffffff; }
+    .accent-line { fill: none; stroke: #2389e2; }
+    .accent-light-line { fill: none; stroke: #9dc9f7; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .pale-line { fill: none; stroke: #d4dfdc; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary { fill: #e28cb2; }
+      .primary-light { fill: #f6bfd6; }
+      .primary-shade { fill: #a76080; }
+      .neutral { fill: #e4eeeb; }
+      .secondary { fill: #4ec2a2; }
+      .secondary-light { fill: #a2e1cc; }
+      .secondary-shade { fill: #278d73; }
+      .white { fill: #16252a; }
+      .accent-line { stroke: #71b6fd; }
+      .accent-light-line { stroke: #bbdbfd; }
+      .neutral-line { stroke: #e4eeeb; }
+      .pale-line { stroke: #3a4b50; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(30 50) scale(1.1)">
+      <circle class="primary" cx="50" cy="50" r="50" />
+      <circle class="primary-light" cx="50" cy="50" r="36" />
+      <path class="primary-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+    <rect class="neutral" x="30" y="182" width="110" height="14" rx="7" />
+    <g transform="translate(30 216) scale(1.1)">
+      <circle class="secondary" cx="50" cy="50" r="50" />
+      <circle class="secondary-light" cx="50" cy="50" r="36" />
+      <path class="secondary-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+    <rect class="neutral" x="180" y="60" width="300" height="280" rx="20" />
+    <rect class="white" x="194" y="76" width="272" height="248" rx="10" />
+    <path class="accent-line" stroke-width="16" d="M210 280 C220 272 250 235 270 230 C290 225 310 260 330 250 C350 240 370 188 390 170 C410 152 440 145 450 140" />
+    <path class="accent-light-line" stroke-width="6" d="M210 277 C220 268 250 232 270 227 C290 222 310 257 330 247 C350 237 370 185 390 167 C410 148 440 142 450 137" />
+    <path class="neutral-line" stroke-width="10" d="M140 190 H180" />
+    <path class="pale-line" stroke-width="10" d="M36 420 H476" />
+  </g>
+</svg>

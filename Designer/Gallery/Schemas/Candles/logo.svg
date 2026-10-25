@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Candles schema logo for Designer</title>
+  <desc id="description">A data plug feeds a chart window full of candles.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .neutral { fill: #27373d; }
+    .white { fill: #ffffff; }
+    .pale { fill: #d4dfdc; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .primary-line { fill: none; stroke: #027f5b; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .neutral { fill: #e4eeeb; }
+      .white { fill: #16252a; }
+      .pale { fill: #3a4b50; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .primary-line { stroke: #5ac299; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="neutral" x="108" y="48" width="376" height="344" rx="22" />
+    <rect class="white" x="122" y="88" width="348" height="290" rx="12" />
+    <path class="pale" d="M132 68A8 8 0 1 0 148 68A8 8 0 1 0 132 68ZM158 68A8 8 0 1 0 174 68A8 8 0 1 0 158 68ZM184 68A8 8 0 1 0 200 68A8 8 0 1 0 184 68Z" />
+    <path class="up" d="M166 290H174V350H166ZM150 300H190V320H150ZM226 240H234V320H226ZM210 256H250V300H210ZM346 170H354V300H346ZM330 190H370V280H330ZM406 120H414V216H406ZM390 140H430V196H390Z" />
+    <path class="down" d="M286 200H294V290H286ZM270 260H310V280H270Z" />
+    <g transform="translate(22 336) scale(1.5)">
+      <path class="primary-line" stroke-width="9" d="M50 70 C50 90 20 96 4 96" />
+      <rect class="neutral" x="22" y="30" width="56" height="42" rx="10" />
+      <path class="neutral" d="M32 4H42V34H32ZM58 4H68V34H58Z" />
+    </g>
+  </g>
+</svg>

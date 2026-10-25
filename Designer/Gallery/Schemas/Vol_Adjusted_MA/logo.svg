@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Vol Adjusted MA schema logo for Designer</title>
+  <desc id="description">A channel sized by true range around an average sends an outlying close back to the middle.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-tint { fill: #e1ecd8; }
+    .secondary { fill: #6c5ea9; }
+    .secondary-shade { fill: #483e74; }
+    .down { fill: #cb4644; }
+    .primary-line { fill: none; stroke: #52792c; }
+    .primary-shade-line { fill: none; stroke: #355119; }
+    .primary-light-line { fill: none; stroke: #9aba81; }
+    .down-line { fill: none; stroke: #cb4644; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-tint { fill: #2a381f; }
+      .secondary { fill: #aa9eee; }
+      .secondary-shade { fill: #7a6fb1; }
+      .down { fill: #f47b74; }
+      .primary-line { stroke: #90ba6c; }
+      .primary-shade-line { stroke: #648746; }
+      .primary-light-line { stroke: #c0dbac; }
+      .down-line { stroke: #f47b74; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-tint" d="M36 140 C73 138 183 130 256 130 C329 130 439 138 476 140 L476 360 C439 358 329 350 256 350 C183 350 73 358 36 360Z" />
+    <path class="primary-line" stroke-width="14" d="M36 140 C73 138 183 130 256 130 C329 130 439 138 476 140" />
+    <path class="primary-line" stroke-width="14" d="M36 360 C73 358 183 350 256 350 C329 350 439 358 476 360" />
+    <path class="primary-shade-line" stroke-width="18" d="M36 250 C73 248 183 240 256 240 C329 240 439 248 476 250" />
+    <path class="primary-light-line" stroke-width="6" d="M36 246 C73 245 183 236 256 236 C329 236 439 245 476 246" />
+    <rect class="secondary" x="70" y="140" width="44" height="220" rx="8" />
+    <path class="secondary-shade" d="M70 150H100V158H70ZM70 180H90V188H70ZM70 210H100V218H70ZM70 240H90V248H70ZM70 270H100V278H70ZM70 300H90V308H70ZM70 330H100V338H70Z" />
+    <path class="down" d="M274 50H286V140H274ZM252 70H308V116H252Z" />
+    <path class="down-line" stroke-width="18" d="M320 100 C330 103 365 107 380 120 C395 133 406 167 410 180 C414 193 407 197 406 200" />
+    <path class="down" d="M400 230 L388 189 L427 197Z" />
+  </g>
+</svg>

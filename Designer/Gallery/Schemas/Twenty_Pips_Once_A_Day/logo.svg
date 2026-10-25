@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Twenty Pips Once A Day schema logo for Designer</title>
+  <desc id="description">Once a day at a set hour, a counter-trend trade takes a small target with a wider stop.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-shade { fill: #004f6c; }
+    .white { fill: #ffffff; }
+    .accent { fill: #099b8f; }
+    .up { fill: #2e9052; }
+    .pale { fill: #d4dfdc; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .secondary-line { fill: none; stroke: #a1532e; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-shade { fill: #2e84ab; }
+      .white { fill: #16252a; }
+      .accent { fill: #12ccbc; }
+      .up { fill: #72cf8e; }
+      .pale { fill: #3a4b50; }
+      .neutral-line { stroke: #e4eeeb; }
+      .secondary-line { stroke: #e7936c; }
+      .up-line { stroke: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(30 26) scale(1.3)">
+      <circle class="primary-shade" cx="50" cy="50" r="50" />
+      <circle class="white" cx="50" cy="50" r="39" />
+      <path class="primary-shade" d="M47 14H53V24H47ZM47 76H53V86H47ZM14 47H24V53H14ZM76 47H86V53H76Z" />
+      <path class="neutral-line" stroke-width="8" d="M50 50 L67 60 M50 50 L50 20" />
+      <circle class="accent" cx="50" cy="50" r="7" />
+    </g>
+    <path class="neutral-line" stroke-width="14" d="M170 120 L230 170 L280 150 L340 230 L400 260" />
+    <path class="secondary-line" stroke-width="9" d="M170 284 V316 M170 300 H400 M400 284 V316" />
+    <path class="up-line" stroke-width="9" stroke-dasharray="10 8" d="M300 220 H476" />
+    <path class="down-line" stroke-width="9" stroke-dasharray="10 8" d="M300 380 H476" />
+    <path class="up-line" stroke-width="18" d="M440 330 L440 270" />
+    <path class="up" d="M440 240 L460 278 L420 278Z" />
+    <path class="pale" d="M40 444H58V470H40ZM64 444H82V470H64ZM88 444H106V470H88ZM112 444H130V470H112ZM136 444H154V470H136ZM160 444H178V470H160ZM184 444H202V470H184ZM208 444H226V470H208ZM232 444H250V470H232ZM256 444H274V470H256Z" />
+  </g>
+</svg>

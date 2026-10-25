@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Session Channel Limits schema logo for Designer</title>
+  <desc id="description">A daily snapshot of the channel places a linked pair of limit tickets at its top and bottom.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .neutral { fill: #27373d; }
+    .white { fill: #ffffff; }
+    .primary { fill: #1b72a8; }
+    .accent { fill: #719500; }
+    .primary-tint { fill: #d7ebfb; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #1b72a8; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .accent-line { fill: none; stroke: #719500; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .neutral { fill: #e4eeeb; }
+      .white { fill: #16252a; }
+      .primary { fill: #64b3ed; }
+      .accent { fill: #9dc056; }
+      .primary-tint { fill: #1d3648; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #64b3ed; }
+      .neutral-line { stroke: #e4eeeb; }
+      .accent-line { stroke: #9dc056; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(30 30) scale(1.2)">
+      <path class="neutral" d="M30 14 H64 L72 26 H92 A8 8 0 0 1 100 34 V86 A8 8 0 0 1 92 94 H8 A8 8 0 0 1 0 86 V34 A8 8 0 0 1 8 26 H22 Z" />
+      <circle class="white" cx="50" cy="60" r="26" />
+      <circle class="primary" cx="50" cy="60" r="15" />
+      <rect class="accent" x="78" y="34" width="12" height="8" rx="3" />
+    </g>
+    <rect class="primary-tint" x="170" y="140" width="306" height="230" rx="14" />
+    <path class="primary-line" stroke-width="12" d="M170 140 H476" />
+    <path class="primary-line" stroke-width="12" d="M170 370 H476" />
+    <path class="neutral-line" stroke-width="12" d="M36 300 L80 240 L120 330 L170 220 L210 300 L250 250" />
+    <path class="down" d="M290 140 L319 111 L420 111 L420 169 L319 169Z" />
+    <circle class="white" cx="323" cy="140" r="8" />
+    <path class="up" d="M290 370 L319 341 L420 341 L420 399 L319 399Z" />
+    <circle class="white" cx="323" cy="370" r="8" />
+    <path class="accent-line" stroke-width="8" stroke-dasharray="10 10" d="M380 175 V335" />
+  </g>
+</svg>

@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Basket Bias Trend schema logo for Designer</title>
+  <desc id="description">Two smoothed averages set the bias and a money bag decides the exit.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary { fill: #886605; }
+    .secondary-shade { fill: #5c4300; }
+    .secondary-light { fill: #c7aa6e; }
+    .secondary-line { fill: none; stroke: #886605; }
+    .secondary-light-line { fill: none; stroke: #c7aa6e; }
+    .primary-line { fill: none; stroke: #3a6dad; }
+    .primary-light-line { fill: none; stroke: #89b1e3; }
+    .pale-line { fill: none; stroke: #d4dfdc; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary { fill: #cca54e; }
+      .secondary-shade { fill: #95752a; }
+      .secondary-light { fill: #e6ce9d; }
+      .secondary-line { stroke: #cca54e; }
+      .secondary-light-line { stroke: #e6ce9d; }
+      .primary-line { stroke: #78aef2; }
+      .primary-light-line { stroke: #b3d4ff; }
+      .pale-line { stroke: #3a4b50; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="30" d="M36 400 C58 393 121 377 170 360 C219 343 303 310 330 300" />
+    <path class="secondary-light-line" stroke-width="8" d="M36 394 C58 387 121 371 170 354 C219 337 303 304 330 294" />
+    <path class="primary-line" stroke-width="30" d="M36 330 C58 320 121 292 170 270 C219 248 303 212 330 200" />
+    <path class="primary-light-line" stroke-width="8" d="M36 324 C58 314 121 286 170 264 C219 242 303 206 330 194" />
+    <g transform="translate(330 150) scale(1.6)">
+      <path class="secondary" d="M36 18 H64 L58 34 C82 42 96 62 94 80 C92 96 74 100 50 100 C26 100 8 96 6 80 C4 62 18 42 42 34 Z" />
+      <path class="secondary-shade" d="M38 28H62V37H38ZM36 4 L50 16 L64 4 Z" />
+      <path class="secondary-light" d="M50 48 L64 68 L50 88 L36 68 Z" />
+    </g>
+    <path class="pale-line" stroke-width="10" stroke-dasharray="14 12" d="M60 450 H300" />
+  </g>
+</svg>

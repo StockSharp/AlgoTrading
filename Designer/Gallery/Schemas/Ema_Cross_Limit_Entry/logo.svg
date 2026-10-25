@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">EMA Cross Limit Entry schema logo for Designer</title>
+  <desc id="description">After an EMA cross, a limit ticket chases the closes until it fills.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .white { fill: #ffffff; }
+    .accent { fill: #ba5db3; }
+    .pale { fill: #d4dfdc; }
+    .up { fill: #2e9052; }
+    .neutral { fill: #27373d; }
+    .secondary-line { fill: none; stroke: #007c79; }
+    .secondary-light-line { fill: none; stroke: #68bfbc; }
+    .primary-line { fill: none; stroke: #a25232; }
+    .primary-light-line { fill: none; stroke: #dd9c84; }
+    .pale-line { fill: none; stroke: #d4dfdc; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .white { fill: #16252a; }
+      .accent { fill: #e38fdb; }
+      .pale { fill: #3a4b50; }
+      .up { fill: #72cf8e; }
+      .neutral { fill: #e4eeeb; }
+      .secondary-line { stroke: #35c1bd; }
+      .secondary-light-line { stroke: #9ae0dd; }
+      .primary-line { stroke: #e89270; }
+      .primary-light-line { stroke: #fac3ad; }
+      .pale-line { stroke: #3a4b50; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="24" d="M36 200 C48 207 86 225 110 240 C134 255 168 282 180 290" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 195 C48 202 86 220 110 235 C134 250 168 277 180 285" />
+    <path class="primary-line" stroke-width="24" d="M36 330 C48 320 86 290 110 270 C134 250 168 220 180 210" />
+    <path class="primary-light-line" stroke-width="6" d="M36 325 C48 315 86 285 110 265 C134 245 168 215 180 205" />
+    <circle class="white" cx="110" cy="256" r="23" />
+    <circle class="accent" cx="110" cy="256" r="15" />
+    <path class="pale-line" stroke-width="10" stroke-dasharray="4 18" d="M210 360 L300 300 L390 240" />
+    <path class="pale" d="M210 360 L235 335 L314 335 L314 385 L235 385Z" />
+    <circle class="white" cx="239" cy="360" r="7" />
+    <path class="pale" d="M300 300 L325 275 L404 275 L404 325 L325 325Z" />
+    <circle class="white" cx="329" cy="300" r="7" />
+    <path class="up" d="M390 240 L415 215 L494 215 L494 265 L415 265Z" />
+    <circle class="white" cx="419" cy="240" r="7" />
+    <path class="neutral" d="M204 316A10 10 0 1 0 224 316A10 10 0 1 0 204 316ZM294 256A10 10 0 1 0 314 256A10 10 0 1 0 294 256ZM384 196A10 10 0 1 0 404 196A10 10 0 1 0 384 196Z" />
+  </g>
+</svg>

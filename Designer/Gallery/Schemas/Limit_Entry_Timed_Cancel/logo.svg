@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Limit Entry Timed Cancel schema logo for Designer</title>
+  <desc id="description">A buy ticket waits under the close while five bar cells run out to its cancellation.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .white { fill: #ffffff; }
+    .pale { fill: #d4dfdc; }
+    .primary { fill: #765ba4; }
+    .up-tint { fill: #d5f0db; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .accent-line { fill: none; stroke: #bd720c; }
+    .secondary-line { fill: none; stroke: #027f5b; }
+    .secondary-light-line { fill: none; stroke: #78bfa1; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .white { fill: #16252a; }
+      .pale { fill: #3a4b50; }
+      .primary { fill: #b69ae9; }
+      .up-tint { fill: #203d28; }
+      .up-line { stroke: #72cf8e; }
+      .accent-line { stroke: #ed9d44; }
+      .secondary-line { stroke: #5ac299; }
+      .secondary-light-line { stroke: #a6e0c6; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="up" d="M104 130H116V240H104ZM80 150H140V220H80Z" />
+    <path class="up-line" stroke-width="9" stroke-dasharray="14 10" d="M60 280 H300" />
+    <path class="up" d="M150 280 L177 253 L270 253 L270 307 L177 307Z" />
+    <circle class="white" cx="181" cy="280" r="8" />
+    <path class="pale" d="M300 150H328V206H300ZM336 150H364V206H336ZM372 150H400V206H372ZM408 150H436V206H408ZM444 150H472V206H444Z" />
+    <path class="primary" d="M300 150H328V206H300ZM336 150H364V206H336ZM372 150H400V206H372ZM408 150H436V206H408Z" />
+    <path class="accent-line" stroke-width="10" d="M440 160 L476 196 M476 160 L440 196" />
+    <rect class="pale" x="32" y="330" width="448" height="150" rx="24" />
+    <rect class="up-tint" x="32" y="406" width="448" height="74" rx="24" />
+    <path class="pale" d="M32 406H480V430H32Z" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M48 430 H464" />
+    <path class="secondary-line" stroke-width="18" d="M48 360 C65 367 121 383 150 400 C179 417 195 457 220 460 C245 463 270 433 300 420 C330 407 373 388 400 380 C427 372 453 372 464 370" />
+    <path class="secondary-light-line" stroke-width="6" d="M48 356 C65 363 121 380 150 396 C179 413 195 453 220 456 C245 460 270 430 300 416 C330 403 373 385 400 376 C427 368 453 368 464 366" />
+  </g>
+</svg>

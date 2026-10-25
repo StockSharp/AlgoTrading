@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Bollinger Pending Session schema logo for Designer</title>
+  <desc id="description">Limit tickets wait on the band and on the middle line inside a timed session.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .primary-tint { fill: #e2e7fd; }
+    .up { fill: #2e9052; }
+    .white { fill: #ffffff; }
+    .secondary { fill: #587826; }
+    .primary-shade { fill: #3a4278; }
+    .accent { fill: #d45c36; }
+    .primary-line { fill: none; stroke: #5965ae; }
+    .primary-shade-line { fill: none; stroke: #3a4278; }
+    .primary-light-line { fill: none; stroke: #9eaae4; }
+    .neutral-line { fill: none; stroke: #27373d; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .primary-tint { fill: #2c314a; }
+      .up { fill: #72cf8e; }
+      .white { fill: #16252a; }
+      .secondary { fill: #96b967; }
+      .primary-shade { fill: #6975b5; }
+      .accent { fill: #fc8f6e; }
+      .primary-line { stroke: #96a5f3; }
+      .primary-shade-line { stroke: #6975b5; }
+      .primary-light-line { stroke: #c4cefd; }
+      .neutral-line { stroke: #e4eeeb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="96" y="24" width="280" height="464" rx="22" opacity="0.55" />
+    <path class="primary-tint" d="M36 150 C63 147 127 130 200 130 C273 130 430 147 476 150 L476 380 C430 377 273 360 200 360 C127 360 63 377 36 380Z" />
+    <path class="primary-line" stroke-width="14" d="M36 150 C63 147 127 130 200 130 C273 130 430 147 476 150" />
+    <path class="primary-line" stroke-width="14" d="M36 380 C63 377 127 360 200 360 C273 360 430 377 476 380" />
+    <path class="primary-shade-line" stroke-width="16" d="M36 265 C63 262 127 245 200 245 C273 245 430 262 476 265" />
+    <path class="primary-light-line" stroke-width="6" d="M36 262 C63 258 127 242 200 242 C273 242 430 258 476 262" />
+    <path class="up" d="M270 136 L296 110 L382 110 L382 162 L296 162Z" />
+    <circle class="white" cx="300" cy="136" r="7" />
+    <path class="secondary" d="M270 260 L296 234 L382 234 L382 286 L296 286Z" />
+    <circle class="white" cx="300" cy="260" r="7" />
+    <g transform="translate(386 20) scale(1.04)">
+      <circle class="primary-shade" cx="50" cy="50" r="50" />
+      <circle class="white" cx="50" cy="50" r="39" />
+      <path class="primary-shade" d="M47 14H53V24H47ZM47 76H53V86H47ZM14 47H24V53H14ZM76 47H86V53H76Z" />
+      <path class="neutral-line" stroke-width="8" d="M50 50 L33 40 M50 50 L50 20" />
+      <circle class="accent" cx="50" cy="50" r="7" />
+    </g>
+  </g>
+</svg>

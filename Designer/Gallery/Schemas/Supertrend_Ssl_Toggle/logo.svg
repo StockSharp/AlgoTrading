@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Supertrend SSL Toggle schema logo for Designer</title>
+  <desc id="description">A crossing flips a toggle that then stays locked for a cooldown.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary { fill: #007d70; }
+    .white { fill: #ffffff; }
+    .secondary { fill: #945086; }
+    .primary-light { fill: #6cc0b2; }
+    .neutral { fill: #27373d; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .secondary-line { fill: none; stroke: #945086; }
+    .secondary-light-line { fill: none; stroke: #d09ac3; }
+    .primary-line { fill: none; stroke: #007d70; }
+    .primary-light-line { fill: none; stroke: #6cc0b2; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary { fill: #40c2b0; }
+      .white { fill: #16252a; }
+      .secondary { fill: #d88fc8; }
+      .primary-light { fill: #9de1d4; }
+      .neutral { fill: #e4eeeb; }
+      .neutral-line { stroke: #e4eeeb; }
+      .secondary-line { stroke: #d88fc8; }
+      .secondary-light-line { stroke: #efc0e3; }
+      .primary-line { stroke: #40c2b0; }
+      .primary-light-line { stroke: #9de1d4; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(60 40) scale(2.1)">
+      <rect class="primary" x="0" y="22" width="100" height="56" rx="28" />
+      <circle class="white" cx="72" cy="50" r="21" />
+    </g>
+    <g transform="translate(300 40) scale(1.3)">
+      <path class="neutral-line" stroke-width="12" d="M30 46 V30 A20 20 0 0 1 70 30 V46" />
+      <rect class="secondary" x="14" y="42" width="72" height="56" rx="12" />
+      <path class="white" d="M42 64A8 8 0 1 0 58 64A8 8 0 1 0 42 64ZM46 64H54V82H46Z" />
+    </g>
+    <path class="secondary-line" stroke-width="22" d="M36 300 C52 305 98 317 130 330 C162 343 172 365 230 380 C288 395 435 413 476 420" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 296 C52 301 98 312 130 326 C162 339 172 361 230 376 C288 391 435 409 476 416" />
+    <path class="primary-line" stroke-width="22" d="M36 430 C52 423 98 405 130 390 C162 375 172 357 230 340 C288 323 435 298 476 290" />
+    <path class="primary-light-line" stroke-width="6" d="M36 426 C52 419 98 401 130 386 C162 371 172 352 230 336 C288 319 435 294 476 286" />
+    <g transform="translate(400 90) scale(0.8)">
+      <path class="primary-light" d="M20 14 L80 14 L56 50 L80 86 L20 86 L44 50 Z" />
+      <path class="secondary" d="M33 26 L67 26 L52 44 L48 44 Z M50 58 L74 80 L26 80 ZM48 44H52V74H48Z" />
+      <path class="neutral" d="M8 2H92V14H8ZM8 86H92V98H8Z" />
+    </g>
+  </g>
+</svg>

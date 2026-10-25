@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Band Confirmation Delay schema logo for Designer</title>
+  <desc id="description">Price pushes through a band, an hourglass waits, and the entry comes only if it is still above.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .white { fill: #ffffff; }
+    .secondary { fill: #417c3b; }
+    .primary-light { fill: #6bbbd2; }
+    .neutral { fill: #27373d; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #017890; }
+    .primary-light-line { fill: none; stroke: #6bbbd2; }
+    .secondary-line { fill: none; stroke: #417c3b; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .neutral-light-line { fill: none; stroke: #62777e; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .white { fill: #16252a; }
+      .secondary { fill: #80bd79; }
+      .primary-light { fill: #9cddf0; }
+      .neutral { fill: #e4eeeb; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #40bcdb; }
+      .primary-light-line { stroke: #9cddf0; }
+      .secondary-line { stroke: #80bd79; }
+      .neutral-line { stroke: #e4eeeb; }
+      .neutral-light-line { stroke: #ffffff; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-line" stroke-width="24" d="M36 400 C63 397 127 392 200 380 C273 368 430 338 476 330" />
+    <path class="primary-light-line" stroke-width="6" d="M36 395 C63 392 127 387 200 375 C273 364 430 334 476 325" />
+    <path class="secondary-line" stroke-width="14" stroke-dasharray="20 14" d="M36 270 C63 267 127 260 200 250 C273 240 430 217 476 210" />
+    <path class="neutral-line" stroke-width="22" d="M36 340 C50 337 97 334 120 320 C143 306 156 274 176 254 C196 234 214 212 240 200 C266 188 300 188 330 180 C360 172 405 155 420 150" />
+    <path class="neutral-light-line" stroke-width="6" d="M36 336 C50 332 97 330 120 316 C143 301 156 270 176 250 C196 230 214 208 240 196 C266 183 300 184 330 176 C360 167 405 151 420 146" />
+    <circle class="white" cx="176" cy="254" r="24" />
+    <circle class="secondary" cx="176" cy="254" r="16" />
+    <g transform="translate(220 24) scale(1.1)">
+      <path class="primary-light" d="M20 14 L80 14 L56 50 L80 86 L20 86 L44 50 Z" />
+      <path class="secondary" d="M33 26 L67 26 L52 44 L48 44 Z M50 58 L74 80 L26 80 ZM48 44H52V74H48Z" />
+      <path class="neutral" d="M8 2H92V14H8ZM8 86H92V98H8Z" />
+    </g>
+    <circle class="white" cx="420" cy="150" r="26" />
+    <circle class="up" cx="420" cy="150" r="18" />
+    <path class="up-line" stroke-width="18" d="M420 120 L420 70" />
+    <path class="up" d="M420 40 L440 78 L400 78Z" />
+  </g>
+</svg>

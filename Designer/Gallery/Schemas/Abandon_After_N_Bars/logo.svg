@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Abandon After N Bars schema logo for Designer</title>
+  <desc id="description">A trade drifts between its target and stop until the bar count and the hourglass run out.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .white { fill: #ffffff; }
+    .primary-shade { fill: #1b552c; }
+    .pale { fill: #d4dfdc; }
+    .primary { fill: #307e46; }
+    .primary-light { fill: #87be92; }
+    .secondary { fill: #a44f42; }
+    .neutral { fill: #27373d; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .primary-line { fill: none; stroke: #307e46; }
+    .primary-light-line { fill: none; stroke: #87be92; }
+    .accent-line { fill: none; stroke: #4e82e5; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .white { fill: #16252a; }
+      .primary-shade { fill: #4b8b5a; }
+      .pale { fill: #3a4b50; }
+      .primary { fill: #73bf84; }
+      .primary-light { fill: #b1dfb9; }
+      .secondary { fill: #ea8e7f; }
+      .neutral { fill: #e4eeeb; }
+      .up-line { stroke: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+      .primary-line { stroke: #73bf84; }
+      .primary-light-line { stroke: #b1dfb9; }
+      .accent-line { stroke: #87b1fd; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="up-line" stroke-width="10" stroke-dasharray="22 16" d="M40 112 H352" />
+    <path class="down-line" stroke-width="10" stroke-dasharray="22 16" d="M40 338 H352" />
+    <path class="primary-line" stroke-width="30" d="M64 226 C73 220 100 186 118 190 C136 194 154 248 172 250 C190 252 209 201 228 200 C247 199 266 242 284 246 C302 250 326 226 334 222" />
+    <path class="primary-light-line" stroke-width="8" d="M64 220 C73 214 100 180 118 184 C136 188 154 242 172 244 C190 246 209 195 228 194 C247 193 266 236 284 240 C302 244 326 220 334 216" />
+    <circle class="white" cx="64" cy="226" r="26" />
+    <circle class="primary-shade" cx="64" cy="226" r="18" />
+    <path class="accent-line" stroke-width="14" d="M330 200 L374 244 M374 200 L330 244" />
+    <path class="pale" d="M40 426H70V470H40ZM82 426H112V470H82ZM124 426H154V470H124ZM166 426H196V470H166ZM208 426H238V470H208ZM250 426H280V470H250ZM292 426H322V470H292ZM334 426H364V470H334Z" />
+    <path class="primary" d="M40 426H70V470H40ZM82 426H112V470H82ZM124 426H154V470H124ZM166 426H196V470H166ZM208 426H238V470H208ZM250 426H280V470H250Z" />
+    <g transform="translate(376 150) scale(1.28)">
+      <path class="primary-light" d="M20 14 L80 14 L56 50 L80 86 L20 86 L44 50 Z" />
+      <path class="secondary" d="M33 26 L67 26 L52 44 L48 44 Z M50 58 L74 80 L26 80 ZM48 44H52V74H48Z" />
+      <path class="neutral" d="M8 2H92V14H8ZM8 86H92V98H8Z" />
+    </g>
+  </g>
+</svg>

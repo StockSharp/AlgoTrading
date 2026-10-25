@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">MA ADX schema logo for Designer</title>
+  <desc id="description">Candles climb above their average while a strength battery charges up.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .neutral { fill: #27373d; }
+    .pale { fill: #d4dfdc; }
+    .primary-line { fill: none; stroke: #52792c; }
+    .primary-light-line { fill: none; stroke: #9aba81; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .neutral { fill: #e4eeeb; }
+      .pale { fill: #3a4b50; }
+      .primary-line { stroke: #90ba6c; }
+      .primary-light-line { stroke: #c0dbac; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-line" stroke-width="26" d="M36 420 C63 413 127 400 200 380 C273 360 430 313 476 300" />
+    <path class="primary-light-line" stroke-width="7" d="M36 415 C63 408 127 395 200 375 C273 355 430 308 476 295" />
+    <path class="up" d="M205 360H215V430H205ZM185 380H235V400H185ZM275 310H285V400H275ZM255 330H305V380H255ZM345 250H355V350H345ZM325 270H375V330H325ZM415 190H425V292H415ZM395 210H445V270H395Z" />
+    <g transform="translate(40 40) scale(1.9)">
+      <rect class="neutral" x="0" y="22" width="90" height="56" rx="10" />
+      <rect class="neutral" x="90" y="38" width="10" height="24" rx="3" />
+      <rect class="pale" x="8" y="30" width="74" height="40" rx="4" />
+      <path class="up" d="M12 34H26V66H12ZM30 34H44V66H30ZM48 34H62V66H48Z" />
+    </g>
+  </g>
+</svg>

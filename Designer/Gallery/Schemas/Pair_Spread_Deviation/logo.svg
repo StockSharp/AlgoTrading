@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Pair Spread Deviation schema logo for Designer</title>
+  <desc id="description">Two price lines drift apart, and the trade is taken as the gap starts to close.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .white { fill: #ffffff; }
+    .accent { fill: #bd720c; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #765ba4; }
+    .primary-light-line { fill: none; stroke: #b6a2dc; }
+    .secondary-line { fill: none; stroke: #027f5b; }
+    .secondary-light-line { fill: none; stroke: #78bfa1; }
+    .accent-line { fill: none; stroke: #bd720c; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .white { fill: #16252a; }
+      .accent { fill: #ed9d44; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #b69ae9; }
+      .primary-light-line { stroke: #d8c7f9; }
+      .secondary-line { stroke: #5ac299; }
+      .secondary-light-line { stroke: #a6e0c6; }
+      .accent-line { stroke: #ed9d44; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-line" stroke-width="24" d="M36 250 C55 238 113 202 150 180 C187 158 223 122 260 120 C297 118 334 153 370 170 C406 187 458 212 476 220" />
+    <path class="primary-light-line" stroke-width="6" d="M36 245 C55 234 113 197 150 175 C187 154 223 117 260 115 C297 114 334 149 370 165 C406 182 458 207 476 215" />
+    <path class="secondary-line" stroke-width="24" d="M36 270 C55 280 113 310 150 330 C187 350 223 392 260 390 C297 388 334 342 370 320 C406 298 458 270 476 260" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 265 C55 275 113 305 150 325 C187 345 223 387 260 385 C297 384 334 337 370 315 C406 294 458 265 476 255" />
+    <path class="accent-line" stroke-width="10" d="M240 140 H280 M260 140 V370 M240 370 H280" />
+    <circle class="white" cx="330" cy="330" r="24" />
+    <circle class="accent" cx="330" cy="330" r="16" />
+    <path class="up-line" stroke-width="18" d="M330 470 L330 410" />
+    <path class="up" d="M330 380 L350 418 L310 418Z" />
+  </g>
+</svg>

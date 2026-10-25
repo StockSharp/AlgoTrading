@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Pivot Limit Orders schema logo for Designer</title>
+  <desc id="description">A pair of limit tickets rests on the R1 and S1 pivot levels, posted at midnight.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .secondary { fill: #a34c56; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .primary-line { fill: none; stroke: #1b72a8; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .secondary { fill: #ea8c93; }
+      .down-line { stroke: #f47b74; }
+      .neutral-line { stroke: #e4eeeb; }
+      .up-line { stroke: #72cf8e; }
+      .primary-line { stroke: #64b3ed; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="down-line" stroke-width="12" d="M36 120 H476" />
+    <path class="neutral-line" stroke-width="8" stroke-dasharray="14 12" d="M36 256 H476" />
+    <path class="up-line" stroke-width="12" d="M36 392 H476" />
+    <path class="down" d="M300 120 L330 90 L440 90 L440 150 L330 150Z" />
+    <circle class="white" cx="334" cy="120" r="9" />
+    <path class="up" d="M300 392 L330 362 L440 362 L440 422 L330 422Z" />
+    <circle class="white" cx="334" cy="392" r="9" />
+    <g transform="translate(40 160) scale(0.8)">
+      <path class="secondary" d="M62 4 A46 46 0 1 0 96 66 A36 36 0 1 1 62 4 Z" />
+    </g>
+    <path class="primary-line" stroke-width="12" d="M130 300 L180 220 L220 330 L270 260" />
+  </g>
+</svg>

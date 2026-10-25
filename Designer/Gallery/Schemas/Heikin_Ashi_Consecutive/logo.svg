@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Heikin Ashi Consecutive schema logo for Designer</title>
+  <desc id="description">Seven smooth Heikin-Ashi bodies of one colour climb in a row above a stop line.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="up" d="M47 324H57V354H47Z" />
+    <rect class="up" x="26" y="350" width="52" height="60" rx="10" />
+    <path class="up" d="M115 280H125V310H115Z" />
+    <rect class="up" x="94" y="306" width="52" height="60" rx="10" />
+    <path class="up" d="M183 236H193V266H183Z" />
+    <rect class="up" x="162" y="262" width="52" height="60" rx="10" />
+    <path class="up" d="M251 192H261V222H251Z" />
+    <rect class="up" x="230" y="218" width="52" height="60" rx="10" />
+    <path class="up" d="M319 148H329V178H319Z" />
+    <rect class="up" x="298" y="174" width="52" height="60" rx="10" />
+    <path class="up" d="M387 104H397V134H387Z" />
+    <rect class="up" x="366" y="130" width="52" height="60" rx="10" />
+    <path class="up" d="M455 60H465V90H455Z" />
+    <rect class="up" x="434" y="86" width="52" height="60" rx="10" />
+    <path class="down-line" stroke-width="9" stroke-dasharray="16 12" d="M36 456 H476" />
+  </g>
+</svg>

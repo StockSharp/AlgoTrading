@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Parabolic SAR schema logo for Designer</title>
+  <desc id="description">A parabola of dots trails under the rising price and flips above it on the turn.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .primary-line { fill: none; stroke: #a44e49; }
+    .primary-light-line { fill: none; stroke: #df9993; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .primary-line { stroke: #eb8d86; }
+      .primary-light-line { stroke: #fcc0ba; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-line" stroke-width="28" d="M36 400 C50 388 93 355 120 330 C147 305 173 275 200 250 C227 225 257 197 280 180 C303 163 320 148 340 150 C360 152 378 165 400 190 C422 215 458 282 470 300" />
+    <path class="primary-light-line" stroke-width="7" d="M36 394 C50 383 93 349 120 324 C147 299 173 269 200 244 C227 219 257 191 280 174 C303 158 320 143 340 144 C360 146 378 159 400 184 C422 209 458 276 470 294" />
+    <path class="up" d="M43 460A13 13 0 1 0 69 460A13 13 0 1 0 43 460ZM97 420A13 13 0 1 0 123 420A13 13 0 1 0 97 420ZM147 370A13 13 0 1 0 173 370A13 13 0 1 0 147 370ZM197 316A13 13 0 1 0 223 316A13 13 0 1 0 197 316ZM247 258A13 13 0 1 0 273 258A13 13 0 1 0 247 258ZM291 214A13 13 0 1 0 317 214A13 13 0 1 0 291 214Z" />
+    <path class="down" d="M367 110A13 13 0 1 0 393 110A13 13 0 1 0 367 110ZM413 150A13 13 0 1 0 439 150A13 13 0 1 0 413 150ZM457 210A13 13 0 1 0 483 210A13 13 0 1 0 457 210Z" />
+  </g>
+</svg>

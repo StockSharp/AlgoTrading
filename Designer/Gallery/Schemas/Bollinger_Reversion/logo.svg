@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Bollinger Reversion schema logo for Designer</title>
+  <desc id="description">A close above the band is pulled back to the middle line.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-tint { fill: #f7e4d4; }
+    .up { fill: #2e9052; }
+    .accent { fill: #019f68; }
+    .primary-line { fill: none; stroke: #9a5a12; }
+    .secondary-line { fill: none; stroke: #2471a9; }
+    .secondary-light-line { fill: none; stroke: #80b4e1; }
+    .accent-line { fill: none; stroke: #019f68; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-tint { fill: #432d1a; }
+      .up { fill: #72cf8e; }
+      .accent { fill: #4fcc92; }
+      .primary-line { stroke: #df9a5a; }
+      .secondary-line { stroke: #68b2ef; }
+      .secondary-light-line { stroke: #abd7fd; }
+      .accent-line { stroke: #4fcc92; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-tint" d="M36 160 C63 157 127 140 200 140 C273 140 430 157 476 160 L476 380 C430 377 273 360 200 360 C127 360 63 377 36 380Z" />
+    <path class="primary-line" stroke-width="14" d="M36 160 C63 157 127 140 200 140 C273 140 430 157 476 160" />
+    <path class="primary-line" stroke-width="14" d="M36 380 C63 377 127 360 200 360 C273 360 430 377 476 380" />
+    <path class="secondary-line" stroke-width="24" d="M36 270 C63 267 127 250 200 250 C273 250 430 267 476 270" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 265 C63 262 127 245 200 245 C273 245 430 262 476 265" />
+    <path class="up" d="M124 54H136V176H124ZM100 76H160V120H100Z" />
+    <path class="accent-line" stroke-width="22" d="M170 70 C187 71 242 63 270 76 C298 89 325 129 340 150 C355 171 355 193 358 201" />
+    <path class="accent" d="M370 236 L332 200 L378 184Z" />
+  </g>
+</svg>

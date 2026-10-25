@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Early Bird Range Latch schema logo for Designer</title>
+  <desc id="description">With the sun rising, an early bird perches on the previous high that the new candle breaks once a day.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary { fill: #9f5623; }
+    .pale { fill: #d4dfdc; }
+    .neutral { fill: #27373d; }
+    .up { fill: #2e9052; }
+    .accent { fill: #8a70dd; }
+    .primary-line { fill: none; stroke: #027f5b; }
+    .secondary-shade-line { fill: none; stroke: #6d3711; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary { fill: #e49564; }
+      .pale { fill: #3a4b50; }
+      .neutral { fill: #e4eeeb; }
+      .up { fill: #72cf8e; }
+      .accent { fill: #b3a1fe; }
+      .primary-line { stroke: #5ac299; }
+      .secondary-shade-line { stroke: #a9683f; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(26 26) scale(1.18)">
+      <path class="secondary" d="M84 57 L99 50 L84 43ZM69 79 L85 85 L79 69ZM43 84 L50 99 L57 84ZM21 69 L15 85 L31 79ZM16 43 L1 50 L16 57ZM31 21 L15 15 L21 31ZM57 16 L50 1 L43 16ZM79 31 L85 15 L69 21Z" />
+      <circle class="secondary" cx="50" cy="50" r="26" />
+    </g>
+    <path class="primary-line" stroke-width="16" d="M36 430 C72 425 177 413 250 400 C323 387 438 358 476 350" />
+    <path class="pale" d="M194 214H206V376H194ZM167 256H233V336H167Z" />
+    <path class="secondary-shade-line" stroke-width="9" stroke-dasharray="16 12" d="M150 214 H476" />
+    <g transform="translate(158 140) scale(0.84)">
+      <path class="neutral" d="M0 40 C18 22 34 22 50 44 C66 22 82 22 100 40 C82 34 64 40 50 62 C36 40 18 34 0 40 Z" />
+    </g>
+    <path class="up" d="M310 116H322V324H310ZM283 136H349V300H283Z" />
+    <path class="up-line" stroke-width="22" d="M420 250 L420 147" />
+    <path class="up" d="M420 110 L444 156 L396 156Z" />
+    <g transform="translate(390 300) scale(1.04)">
+      <path class="accent" d="M18 6 L92 26 L18 48 Z" />
+      <path class="neutral" d="M8 2H18V98H8Z" />
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">RSI Overbought Oversold schema logo for Designer</title>
+  <desc id="description">RSI falls into the oversold zone to buy and rises into the overbought zone to sell.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .down-tint { fill: #ffdfdc; }
+    .up-tint { fill: #d5f0db; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .primary-line { fill: none; stroke: #05759f; }
+    .primary-light-line { fill: none; stroke: #74b8db; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .down-tint { fill: #4c2b28; }
+      .up-tint { fill: #203d28; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .down-line { stroke: #f47b74; }
+      .up-line { stroke: #72cf8e; }
+      .primary-line { stroke: #54b7e7; }
+      .primary-light-line { stroke: #a3daf7; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="28" y="50" width="456" height="412" rx="24" />
+    <rect class="down-tint" x="28" y="50" width="456" height="124" rx="24" />
+    <rect class="up-tint" x="28" y="338" width="456" height="124" rx="24" />
+    <path class="pale" d="M28 150H484V362H28Z" />
+    <path class="down-line" stroke-width="7" stroke-dasharray="16 12" d="M44 150 H468" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M44 362 H468" />
+    <path class="primary-line" stroke-width="28" d="M48 250 C58 262 91 293 110 320 C129 347 144 417 162 414 C180 411 199 336 220 300 C241 264 268 233 290 200 C312 167 328 97 350 100 C372 103 401 192 420 220 C439 248 457 262 464 270" />
+    <path class="primary-light-line" stroke-width="7" d="M48 244 C58 256 91 287 110 314 C129 342 144 412 162 408 C180 405 199 330 220 294 C241 259 268 228 290 194 C312 161 328 91 350 94 C372 98 401 186 420 214 C439 243 457 256 464 264" />
+    <circle class="white" cx="146" cy="362" r="26" />
+    <circle class="up" cx="146" cy="362" r="18" />
+    <circle class="white" cx="328" cy="150" r="26" />
+    <circle class="down" cx="328" cy="150" r="18" />
+    <path class="up" d="M146 300 L164 340 L128 340Z" />
+    <path class="down" d="M328 212 L310 172 L346 172Z" />
+  </g>
+</svg>

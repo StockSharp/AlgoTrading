@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Three Bar Reversal Up schema logo for Designer</title>
+  <desc id="description">Two falling candles and a third that closes above the middle candle's high.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .accent-line { fill: none; stroke: #a5810c; }
+    .secondary-line { fill: none; stroke: #107a84; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .accent-line { stroke: #d6ab32; }
+      .secondary-line { stroke: #34bfcd; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="down" d="M103 100H117V260H103ZM75 120H145V240H75ZM203 210H217V360H203ZM175 230H245V330H175Z" />
+    <path class="up" d="M313 150H327V370H313ZM285 170H355V350H285Z" />
+    <path class="accent-line" stroke-width="9" stroke-dasharray="14 10" d="M160 210 H476" />
+    <path class="secondary-line" stroke-width="10" stroke-dasharray="16 12" d="M36 300 C73 298 183 295 256 290 C329 285 439 273 476 270" />
+    <path class="up-line" stroke-width="22" d="M420 300 L420 127" />
+    <path class="up" d="M420 90 L444 136 L396 136Z" />
+  </g>
+</svg>

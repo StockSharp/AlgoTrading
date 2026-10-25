@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Harami Bullish schema logo for Designer</title>
+  <desc id="description">A small bullish candle sits inside the body range of a large bearish one.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .accent-line { fill: none; stroke: #d55753; }
+    .secondary-line { fill: none; stroke: #9b5916; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .accent-line { stroke: #fe8b83; }
+      .secondary-line { stroke: #e0995c; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="down" d="M157 80H183V430H157ZM105 110H235V400H105Z" />
+    <path class="accent-line" stroke-width="8" stroke-dasharray="12 10" d="M250 110 H476" />
+    <path class="accent-line" stroke-width="8" stroke-dasharray="12 10" d="M250 400 H476" />
+    <path class="up" d="M333 200H347V330H333ZM305 220H375V310H305Z" />
+    <path class="secondary-line" stroke-width="10" stroke-dasharray="16 12" d="M36 160 C73 158 183 153 256 150 C329 147 439 142 476 140" />
+  </g>
+</svg>

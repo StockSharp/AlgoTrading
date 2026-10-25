@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">MACD Bollinger schema logo for Designer</title>
+  <desc id="description">Price dips just under the middle Bollinger line while the MACD line leads its signal.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-tint { fill: #fbe2d9; }
+    .down { fill: #cb4644; }
+    .pale { fill: #d4dfdc; }
+    .primary-line { fill: none; stroke: #a25232; }
+    .primary-shade-line { fill: none; stroke: #6f351d; }
+    .primary-light-line { fill: none; stroke: #dd9c84; }
+    .secondary-line { fill: none; stroke: #007c79; }
+    .secondary-light-line { fill: none; stroke: #68bfbc; }
+    .accent-line { fill: none; stroke: #ba5db3; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-tint { fill: #462b20; }
+      .down { fill: #f47b74; }
+      .pale { fill: #3a4b50; }
+      .primary-line { stroke: #e89270; }
+      .primary-shade-line { stroke: #ac6549; }
+      .primary-light-line { stroke: #fac3ad; }
+      .secondary-line { stroke: #35c1bd; }
+      .secondary-light-line { stroke: #9ae0dd; }
+      .accent-line { stroke: #e38fdb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-tint" d="M36 60 C73 58 183 45 256 46 C329 47 439 61 476 64 L476 254 C439 252 329 241 256 240 C183 239 73 248 36 250Z" />
+    <path class="primary-line" stroke-width="12" d="M36 60 C73 58 183 45 256 46 C329 47 439 61 476 64" />
+    <path class="primary-line" stroke-width="12" d="M36 250 C73 248 183 239 256 240 C329 241 439 252 476 254" />
+    <path class="primary-shade-line" stroke-width="18" d="M36 155 C73 153 183 142 256 143 C329 144 439 156 476 159" />
+    <path class="primary-light-line" stroke-width="6" d="M36 151 C73 149 183 139 256 139 C329 140 439 153 476 155" />
+    <path class="down" d="M295 90H305V176H295ZM275 110H325V160H275Z" />
+    <rect class="pale" x="32" y="296" width="448" height="184" rx="22" />
+    <path class="secondary-line" stroke-width="20" d="M48 440 C70 435 138 425 180 410 C222 395 253 365 300 350 C347 335 437 325 464 320" />
+    <path class="secondary-light-line" stroke-width="6" d="M48 436 C70 431 138 421 180 406 C222 391 253 361 300 346 C347 331 437 321 464 316" />
+    <path class="accent-line" stroke-width="12" d="M48 420 C70 422 138 435 180 430 C222 425 253 400 300 390 C347 380 437 373 464 370" />
+  </g>
+</svg>

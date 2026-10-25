@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">MA Volume schema logo for Designer</title>
+  <desc id="description">Price crosses its average on a candle whose volume bar towers over the one before.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .pale { fill: #d4dfdc; }
+    .accent { fill: #0a999f; }
+    .primary-line { fill: none; stroke: #6660ab; }
+    .primary-light-line { fill: none; stroke: #a8a7e2; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .pale { fill: #3a4b50; }
+      .accent { fill: #0cc9d1; }
+      .primary-line { stroke: #a3a0f1; }
+      .primary-light-line { stroke: #cbcbfe; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-line" stroke-width="24" d="M36 210 C73 208 183 202 256 200 C329 198 439 200 476 200" />
+    <path class="primary-light-line" stroke-width="6" d="M36 205 C73 204 183 197 256 195 C329 194 439 195 476 195" />
+    <path class="down" d="M104 230H116V300H104ZM83 260H137V280H83Z" />
+    <path class="up" d="M194 240H206V300H194ZM173 250H227V270H173ZM284 140H296V270H284ZM263 160H317V260H263ZM374 120H386V200H374ZM353 140H407V170H353Z" />
+    <path class="pale" d="M83 420H137V470H83ZM173 410H227V470H173ZM353 390H407V470H353Z" />
+    <path class="accent" d="M263 320H317V470H263Z" />
+  </g>
+</svg>

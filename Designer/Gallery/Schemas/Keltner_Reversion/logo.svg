@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Keltner Reversion schema logo for Designer</title>
+  <desc id="description">A channel built from true-range spacers around an average pulls an outlying close back to the middle.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-tint { fill: #d6efe3; }
+    .secondary { fill: #9f5623; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #027f5b; }
+    .primary-shade-line { fill: none; stroke: #05553c; }
+    .primary-light-line { fill: none; stroke: #78bfa1; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-tint { fill: #1a3a2d; }
+      .secondary { fill: #e49564; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #5ac299; }
+      .primary-shade-line { stroke: #338d6b; }
+      .primary-light-line { stroke: #a6e0c6; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-tint" d="M36 150 C73 148 183 140 256 140 C329 140 439 148 476 150 L476 350 C439 348 329 340 256 340 C183 340 73 348 36 350Z" />
+    <path class="primary-line" stroke-width="14" d="M36 150 C73 148 183 140 256 140 C329 140 439 148 476 150" />
+    <path class="primary-line" stroke-width="14" d="M36 350 C73 348 183 340 256 340 C329 340 439 348 476 350" />
+    <path class="primary-shade-line" stroke-width="18" d="M36 250 C73 248 183 240 256 240 C329 240 439 248 476 250" />
+    <path class="primary-light-line" stroke-width="6" d="M36 246 C73 245 183 236 256 236 C329 236 439 245 476 246" />
+    <path class="secondary" d="M98 152H122V228H98ZM98 266H122V342H98Z" />
+    <path class="secondary" d="M388 152H412V228H388ZM388 266H412V342H388Z" />
+    <path class="down" d="M250 330H262V430H250ZM226 352H286V410H226Z" />
+    <path class="up-line" stroke-width="18" d="M296 420 C303 417 330 415 340 400 C350 385 354 347 356 330 C358 313 354 305 353 300" />
+    <path class="up" d="M350 270 L374 306 L334 310Z" />
+  </g>
+</svg>

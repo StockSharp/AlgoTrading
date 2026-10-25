@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Lunch Break Fade schema logo for Designer</title>
+  <desc id="description">Inside the lunch window a short dip is faded back up.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary-tint { fill: #d2eef1; }
+    .up { fill: #2e9052; }
+    .neutral { fill: #27373d; }
+    .white { fill: #ffffff; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .primary-line { fill: none; stroke: #945086; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary-tint { fill: #11393e; }
+      .up { fill: #72cf8e; }
+      .neutral { fill: #e4eeeb; }
+      .white { fill: #16252a; }
+      .neutral-line { stroke: #e4eeeb; }
+      .up-line { stroke: #72cf8e; }
+      .primary-line { stroke: #d88fc8; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="secondary-tint" x="150" y="30" width="210" height="452" rx="20" />
+    <path class="neutral-line" stroke-width="16" d="M36 200 L100 240 L160 220 L220 330 L260 360" />
+    <path class="up" d="M294 300H306V410H294ZM272 316H328V380H272Z" />
+    <path class="up-line" stroke-width="18" d="M330 300 C337 293 362 272 370 260 C378 248 374 235 375 230" />
+    <path class="up" d="M380 200 L393 241 L354 234Z" />
+    <path class="primary-line" stroke-width="12" stroke-dasharray="16 12" d="M36 280 C73 278 183 270 256 270 C329 270 439 278 476 280" />
+    <g transform="translate(376 46) scale(1.04)">
+      <circle class="neutral" cx="50" cy="50" r="40" />
+      <circle class="white" cx="50" cy="50" r="32" />
+      <path class="neutral" d="M0 18H6V90H0ZM-6 10H-2V34H-6ZM6 10H10V34H6ZM94 10 C104 22 104 46 98 52 V90 H92 V10 Z" />
+    </g>
+  </g>
+</svg>

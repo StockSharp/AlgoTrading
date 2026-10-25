@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">High Break schema logo for Designer</title>
+  <desc id="description">Price breaks above the ceiling set by the highs of a lookback window.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .primary-light { fill: #b6a2dc; }
+    .secondary { fill: #027f5b; }
+    .neutral { fill: #27373d; }
+    .secondary-line { fill: none; stroke: #027f5b; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .neutral-light-line { fill: none; stroke: #62777e; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .up-light-line { fill: none; stroke: #9dd4ab; }
+    .primary-line { fill: none; stroke: #765ba4; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .primary-light { fill: #d8c7f9; }
+      .secondary { fill: #5ac299; }
+      .neutral { fill: #e4eeeb; }
+      .secondary-line { stroke: #5ac299; }
+      .neutral-line { stroke: #e4eeeb; }
+      .neutral-light-line { stroke: #ffffff; }
+      .up-line { stroke: #72cf8e; }
+      .up-light-line { stroke: #c1eacb; }
+      .primary-line { stroke: #b69ae9; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="12" stroke-dasharray="20 14" d="M36 176 H476" />
+    <path class="neutral-line" stroke-width="18" d="M36 300 L80 190 L120 260 L170 180 L220 270 L270 186 L320 260 L370 210" />
+    <path class="neutral-light-line" stroke-width="6" d="M36 296 L80 186 L120 256 L170 176 L220 266 L270 182 L320 256 L370 206" />
+    <path class="up-line" stroke-width="24" d="M370 210 L420 120 L434 92" />
+    <path class="up-light-line" stroke-width="6" d="M370 205 L420 115 L434 87" />
+    <path class="up" d="M450 60 L453 115 L404 91Z" />
+    <path class="primary-line" stroke-width="10" d="M70 360 V400 M70 380 H330 M330 360 V400" />
+    <g transform="translate(160 410) scale(0.76)">
+      <path class="primary-light" d="M20 14 L80 14 L56 50 L80 86 L20 86 L44 50 Z" />
+      <path class="secondary" d="M33 26 L67 26 L52 44 L48 44 Z M50 58 L74 80 L26 80 ZM48 44H52V74H48Z" />
+      <path class="neutral" d="M8 2H92V14H8ZM8 86H92V98H8Z" />
+    </g>
+  </g>
+</svg>

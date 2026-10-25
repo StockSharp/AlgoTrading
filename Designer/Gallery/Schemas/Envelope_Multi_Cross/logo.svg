@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Envelope Multi Cross schema logo for Designer</title>
+  <desc id="description">A fast line threads through all three rails of an envelope, each crossing marked.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .white { fill: #ffffff; }
+    .accent { fill: #bd720c; }
+    .secondary-line { fill: none; stroke: #027f5b; }
+    .secondary-light-line { fill: none; stroke: #78bfa1; }
+    .primary-line { fill: none; stroke: #765ba4; }
+    .primary-light-line { fill: none; stroke: #b6a2dc; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .white { fill: #16252a; }
+      .accent { fill: #ed9d44; }
+      .secondary-line { stroke: #5ac299; }
+      .secondary-light-line { stroke: #a6e0c6; }
+      .primary-line { stroke: #b69ae9; }
+      .primary-light-line { stroke: #d8c7f9; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="12" stroke-dasharray="18 12" d="M36 220 C63 217 127 207 200 200 C273 193 430 183 476 180" />
+    <path class="secondary-line" stroke-width="22" d="M36 290 C63 287 127 277 200 270 C273 263 430 253 476 250" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 286 C63 282 127 272 200 266 C273 259 430 249 476 246" />
+    <path class="secondary-line" stroke-width="12" stroke-dasharray="18 12" d="M36 360 C63 357 127 347 200 340 C273 333 430 323 476 320" />
+    <path class="primary-line" stroke-width="26" d="M40 460 C63 443 138 397 180 360 C222 323 257 275 290 240 C323 205 350 180 380 150 C410 120 455 75 470 60" />
+    <path class="primary-light-line" stroke-width="7" d="M40 455 C63 438 138 391 180 355 C222 318 257 270 290 235 C323 200 350 175 380 145 C410 115 455 70 470 55" />
+    <circle class="white" cx="145" cy="340" r="22" />
+    <circle class="accent" cx="145" cy="340" r="14" />
+    <circle class="white" cx="240" cy="268" r="22" />
+    <circle class="accent" cx="240" cy="268" r="14" />
+    <circle class="white" cx="318" cy="196" r="22" />
+    <circle class="accent" cx="318" cy="196" r="14" />
+  </g>
+</svg>

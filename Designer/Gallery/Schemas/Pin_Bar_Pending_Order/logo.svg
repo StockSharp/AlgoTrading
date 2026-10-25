@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Pin Bar Pending Order schema logo for Designer</title>
+  <desc id="description">A pin bar dips its long wick under a rising fan of averages, and a limit ticket waits inside the wick.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .accent { fill: #d16022; }
+    .white { fill: #ffffff; }
+    .secondary-line { fill: none; stroke: #6c5ea9; }
+    .secondary-light-line { fill: none; stroke: #ada5e1; }
+    .primary-shade-line { fill: none; stroke: #355119; }
+    .primary-light-line { fill: none; stroke: #9aba81; }
+    .primary-line { fill: none; stroke: #52792c; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .accent { fill: #f99262; }
+      .white { fill: #16252a; }
+      .secondary-line { stroke: #aa9eee; }
+      .secondary-light-line { stroke: #d0cafd; }
+      .primary-shade-line { stroke: #648746; }
+      .primary-light-line { stroke: #c0dbac; }
+      .primary-line { stroke: #90ba6c; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="16" d="M36 440 C73 430 183 400 256 380 C329 360 439 330 476 320" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 437 C73 427 183 397 256 377 C329 357 439 327 476 317" />
+    <path class="primary-shade-line" stroke-width="16" d="M36 380 C73 367 183 327 256 300 C329 273 439 233 476 220" />
+    <path class="primary-light-line" stroke-width="6" d="M36 377 C73 363 183 323 256 297 C329 270 439 230 476 217" />
+    <path class="primary-line" stroke-width="16" d="M36 320 C73 303 183 253 256 220 C329 187 439 137 476 120" />
+    <path class="primary-light-line" stroke-width="6" d="M36 317 C73 300 183 250 256 217 C329 183 439 133 476 117" />
+    <path class="up" d="M283 180H297V420H283ZM255 176H325V200H255Z" />
+    <path class="accent" d="M300 340 L326 314 L420 314 L420 366 L326 366Z" />
+    <circle class="white" cx="330" cy="340" r="7" />
+  </g>
+</svg>

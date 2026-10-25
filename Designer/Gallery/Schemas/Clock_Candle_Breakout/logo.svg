@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Clock Candle Breakout schema logo for Designer</title>
+  <desc id="description">A clock picks one reference candle whose high and low frame a short breakout window.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary { fill: #346eac; }
+    .primary-tint { fill: #e8ead4; }
+    .up { fill: #2e9052; }
+    .primary-shade { fill: #494c04; }
+    .white { fill: #ffffff; }
+    .accent { fill: #d5584d; }
+    .secondary-shade-line { fill: none; stroke: #1e4976; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .neutral-line { fill: none; stroke: #27373d; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary { fill: #73aff1; }
+      .primary-tint { fill: #333519; }
+      .up { fill: #72cf8e; }
+      .primary-shade { fill: #7c8033; }
+      .white { fill: #16252a; }
+      .accent { fill: #fd8c7e; }
+      .secondary-shade-line { stroke: #4c7db4; }
+      .up-line { stroke: #72cf8e; }
+      .neutral-line { stroke: #e4eeeb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary" d="M114 190H126V340H114ZM88 226H152V300H88Z" />
+    <rect class="primary-tint" x="176" y="150" width="220" height="300" rx="16" />
+    <path class="secondary-shade-line" stroke-width="9" stroke-dasharray="16 12" d="M120 190 H476" />
+    <path class="secondary-shade-line" stroke-width="9" stroke-dasharray="16 12" d="M120 340 H476" />
+    <path class="up" d="M216 270H224V330H216ZM200 290H240V300H200ZM280 240H288V310H280ZM264 250H304V290H264ZM344 150H352V270H344ZM328 168H368V252H328Z" />
+    <path class="up-line" stroke-width="20" d="M430 260 L430 164" />
+    <path class="up" d="M430 130 L452 172 L408 172Z" />
+    <g transform="translate(58 34) scale(1.24)">
+      <circle class="primary-shade" cx="50" cy="50" r="50" />
+      <circle class="white" cx="50" cy="50" r="39" />
+      <path class="primary-shade" d="M47 14H53V24H47ZM47 76H53V86H47ZM14 47H24V53H14ZM76 47H86V53H76Z" />
+      <path class="neutral-line" stroke-width="8" d="M50 50 L33 40 M50 50 L50 20" />
+      <circle class="accent" cx="50" cy="50" r="7" />
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Morning Star schema logo for Designer</title>
+  <desc id="description">A star sits low between a falling candle and a rising one.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .secondary { fill: #2471a9; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #9a5a12; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .secondary { fill: #68b2ef; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #df9a5a; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="down" d="M91 90H109V340H91ZM55 110H145V320H55Z" />
+    <g transform="translate(196 300) scale(1.2)">
+      <path class="secondary" d="M50 0 L63 32 L98 35 L71 57 L79 90 L50 72 L21 90 L29 57 L2 35 L37 32Z" />
+    </g>
+    <path class="up" d="M391 150H409V400H391ZM355 170H445V380H355Z" />
+    <path class="primary-line" stroke-width="10" stroke-dasharray="16 12" d="M36 250 C73 248 183 243 256 240 C329 237 439 232 476 230" />
+  </g>
+</svg>

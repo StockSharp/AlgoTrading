@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Trade Report Alerts schema logo for Designer</title>
+  <desc id="description">Fills from an average crossover are summed into a daily report sheet.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .neutral { fill: #27373d; }
+    .white { fill: #ffffff; }
+    .primary-light { fill: #78bfa1; }
+    .pale { fill: #d4dfdc; }
+    .up { fill: #2e9052; }
+    .primary-shade { fill: #05553c; }
+    .accent { fill: #8a70dd; }
+    .secondary-line { fill: none; stroke: #9f5623; }
+    .secondary-light-line { fill: none; stroke: #da9f7c; }
+    .primary-line { fill: none; stroke: #027f5b; }
+    .primary-light-line { fill: none; stroke: #78bfa1; }
+    .neutral-line { fill: none; stroke: #27373d; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .neutral { fill: #e4eeeb; }
+      .white { fill: #16252a; }
+      .primary-light { fill: #a6e0c6; }
+      .pale { fill: #3a4b50; }
+      .up { fill: #72cf8e; }
+      .primary-shade { fill: #338d6b; }
+      .accent { fill: #b3a1fe; }
+      .secondary-line { stroke: #e49564; }
+      .secondary-light-line { stroke: #f7c5a7; }
+      .primary-line { stroke: #5ac299; }
+      .primary-light-line { stroke: #a6e0c6; }
+      .neutral-line { stroke: #e4eeeb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="18" d="M36 130 C48 133 83 138 110 150 C137 162 185 192 200 200" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 126 C48 130 83 135 110 146 C137 158 185 188 200 196" />
+    <path class="primary-line" stroke-width="18" d="M36 210 C48 205 83 195 110 180 C137 165 185 130 200 120" />
+    <path class="primary-light-line" stroke-width="6" d="M36 206 C48 201 83 191 110 176 C137 161 185 126 200 116" />
+    <g transform="translate(220 60) scale(2.6)">
+      <path class="neutral" d="M14 0 H68 L90 22 V100 H14 Z" />
+      <path class="white" d="M20 6 H64 L84 26 V94 H20 Z" />
+      <path class="primary-light" d="M64 6 V26 H84 Z" />
+      <path class="pale" d="M30 38H74V44H30ZM30 52H62V58H30Z" />
+    </g>
+    <path class="up" d="M300 260H324V290H300ZM334 240H358V290H334ZM368 250H392V290H368ZM402 220H426V290H402Z" />
+    <g transform="translate(30 300) scale(1.4)">
+      <circle class="primary-shade" cx="50" cy="50" r="50" />
+      <circle class="white" cx="50" cy="50" r="39" />
+      <path class="primary-shade" d="M47 14H53V24H47ZM47 76H53V86H47ZM14 47H24V53H14ZM76 47H86V53H76Z" />
+      <path class="neutral-line" stroke-width="8" d="M50 50 L50 30 M50 50 L50 80" />
+      <circle class="accent" cx="50" cy="50" r="7" />
+    </g>
+  </g>
+</svg>

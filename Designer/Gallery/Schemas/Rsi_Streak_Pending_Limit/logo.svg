@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">RSI Streak Pending Limit schema logo for Designer</title>
+  <desc id="description">Three RSI readings in a row stay under 30 before a pullback ticket is placed.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .white { fill: #ffffff; }
+    .pale { fill: #d4dfdc; }
+    .up-tint { fill: #d5f0db; }
+    .accent { fill: #b67703; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .secondary-line { fill: none; stroke: #945086; }
+    .secondary-light-line { fill: none; stroke: #d09ac3; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .white { fill: #16252a; }
+      .pale { fill: #3a4b50; }
+      .up-tint { fill: #203d28; }
+      .accent { fill: #e7a13c; }
+      .up-line { stroke: #72cf8e; }
+      .secondary-line { stroke: #d88fc8; }
+      .secondary-light-line { stroke: #efc0e3; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="down" d="M114 70H126V190H114ZM92 120H148V160H92Z" />
+    <path class="up-line" stroke-width="9" stroke-dasharray="14 10" d="M80 226 H330" />
+    <path class="up" d="M160 226 L186 200 L280 200 L280 252 L186 252Z" />
+    <circle class="white" cx="190" cy="226" r="7" />
+    <rect class="pale" x="32" y="290" width="448" height="190" rx="24" />
+    <rect class="up-tint" x="32" y="376" width="448" height="104" rx="24" />
+    <path class="pale" d="M32 376H480V400H32Z" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M48 400 H464" />
+    <path class="secondary-line" stroke-width="20" d="M48 320 C62 330 106 362 130 380 C154 398 170 420 190 430 C210 440 230 440 250 440 C270 440 288 442 310 432 C332 422 354 397 380 380 C406 363 450 338 464 330" />
+    <path class="secondary-light-line" stroke-width="6" d="M48 316 C62 326 106 358 130 376 C154 394 170 416 190 426 C210 436 230 436 250 436 C270 436 288 438 310 428 C332 418 354 393 380 376 C406 359 450 334 464 326" />
+    <circle class="white" cx="190" cy="430" r="21" />
+    <circle class="accent" cx="190" cy="430" r="13" />
+    <circle class="white" cx="250" cy="440" r="21" />
+    <circle class="accent" cx="250" cy="440" r="13" />
+    <circle class="white" cx="310" cy="432" r="21" />
+    <circle class="accent" cx="310" cy="432" r="13" />
+  </g>
+</svg>

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Fibo SAR Pullback Limit schema logo for Designer</title>
+  <desc id="description">Two trails of parabolic dots escort a limit set in the middle of a three-candle range, aimed at an extension.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .primary { fill: #9a5a12; }
+    .down { fill: #cb4644; }
+    .pale-line { fill: none; stroke: #d4dfdc; }
+    .primary-line { fill: none; stroke: #9a5a12; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .primary { fill: #df9a5a; }
+      .down { fill: #f47b74; }
+      .pale-line { stroke: #3a4b50; }
+      .primary-line { stroke: #df9a5a; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="up" d="M39 430A11 11 0 1 0 61 430A11 11 0 1 0 39 430ZM89 410A11 11 0 1 0 111 410A11 11 0 1 0 89 410ZM139 380A11 11 0 1 0 161 380A11 11 0 1 0 139 380ZM189 340A11 11 0 1 0 211 340A11 11 0 1 0 189 340ZM239 290A11 11 0 1 0 261 290A11 11 0 1 0 239 290Z" />
+    <path class="primary" d="M39 460A11 11 0 1 0 61 460A11 11 0 1 0 39 460ZM99 450A11 11 0 1 0 121 450A11 11 0 1 0 99 450ZM159 430A11 11 0 1 0 181 430A11 11 0 1 0 159 430ZM219 400A11 11 0 1 0 241 400A11 11 0 1 0 219 400Z" />
+    <path class="up" d="M296 180H304V330H296ZM282 200H318V300H282Z" />
+    <path class="down" d="M346 150H354V250H346ZM332 220H368V240H332ZM396 200H404V310H396ZM382 240H418V260H382Z" />
+    <path class="pale-line" stroke-width="7" d="M280 150 H476" />
+    <path class="pale-line" stroke-width="7" d="M280 330 H476" />
+    <path class="primary-line" stroke-width="9" stroke-dasharray="14 10" d="M120 240 H476" />
+    <path class="up" d="M424 240 L446 218 L494 218 L494 262 L446 262Z" />
+    <path class="up-line" stroke-width="9" stroke-dasharray="16 12" d="M220 44 H476" />
+    <path class="up-line" stroke-width="16" d="M452 200 L452 97" />
+    <path class="up" d="M452 70 L470 104 L434 104Z" />
+  </g>
+</svg>

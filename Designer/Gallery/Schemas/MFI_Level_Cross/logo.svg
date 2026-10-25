@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">MFI Level Cross schema logo for Designer</title>
+  <desc id="description">A money flow line fed by coins steps down into the oversold zone.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary { fill: #a1532e; }
+    .secondary-light { fill: #dc9d81; }
+    .pale { fill: #d4dfdc; }
+    .down-tint { fill: #ffdfdc; }
+    .up-tint { fill: #d5f0db; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .primary-line { fill: none; stroke: #05759f; }
+    .primary-light-line { fill: none; stroke: #74b8db; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary { fill: #e7936c; }
+      .secondary-light { fill: #f9c3ab; }
+      .pale { fill: #3a4b50; }
+      .down-tint { fill: #4c2b28; }
+      .up-tint { fill: #203d28; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+      .up-line { stroke: #72cf8e; }
+      .primary-line { stroke: #54b7e7; }
+      .primary-light-line { stroke: #a3daf7; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(36 36) scale(0.7)">
+      <circle class="secondary" cx="50" cy="50" r="50" />
+      <circle class="secondary-light" cx="50" cy="50" r="36" />
+    </g>
+    <g transform="translate(96 70) scale(0.56)">
+      <circle class="secondary" cx="50" cy="50" r="50" />
+      <circle class="secondary-light" cx="50" cy="50" r="36" />
+    </g>
+    <rect class="pale" x="32" y="150" width="448" height="330" rx="24" />
+    <rect class="down-tint" x="32" y="150" width="448" height="94" rx="24" />
+    <rect class="up-tint" x="32" y="376" width="448" height="104" rx="24" />
+    <path class="pale" d="M32 220H480V400H32Z" />
+    <path class="down-line" stroke-width="7" stroke-dasharray="16 12" d="M48 220 H464" />
+    <path class="up-line" stroke-width="7" stroke-dasharray="16 12" d="M48 400 H464" />
+    <path class="primary-line" stroke-width="24" d="M48 260 C60 255 96 223 120 230 C144 237 167 282 190 300 C213 318 238 318 260 340 C282 362 300 412 320 430 C340 448 356 452 380 450 C404 448 450 425 464 420" />
+    <path class="primary-light-line" stroke-width="6" d="M48 255 C60 250 96 219 120 225 C144 232 167 277 190 295 C213 314 238 314 260 335 C282 357 300 407 320 425 C340 444 356 447 380 445 C404 444 450 420 464 415" />
+    <circle class="white" cx="300" cy="400" r="24" />
+    <circle class="up" cx="300" cy="400" r="16" />
+  </g>
+</svg>

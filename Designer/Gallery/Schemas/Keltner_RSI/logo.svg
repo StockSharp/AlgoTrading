@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Keltner RSI schema logo for Designer</title>
+  <desc id="description">Price sinks below the channel centre while an RSI dial reads weak.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-tint { fill: #e5e6fc; }
+    .down { fill: #cb4644; }
+    .neutral { fill: #27373d; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #6660ab; }
+    .primary-shade-line { fill: none; stroke: #433f76; }
+    .primary-light-line { fill: none; stroke: #a8a7e2; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .pale-line { fill: none; stroke: #d4dfdc; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .neutral-line { fill: none; stroke: #27373d; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-tint { fill: #303049; }
+      .down { fill: #f47b74; }
+      .neutral { fill: #e4eeeb; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #a3a0f1; }
+      .primary-shade-line { stroke: #7471b3; }
+      .primary-light-line { stroke: #cbcbfe; }
+      .up-line { stroke: #72cf8e; }
+      .pale-line { stroke: #3a4b50; }
+      .down-line { stroke: #f47b74; }
+      .neutral-line { stroke: #e4eeeb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-tint" d="M36 110 C73 108 183 100 256 100 C329 100 439 108 476 110 L476 290 C439 288 329 280 256 280 C183 280 73 288 36 290Z" />
+    <path class="primary-line" stroke-width="12" d="M36 110 C73 108 183 100 256 100 C329 100 439 108 476 110" />
+    <path class="primary-line" stroke-width="12" d="M36 290 C73 288 183 280 256 280 C329 280 439 288 476 290" />
+    <path class="primary-shade-line" stroke-width="16" d="M36 200 C73 198 183 190 256 190 C329 190 439 198 476 200" />
+    <path class="primary-light-line" stroke-width="6" d="M36 197 C73 195 183 187 256 187 C329 187 439 195 476 197" />
+    <path class="down" d="M325 200H335V286H325ZM305 214H355V270H305Z" />
+    <g transform="translate(40 300) scale(1.8)">
+      <path class="up-line" stroke-width="16" d="M8 70 A42 42 0 0 1 29 34" />
+      <path class="pale-line" stroke-width="16" d="M37 30 A42 42 0 0 1 63 30" />
+      <path class="down-line" stroke-width="16" d="M71 34 A42 42 0 0 1 92 70" />
+      <path class="neutral-line" stroke-width="9" d="M50 70 L20 55" />
+      <circle class="neutral" cx="50" cy="70" r="10" />
+    </g>
+    <path class="up-line" stroke-width="22" d="M400 460 L400 367" />
+    <path class="up" d="M400 330 L424 376 L376 376Z" />
+  </g>
+</svg>

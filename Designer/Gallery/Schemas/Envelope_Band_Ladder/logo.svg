@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Envelope Band Ladder schema logo for Designer</title>
+  <desc id="description">Under the lower band a market rung and a deeper limit rung form a ladder back to the middle line.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-tint { fill: #dbeede; }
+    .neutral { fill: #27373d; }
+    .up { fill: #2e9052; }
+    .up-light { fill: #9dd4ab; }
+    .white { fill: #ffffff; }
+    .primary-line { fill: none; stroke: #307e46; }
+    .primary-shade-line { fill: none; stroke: #1b552c; }
+    .primary-light-line { fill: none; stroke: #87be92; }
+    .pale-line { fill: none; stroke: #d4dfdc; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-tint { fill: #213926; }
+      .neutral { fill: #e4eeeb; }
+      .up { fill: #72cf8e; }
+      .up-light { fill: #c1eacb; }
+      .white { fill: #16252a; }
+      .primary-line { stroke: #73bf84; }
+      .primary-shade-line { stroke: #4b8b5a; }
+      .primary-light-line { stroke: #b1dfb9; }
+      .pale-line { stroke: #3a4b50; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-tint" d="M36 110 C63 108 127 94 200 96 C273 98 430 116 476 120 L476 280 C430 277 273 262 200 260 C127 258 63 268 36 270Z" />
+    <path class="primary-line" stroke-width="14" d="M36 110 C63 108 127 94 200 96 C273 98 430 116 476 120" />
+    <path class="primary-line" stroke-width="14" d="M36 270 C63 268 127 258 200 260 C273 262 430 277 476 280" />
+    <path class="primary-shade-line" stroke-width="14" d="M36 190 C63 188 127 176 200 178 C273 180 430 196 476 200" />
+    <path class="primary-light-line" stroke-width="6" d="M36 187 C63 185 127 174 200 175 C273 177 430 194 476 197" />
+    <path class="pale-line" stroke-width="10" stroke-dasharray="18 14" d="M36 410 H476" />
+    <path class="neutral" d="M150 248H162V448H150ZM286 248H298V448H286Z" />
+    <rect class="up" x="162" y="248" width="124" height="40" rx="8" />
+    <path class="up-light" d="M162 410 L188 384 L286 384 L286 436 L188 436Z" />
+    <circle class="white" cx="192" cy="410" r="7" />
+    <path class="up-line" stroke-width="18" d="M320 300 C330 297 366 292 380 280 C394 268 402 236 406 227" />
+    <path class="up" d="M420 200 L421 243 L385 225Z" />
+  </g>
+</svg>

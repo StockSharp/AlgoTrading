@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Candle Streak Profit Lock schema logo for Designer</title>
+  <desc id="description">Four rising candles in a row end at a padlock that locks in the profit.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .secondary { fill: #007f65; }
+    .white { fill: #ffffff; }
+    .accent { fill: #2389e2; }
+    .accent-light { fill: #9dc9f7; }
+    .neutral-line { fill: none; stroke: #27373d; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .secondary { fill: #4ec2a2; }
+      .white { fill: #16252a; }
+      .accent { fill: #71b6fd; }
+      .accent-light { fill: #bbdbfd; }
+      .neutral-line { stroke: #e4eeeb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="up" d="M58 380H70V430H58ZM37 340H91V410H37ZM128 320H140V370H128ZM107 280H161V350H107ZM198 254H210V312H198ZM177 220H231V290H177ZM268 190H280V248H268ZM247 160H301V228H247Z" />
+    <g transform="translate(318 188) scale(1.68)">
+      <path class="neutral-line" stroke-width="12" d="M30 46 V30 A20 20 0 0 1 70 30 V46" />
+      <rect class="secondary" x="14" y="42" width="72" height="56" rx="12" />
+      <path class="white" d="M42 64A8 8 0 1 0 58 64A8 8 0 1 0 42 64ZM46 64H54V82H46Z" />
+    </g>
+    <g transform="translate(370 290) scale(0.64)">
+      <circle class="accent" cx="50" cy="50" r="50" />
+      <circle class="accent-light" cx="50" cy="50" r="36" />
+    </g>
+  </g>
+</svg>

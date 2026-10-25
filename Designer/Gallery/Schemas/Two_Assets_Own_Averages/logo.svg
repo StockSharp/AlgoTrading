@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Two Assets Own Averages schema logo for Designer</title>
+  <desc id="description">Two coins, each against its own average, point opposite ways and open a trade.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .primary { fill: #a44e49; }
+    .primary-light { fill: #df9993; }
+    .primary-shade { fill: #70312e; }
+    .secondary { fill: #067797; }
+    .secondary-light { fill: #6fbad7; }
+    .secondary-shade { fill: #045066; }
+    .up { fill: #2e9052; }
+    .primary-line { fill: none; stroke: #a44e49; }
+    .primary-light-line { fill: none; stroke: #df9993; }
+    .secondary-line { fill: none; stroke: #067797; }
+    .secondary-light-line { fill: none; stroke: #6fbad7; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .primary { fill: #eb8d86; }
+      .primary-light { fill: #fcc0ba; }
+      .primary-shade { fill: #ae615c; }
+      .secondary { fill: #49bae1; }
+      .secondary-light { fill: #9fdbf4; }
+      .secondary-shade { fill: #2286a7; }
+      .up { fill: #72cf8e; }
+      .primary-line { stroke: #eb8d86; }
+      .primary-light-line { stroke: #fcc0ba; }
+      .secondary-line { stroke: #49bae1; }
+      .secondary-light-line { stroke: #9fdbf4; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="30" y="140" width="212" height="230" rx="20" />
+    <path class="primary-line" stroke-width="12" stroke-dasharray="14 10" d="M46 260 C61 258 106 251 136 250 C166 249 211 254 226 255" />
+    <path class="primary-line" stroke-width="16" d="M46 300 C61 303 106 315 136 320 C166 325 211 328 226 330" />
+    <path class="primary-light-line" stroke-width="6" d="M46 297 C61 300 106 312 136 317 C166 322 211 325 226 327" />
+    <g transform="translate(96 30) scale(0.8)">
+      <circle class="primary" cx="50" cy="50" r="50" />
+      <circle class="primary-light" cx="50" cy="50" r="36" />
+      <path class="primary-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+    <rect class="pale" x="270" y="140" width="212" height="230" rx="20" />
+    <path class="secondary-line" stroke-width="12" stroke-dasharray="14 10" d="M286 260 C301 258 346 251 376 250 C406 249 451 254 466 255" />
+    <path class="secondary-line" stroke-width="16" d="M286 210 C301 207 346 197 376 190 C406 183 451 173 466 170" />
+    <path class="secondary-light-line" stroke-width="6" d="M286 207 C301 203 346 193 376 187 C406 180 451 170 466 167" />
+    <g transform="translate(336 30) scale(0.8)">
+      <circle class="secondary" cx="50" cy="50" r="50" />
+      <circle class="secondary-light" cx="50" cy="50" r="36" />
+      <path class="secondary-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+    <path class="up-line" stroke-width="20" d="M136 470 L136 424" />
+    <path class="up" d="M136 390 L158 432 L114 432Z" />
+  </g>
+</svg>

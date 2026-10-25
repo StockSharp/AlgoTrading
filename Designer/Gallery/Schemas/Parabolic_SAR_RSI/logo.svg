@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Parabolic SAR RSI schema logo for Designer</title>
+  <desc id="description">Parabolic dots lead the trend while an RSI gauge keeps the needle off the extreme.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .neutral { fill: #27373d; }
+    .primary-line { fill: none; stroke: #007d70; }
+    .primary-light-line { fill: none; stroke: #6cc0b2; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .neutral-line { fill: none; stroke: #27373d; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .neutral { fill: #e4eeeb; }
+      .primary-line { stroke: #40c2b0; }
+      .primary-light-line { stroke: #9de1d4; }
+      .up-line { stroke: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+      .neutral-line { stroke: #e4eeeb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-line" stroke-width="26" d="M36 330 C52 322 98 302 130 280 C162 258 197 222 230 200 C263 178 297 165 330 150 C363 135 413 117 430 110" />
+    <path class="primary-light-line" stroke-width="7" d="M36 325 C52 316 98 296 130 275 C162 253 197 216 230 195 C263 173 297 160 330 145 C363 130 413 111 430 105" />
+    <path class="up" d="M44 400A12 12 0 1 0 68 400A12 12 0 1 0 44 400ZM108 370A12 12 0 1 0 132 370A12 12 0 1 0 108 370ZM168 330A12 12 0 1 0 192 330A12 12 0 1 0 168 330ZM228 280A12 12 0 1 0 252 280A12 12 0 1 0 228 280ZM288 240A12 12 0 1 0 312 240A12 12 0 1 0 288 240ZM348 210A12 12 0 1 0 372 210A12 12 0 1 0 348 210Z" />
+    <g transform="translate(290 300) scale(1.9)">
+      <path class="up-line" stroke-width="16" d="M8 70 A42 42 0 0 1 29 34" />
+      <path class="primary-light-line" stroke-width="16" d="M37 30 A42 42 0 0 1 63 30" />
+      <path class="down-line" stroke-width="16" d="M71 34 A42 42 0 0 1 92 70" />
+      <path class="neutral-line" stroke-width="9" d="M50 70 L50 36" />
+      <circle class="neutral" cx="50" cy="70" r="10" />
+    </g>
+    <path class="down-line" stroke-width="9" d="M440 314 L472 346 M472 314 L440 346" />
+  </g>
+</svg>

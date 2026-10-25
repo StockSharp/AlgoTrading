@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Index Spread Z-Score schema logo for Designer</title>
+  <desc id="description">A spread strays two deviations from its mean, and a pair of opposite legs bets on its return.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .white { fill: #ffffff; }
+    .accent { fill: #a5810c; }
+    .secondary-tint { fill: #d2eef1; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .primary-line { fill: none; stroke: #945086; }
+    .primary-light-line { fill: none; stroke: #d09ac3; }
+    .secondary-line { fill: none; stroke: #107a84; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .white { fill: #16252a; }
+      .accent { fill: #d6ab32; }
+      .secondary-tint { fill: #11393e; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .down-line { stroke: #f47b74; }
+      .up-line { stroke: #72cf8e; }
+      .neutral-line { stroke: #e4eeeb; }
+      .primary-line { stroke: #d88fc8; }
+      .primary-light-line { stroke: #efc0e3; }
+      .secondary-line { stroke: #34bfcd; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="down-line" stroke-width="8" stroke-dasharray="16 12" d="M36 120 H380" />
+    <path class="up-line" stroke-width="8" stroke-dasharray="16 12" d="M36 380 H380" />
+    <path class="neutral-line" stroke-width="8" d="M36 250 H380" />
+    <path class="primary-line" stroke-width="22" d="M36 250 C47 242 79 192 100 200 C121 208 140 290 160 300 C180 310 200 250 220 260 C240 270 262 337 280 360 C298 383 322 390 330 396" />
+    <path class="primary-light-line" stroke-width="6" d="M36 246 C47 237 79 187 100 196 C121 204 140 286 160 296 C180 306 200 246 220 256 C240 266 262 333 280 356 C298 378 322 386 330 392" />
+    <circle class="white" cx="330" cy="390" r="24" />
+    <circle class="accent" cx="330" cy="390" r="16" />
+    <path class="secondary-tint" d="M401 60 C401 65 402 81 404 92 C406 102 408 113 412 123 C416 134 422 144 429 155 C436 166 446 176 455 187 C463 197 474 208 479 218 C485 229 490 239 490 250 C490 261 485 271 479 282 C474 292 463 303 455 313 C446 324 436 334 429 345 C422 356 416 366 412 377 C408 387 406 398 404 408 C402 419 401 435 401 440Z" />
+    <path class="secondary-line" stroke-width="10" d="M401 60 C401 65 402 81 404 92 C406 102 408 113 412 123 C416 134 422 144 429 155 C436 166 446 176 455 187 C463 197 474 208 479 218 C485 229 490 239 490 250 C490 261 485 271 479 282 C474 292 463 303 455 313 C446 324 436 334 429 345 C422 356 416 366 412 377 C408 387 406 398 404 408 C402 419 401 435 401 440" />
+    <path class="up-line" stroke-width="16" d="M200 470 L200 427" />
+    <path class="up" d="M200 400 L218 434 L182 434Z" />
+    <path class="down-line" stroke-width="16" d="M250 400 L250 443" />
+    <path class="down" d="M250 470 L232 436 L268 436Z" />
+  </g>
+</svg>

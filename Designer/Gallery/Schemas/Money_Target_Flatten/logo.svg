@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Money Target Flatten schema logo for Designer</title>
+  <desc id="description">When the coin reaches the target line, a press flattens the position.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary { fill: #587826; }
+    .secondary-light { fill: #9eb97e; }
+    .secondary-shade { fill: #395014; }
+    .neutral { fill: #27373d; }
+    .primary { fill: #5965ae; }
+    .primary-light { fill: #9eaae4; }
+    .secondary-line { fill: none; stroke: #587826; }
+    .secondary-light-line { fill: none; stroke: #9eb97e; }
+    .primary-line { fill: none; stroke: #5965ae; }
+    .primary-light-line { fill: none; stroke: #9eaae4; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary { fill: #96b967; }
+      .secondary-light { fill: #c4daa9; }
+      .secondary-shade { fill: #698542; }
+      .neutral { fill: #e4eeeb; }
+      .primary { fill: #96a5f3; }
+      .primary-light { fill: #c4cefd; }
+      .secondary-line { stroke: #96b967; }
+      .secondary-light-line { stroke: #c4daa9; }
+      .primary-line { stroke: #96a5f3; }
+      .primary-light-line { stroke: #c4cefd; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="18" d="M36 90 C48 95 84 107 110 120 C136 133 177 162 190 170" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 86 C48 91 84 103 110 116 C136 130 177 158 190 166" />
+    <path class="primary-line" stroke-width="18" d="M36 170 C48 163 84 145 110 130 C136 115 177 88 190 80" />
+    <path class="primary-light-line" stroke-width="6" d="M36 166 C48 160 84 141 110 126 C136 111 177 85 190 76" />
+    <path class="up-line" stroke-width="10" d="M230 70 H476" />
+    <g transform="translate(300 20)">
+      <circle class="secondary" cx="50" cy="50" r="50" />
+      <circle class="secondary-light" cx="50" cy="50" r="36" />
+      <path class="secondary-shade" d="M50 24 L68 50 L50 76 L32 50 Z" />
+    </g>
+    <rect class="neutral" x="60" y="230" width="392" height="30" rx="10" />
+    <rect class="neutral" x="236" y="150" width="40" height="90" rx="6" />
+    <rect class="primary" x="70" y="380" width="372" height="50" rx="12" />
+    <rect class="primary-light" x="70" y="300" width="372" height="80" rx="12" opacity="0.6" />
+  </g>
+</svg>

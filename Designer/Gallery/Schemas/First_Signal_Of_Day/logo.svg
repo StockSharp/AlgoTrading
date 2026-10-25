@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">First Signal Of Day schema logo for Designer</title>
+  <desc id="description">At sunrise the first crossing of the day raises a flag while the later ones fade.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .secondary { fill: #6c5ea9; }
+    .accent { fill: #d16022; }
+    .neutral { fill: #27373d; }
+    .white { fill: #ffffff; }
+    .pale { fill: #d4dfdc; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .secondary-line { fill: none; stroke: #6c5ea9; }
+    .secondary-light-line { fill: none; stroke: #ada5e1; }
+    .primary-line { fill: none; stroke: #52792c; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .secondary { fill: #aa9eee; }
+      .accent { fill: #f99262; }
+      .neutral { fill: #e4eeeb; }
+      .white { fill: #16252a; }
+      .pale { fill: #3a4b50; }
+      .neutral-line { stroke: #e4eeeb; }
+      .secondary-line { stroke: #aa9eee; }
+      .secondary-light-line { stroke: #d0cafd; }
+      .primary-line { stroke: #90ba6c; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary" d="M40 440 A70 70 0 0 1 180 440 Z" />
+    <path class="neutral-line" stroke-width="8" d="M24 444 H488" />
+    <path class="secondary-line" stroke-width="20" d="M36 220 C52 223 98 238 130 240 C162 242 197 228 230 230 C263 232 289 249 330 250 C371 251 452 238 476 236" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 216 C52 219 98 234 130 236 C162 238 197 224 230 226 C263 228 289 245 330 246 C371 247 452 234 476 232" />
+    <path class="primary-line" stroke-width="18" d="M36 330 C52 308 101 207 130 200 C159 193 183 292 210 290 C237 288 263 190 290 190 C317 190 339 288 370 290 C401 292 458 215 476 200" />
+    <g transform="translate(82 106) scale(0.96)">
+      <path class="accent" d="M18 6 L92 26 L18 48 Z" />
+      <path class="neutral" d="M8 2H18V98H8Z" />
+    </g>
+    <circle class="white" cx="100" cy="232" r="24" />
+    <circle class="accent" cx="100" cy="232" r="16" />
+    <path class="pale" d="M173 240A13 13 0 1 0 199 240A13 13 0 1 0 173 240ZM245 236A13 13 0 1 0 271 236A13 13 0 1 0 245 236ZM333 252A13 13 0 1 0 359 252A13 13 0 1 0 333 252Z" />
+  </g>
+</svg>

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Basis Percent Arbitrage schema logo for Designer</title>
+  <desc id="description">A gap opens between the fair-value line and the dealt price, and two opposite legs are opened across it.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .primary-line { fill: none; stroke: #107a84; }
+    .primary-light-line { fill: none; stroke: #67bec7; }
+    .secondary-line { fill: none; stroke: #9b5916; }
+    .accent-line { fill: none; stroke: #d55753; }
+    .up-line { fill: none; stroke: #2e9052; }
+    .down-line { fill: none; stroke: #cb4644; }
+    .pale-line { fill: none; stroke: #d4dfdc; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .primary-line { stroke: #34bfcd; }
+      .primary-light-line { stroke: #9adfe7; }
+      .secondary-line { stroke: #e0995c; }
+      .accent-line { stroke: #fe8b83; }
+      .up-line { stroke: #72cf8e; }
+      .down-line { stroke: #f47b74; }
+      .pale-line { stroke: #3a4b50; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-line" stroke-width="30" d="M36 236 C63 234 127 226 200 222 C273 218 430 215 476 214" />
+    <path class="primary-light-line" stroke-width="8" d="M36 230 C63 228 127 220 200 216 C273 212 430 209 476 208" />
+    <path class="secondary-line" stroke-width="14" d="M36 270 L90 250 L140 286 L200 262 L250 310 L300 330 L340 312" />
+    <path class="accent-line" stroke-width="12" d="M300 228 H340 M320 228 V326 M300 326 H340" />
+    <path class="up-line" stroke-width="22" d="M400 370 L400 297" />
+    <path class="up" d="M400 260 L424 306 L376 306Z" />
+    <path class="down-line" stroke-width="22" d="M456 260 L456 333" />
+    <path class="down" d="M456 370 L432 324 L480 324Z" />
+    <path class="pale-line" stroke-width="10" d="M36 420 H476" />
+  </g>
+</svg>

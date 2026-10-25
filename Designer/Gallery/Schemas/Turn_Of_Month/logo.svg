@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Turn Of Month schema logo for Designer</title>
+  <desc id="description">Two calendar pages light up the last days of one month and the first days of the next.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary { fill: #3a6dad; }
+    .white { fill: #ffffff; }
+    .pale { fill: #d4dfdc; }
+    .up { fill: #2e9052; }
+    .neutral { fill: #27373d; }
+    .secondary { fill: #886605; }
+    .accent { fill: #cd568b; }
+    .accent-line { fill: none; stroke: #cd568b; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary { fill: #78aef2; }
+      .white { fill: #16252a; }
+      .pale { fill: #3a4b50; }
+      .up { fill: #72cf8e; }
+      .neutral { fill: #e4eeeb; }
+      .secondary { fill: #cca54e; }
+      .accent { fill: #f589b6; }
+      .accent-line { stroke: #f589b6; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(26 26) scale(2.2)">
+      <rect class="primary" x="4" y="12" width="92" height="84" rx="12" />
+      <rect class="white" x="10" y="34" width="80" height="56" rx="6" />
+      <path class="pale" d="M14 38H21V47H14ZM25 38H32V47H25ZM36 38H43V47H36ZM47 38H53V47H47ZM57 38H64V47H57ZM68 38H75V47H68ZM79 38H86V47H79ZM14 51H21V60H14ZM25 51H32V60H25ZM36 51H43V60H36ZM47 51H53V60H47ZM57 51H64V60H57ZM68 51H75V60H68ZM79 51H86V60H79ZM14 64H21V73H14ZM25 64H32V73H25ZM36 64H43V73H36ZM47 64H53V73H47ZM57 64H64V73H57ZM68 64H75V73H68ZM79 64H86V73H79ZM14 77H21V86H14ZM25 77H32V86H25ZM36 77H43V86H36ZM47 77H53V86H47ZM57 77H64V86H57Z" />
+      <path class="up" d="M68 77H75V86H68ZM79 77H86V86H79Z" />
+      <path class="neutral" d="M24 2H34V22H24ZM66 2H76V22H66Z" />
+    </g>
+    <g transform="translate(266 266) scale(2.2)">
+      <rect class="secondary" x="4" y="12" width="92" height="84" rx="12" />
+      <rect class="white" x="10" y="34" width="80" height="56" rx="6" />
+      <path class="up" d="M14 38H21V47H14ZM25 38H32V47H25ZM36 38H43V47H36Z" />
+      <path class="pale" d="M47 38H53V47H47ZM57 38H64V47H57ZM68 38H75V47H68ZM79 38H86V47H79ZM14 51H21V60H14ZM25 51H32V60H25ZM36 51H43V60H36ZM47 51H53V60H47ZM57 51H64V60H57ZM68 51H75V60H68ZM79 51H86V60H79ZM14 64H21V73H14ZM25 64H32V73H25ZM36 64H43V73H36ZM47 64H53V73H47ZM57 64H64V73H57ZM68 64H75V73H68ZM79 64H86V73H79ZM14 77H21V86H14ZM25 77H32V86H25ZM36 77H43V86H36ZM47 77H53V86H47ZM57 77H64V86H57ZM68 77H75V86H68ZM79 77H86V86H79Z" />
+      <path class="neutral" d="M24 2H34V22H24ZM66 2H76V22H66Z" />
+    </g>
+    <path class="accent-line" stroke-width="16" d="M196 270 C203 277 225 302 236 310 C247 318 257 318 261 320" />
+    <path class="accent" d="M286 330 L248 334 L261 301Z" />
+  </g>
+</svg>

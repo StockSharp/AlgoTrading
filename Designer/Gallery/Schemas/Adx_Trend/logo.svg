@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">ADX Trend schema logo for Designer</title>
+  <desc id="description">A windsock flies full while candles step over their moving average.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .neutral { fill: #27373d; }
+    .accent { fill: #019f68; }
+    .white { fill: #ffffff; }
+    .secondary-line { fill: none; stroke: #2471a9; }
+    .secondary-light-line { fill: none; stroke: #80b4e1; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .neutral { fill: #e4eeeb; }
+      .accent { fill: #4fcc92; }
+      .white { fill: #16252a; }
+      .secondary-line { stroke: #68b2ef; }
+      .secondary-light-line { stroke: #abd7fd; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="26" d="M36 400 C58 392 126 369 170 352 C214 335 249 314 300 300 C351 286 447 272 476 266" />
+    <path class="secondary-light-line" stroke-width="7" d="M36 395 C58 387 126 363 170 347 C214 330 249 309 300 295 C351 280 447 266 476 261" />
+    <path class="down" d="M175 350H185V430H175ZM155 380H205V410H155Z" />
+    <path class="up" d="M245 330H255V420H245ZM225 346H275V400H225ZM315 270H325V372H315ZM295 290H345V352H295ZM385 214H395V320H385ZM365 232H415V300H365ZM451 160H461V262H451ZM431 180H481V240H431Z" />
+    <g transform="translate(40 50) scale(2)">
+      <path class="neutral" d="M2 6H11V100H2Z" />
+      <path class="accent" d="M11 10 L98 24 L98 40 L11 54 Z" />
+      <path class="white" d="M36 14 L54 17 L54 47 L36 50 Z M72 20 L86 22 L86 42 L72 44 Z" />
+    </g>
+  </g>
+</svg>

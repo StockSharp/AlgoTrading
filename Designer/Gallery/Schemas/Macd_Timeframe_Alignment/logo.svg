@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">MACD Timeframe Alignment schema logo for Designer</title>
+  <desc id="description">Two MACD panels on different timeframes point the same way, and a narrow spread gate opens.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .up { fill: #2e9052; }
+    .down { fill: #cb4644; }
+    .accent-line { fill: none; stroke: #059f64; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .up { fill: #72cf8e; }
+      .down { fill: #f47b74; }
+      .accent-line { stroke: #54cc8e; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="32" y="32" width="210" height="220" rx="22" />
+    <rect class="pale" x="270" y="32" width="210" height="220" rx="22" />
+    <path class="up" d="M56 180H78V210H56ZM88 154H110V210H88ZM120 130H142V210H120ZM152 110H174V210H152ZM184 100H206V210H184ZM216 114H238V210H216Z" />
+    <path class="up" d="M290 160H330V210H290ZM346 120H386V210H346ZM402 80H442V210H402ZM458 60H498V210H458Z" />
+    <rect class="down" x="60" y="330" width="160" height="50" rx="12" />
+    <rect class="up" x="292" y="330" width="160" height="50" rx="12" />
+    <path class="accent-line" stroke-width="8" d="M236 300 V410 M276 300 V410" />
+    <path class="up-line" stroke-width="13" d="M230 456 L248 474 L282 435" />
+  </g>
+</svg>

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">EMA Cross Pending Ladder schema logo for Designer</title>
+  <desc id="description">An EMA cross fills a market rung and hangs a second limit rung further down the ladder.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .neutral { fill: #27373d; }
+    .up { fill: #2e9052; }
+    .up-light { fill: #9dd4ab; }
+    .white { fill: #ffffff; }
+    .secondary-line { fill: none; stroke: #417c3b; }
+    .secondary-light-line { fill: none; stroke: #8fbc8a; }
+    .primary-line { fill: none; stroke: #017890; }
+    .primary-light-line { fill: none; stroke: #6bbbd2; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .neutral { fill: #e4eeeb; }
+      .up { fill: #72cf8e; }
+      .up-light { fill: #c1eacb; }
+      .white { fill: #16252a; }
+      .secondary-line { stroke: #80bd79; }
+      .secondary-light-line { stroke: #b8ddb3; }
+      .primary-line { stroke: #40bcdb; }
+      .primary-light-line { stroke: #9cddf0; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="24" d="M36 170 C48 177 84 193 110 210 C136 227 177 260 190 270" />
+    <path class="secondary-light-line" stroke-width="6" d="M36 165 C48 172 84 189 110 205 C136 222 177 255 190 265" />
+    <path class="primary-line" stroke-width="24" d="M36 300 C48 290 84 262 110 240 C136 218 177 182 190 170" />
+    <path class="primary-light-line" stroke-width="6" d="M36 295 C48 285 84 257 110 235 C136 214 177 177 190 165" />
+    <path class="neutral" d="M280 100H294V460H280ZM456 100H470V460H456Z" />
+    <rect class="up" x="294" y="170" width="162" height="46" rx="8" />
+    <path class="up-line" stroke-width="9" stroke-dasharray="12 10" d="M210 193 H294" />
+    <path class="up-light" d="M294 360 L321 333 L456 333 L456 387 L321 387Z" />
+    <circle class="white" cx="325" cy="360" r="8" />
+    <path class="up-line" stroke-width="18" d="M380 300 L380 266" />
+    <path class="up" d="M380 236 L400 274 L360 274Z" />
+  </g>
+</svg>

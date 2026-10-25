@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Simple High Break schema logo for Designer</title>
+  <desc id="description">Price leaps over the hurdle of the highest high of the last fifteen bars.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .neutral { fill: #27373d; }
+    .accent { fill: #d55661; }
+    .white { fill: #ffffff; }
+    .up { fill: #2e9052; }
+    .secondary-line { fill: none; stroke: #417c3b; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .neutral { fill: #e4eeeb; }
+      .accent { fill: #fd8a8f; }
+      .white { fill: #16252a; }
+      .up { fill: #72cf8e; }
+      .secondary-line { stroke: #80bd79; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="secondary-line" stroke-width="10" stroke-dasharray="16 12" d="M36 270 H476" />
+    <path class="pale" d="M66 290H74V420H66ZM50 340H90V380H50ZM126 280H134V380H126ZM110 300H150V340H110ZM186 272H194V370H186ZM170 330H210V350H170Z" />
+    <g transform="translate(250 180) scale(1.1)">
+      <path class="neutral" d="M8 10H18V100H8ZM82 10H92V100H82ZM0 92H26V100H0ZM74 92H100V100H74Z" />
+      <rect class="accent" x="0" y="6" width="100" height="22" rx="5" />
+      <path class="white" d="M22 6H36V28H22ZM64 6H78V28H64Z" />
+    </g>
+    <path class="up-line" stroke-width="22" d="M220 330 C227 300 242 187 260 150 C278 113 307 108 330 110 C353 112 385 145 400 160 C415 175 418 192 422 198" />
+    <path class="up" d="M440 230 L396 202 L438 178Z" />
+  </g>
+</svg>

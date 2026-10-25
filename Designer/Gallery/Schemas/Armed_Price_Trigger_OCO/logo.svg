@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Armed Price Trigger OCO schema logo for Designer</title>
+  <desc id="description">An armed switch links two triggers waiting at the edges of a channel.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary-tint { fill: #e1ecd8; }
+    .up { fill: #2e9052; }
+    .white { fill: #ffffff; }
+    .down { fill: #cb4644; }
+    .accent { fill: #d16022; }
+    .primary-line { fill: none; stroke: #52792c; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .accent-line { fill: none; stroke: #d16022; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary-tint { fill: #2a381f; }
+      .up { fill: #72cf8e; }
+      .white { fill: #16252a; }
+      .down { fill: #f47b74; }
+      .accent { fill: #f99262; }
+      .primary-line { stroke: #90ba6c; }
+      .neutral-line { stroke: #e4eeeb; }
+      .accent-line { stroke: #f99262; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary-tint" d="M36 150 C55 148 113 136 150 136 C187 136 228 151 260 152 C292 153 327 142 340 140 L340 366 C327 364 292 353 260 354 C228 355 187 371 150 372 C113 373 55 362 36 360Z" />
+    <path class="primary-line" stroke-width="14" d="M36 150 C55 148 113 136 150 136 C187 136 228 151 260 152 C292 153 327 142 340 140" />
+    <path class="primary-line" stroke-width="14" d="M36 360 C55 362 113 373 150 372 C187 371 228 355 260 354 C292 353 327 364 340 366" />
+    <path class="neutral-line" stroke-width="14" d="M50 270 L100 230 L150 290 L200 220 L250 300 L300 240" />
+    <path class="up" d="M346 140 L377 109 L476 109 L476 171 L377 171Z" />
+    <circle class="white" cx="381" cy="140" r="9" />
+    <path class="down" d="M346 366 L377 335 L476 335 L476 397 L377 397Z" />
+    <circle class="white" cx="381" cy="366" r="9" />
+    <g transform="translate(360 206) scale(1.1)">
+      <path class="accent-line" stroke-width="11" d="M40 30 H20 A20 20 0 0 0 20 70 H40 A20 20 0 0 0 40 30 Z" />
+      <path class="accent-line" stroke-width="11" d="M60 30 H80 A20 20 0 0 1 80 70 H60 A20 20 0 0 1 60 30 Z" />
+    </g>
+    <g transform="translate(40 26) scale(1.04)">
+      <rect class="accent" x="0" y="22" width="100" height="56" rx="28" />
+      <circle class="white" cx="72" cy="50" r="21" />
+    </g>
+  </g>
+</svg>

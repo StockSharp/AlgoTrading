@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Market Depth schema logo for Designer</title>
+  <desc id="description">An order book stacks asks above the spread and bids below it.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .down { fill: #cb4644; }
+    .up { fill: #2e9052; }
+    .pale { fill: #d4dfdc; }
+    .neutral-line { fill: none; stroke: #27373d; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .down { fill: #f47b74; }
+      .up { fill: #72cf8e; }
+      .pale { fill: #3a4b50; }
+      .neutral-line { stroke: #e4eeeb; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="down" d="M136 50H266V82H136ZM136 92H326V124H136ZM136 134H386V166H136ZM136 176H436V208H136ZM136 218H476V250H136Z" />
+    <path class="up" d="M136 284H466V316H136ZM136 326H426V358H136ZM136 368H376V400H136ZM136 410H316V442H136ZM136 452H256V484H136Z" />
+    <path class="pale" d="M40 50H120V82H40ZM40 92H120V124H40ZM40 134H120V166H40ZM40 176H120V208H40ZM40 218H120V250H40ZM40 284H120V316H40ZM40 326H120V358H40ZM40 368H120V400H40ZM40 410H120V442H40ZM40 452H120V484H40Z" />
+    <path class="neutral-line" stroke-width="10" stroke-dasharray="10 12" d="M36 264 H476" />
+  </g>
+</svg>

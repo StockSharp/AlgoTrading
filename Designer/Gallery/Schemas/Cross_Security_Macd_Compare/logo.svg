@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Cross Security MACD Compare schema logo for Designer</title>
+  <desc id="description">Two MACD histograms side by side: the traded one lags on the fast reading and leads on the slow one.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .primary { fill: #765ba4; }
+    .secondary { fill: #027f5b; }
+    .accent { fill: #bd720c; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .primary-line { fill: none; stroke: #765ba4; }
+    .primary-light-line { fill: none; stroke: #b6a2dc; }
+    .secondary-line { fill: none; stroke: #027f5b; }
+    .secondary-light-line { fill: none; stroke: #78bfa1; }
+    .accent-line { fill: none; stroke: #bd720c; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .primary { fill: #b69ae9; }
+      .secondary { fill: #5ac299; }
+      .accent { fill: #ed9d44; }
+      .neutral-line { stroke: #e4eeeb; }
+      .primary-line { stroke: #b69ae9; }
+      .primary-light-line { stroke: #d8c7f9; }
+      .secondary-line { stroke: #5ac299; }
+      .secondary-light-line { stroke: #a6e0c6; }
+      .accent-line { stroke: #ed9d44; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="primary" d="M48 270H88V330H48ZM100 246H140V330H100ZM152 260H192V330H152ZM204 278H244V330H204Z" />
+    <path class="secondary" d="M284 234H324V330H284ZM336 200H376V330H336ZM388 180H428V330H388ZM440 212H480V330H440Z" />
+    <path class="neutral-line" stroke-width="7" d="M36 330 H476" />
+    <path class="primary-line" stroke-width="22" d="M40 120 C57 118 103 107 140 110 C177 113 204 127 260 140 C316 153 440 182 476 190" />
+    <path class="primary-light-line" stroke-width="6" d="M40 116 C57 114 103 102 140 106 C177 109 204 122 260 136 C316 149 440 177 476 186" />
+    <path class="secondary-line" stroke-width="22" d="M40 200 C57 198 103 198 140 190 C177 182 204 162 260 150 C316 138 440 125 476 120" />
+    <path class="secondary-light-line" stroke-width="6" d="M40 196 C57 194 103 194 140 186 C177 177 204 157 260 146 C316 134 440 121 476 116" />
+    <path class="accent-line" stroke-width="16" d="M150 420 C168 427 224 459 256 460 C288 461 330 434 345 429" />
+    <path class="accent" d="M370 420 L344 448 L332 414Z" />
+  </g>
+</svg>

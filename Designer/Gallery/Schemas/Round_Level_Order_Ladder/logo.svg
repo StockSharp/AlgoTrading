@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Round Level Order Ladder schema logo for Designer</title>
+  <desc id="description">A limit ticket sits on the nearest round level under an adaptive average, with a trailing stop behind.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .up { fill: #2e9052; }
+    .white { fill: #ffffff; }
+    .pale-line { fill: none; stroke: #d4dfdc; }
+    .primary-line { fill: none; stroke: #3a6dad; }
+    .primary-light-line { fill: none; stroke: #89b1e3; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .accent-line { fill: none; stroke: #cd568b; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .up { fill: #72cf8e; }
+      .white { fill: #16252a; }
+      .pale-line { stroke: #3a4b50; }
+      .primary-line { stroke: #78aef2; }
+      .primary-light-line { stroke: #b3d4ff; }
+      .neutral-line { stroke: #e4eeeb; }
+      .accent-line { stroke: #f589b6; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <path class="pale-line" stroke-width="12" d="M36 90 H476" />
+    <path class="pale-line" stroke-width="12" d="M36 210 H476" />
+    <path class="pale-line" stroke-width="12" d="M36 330 H476" />
+    <path class="pale-line" stroke-width="12" d="M36 450 H476" />
+    <path class="primary-line" stroke-width="22" d="M36 300 C53 299 108 301 140 296 C172 291 200 286 230 270 C260 254 288 222 320 200 C352 178 403 150 420 140" />
+    <path class="primary-light-line" stroke-width="6" d="M36 296 C53 295 108 297 140 292 C172 287 200 282 230 266 C260 250 288 217 320 196 C352 174 403 146 420 136" />
+    <path class="neutral-line" stroke-width="12" d="M36 260 L100 330 L160 280 L220 250 L270 230" />
+    <path class="up" d="M300 330 L327 303 L420 303 L420 357 L327 357Z" />
+    <circle class="white" cx="331" cy="330" r="8" />
+    <path class="accent-line" stroke-width="12" d="M300 400 L350 400 L350 370 L400 370 L400 340 L460 340 L460 340" />
+  </g>
+</svg>

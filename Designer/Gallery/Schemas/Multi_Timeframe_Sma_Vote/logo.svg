@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Multi Timeframe SMA Vote schema logo for Designer</title>
+  <desc id="description">Three rising averages on three timeframes cast unanimous votes into a ballot box.</desc>
+
+  <style>
+    :root { color-scheme: light dark; }
+
+    .designer-mark { fill: #17323d; stroke: #17323d; opacity: 0.07; }
+    .pale { fill: #d4dfdc; }
+    .white { fill: #ffffff; }
+    .primary { fill: #945086; }
+    .primary-shade { fill: #65335b; }
+    .primary-line { fill: none; stroke: #945086; }
+    .primary-light-line { fill: none; stroke: #d09ac3; }
+    .neutral-line { fill: none; stroke: #27373d; }
+    .up-line { fill: none; stroke: #2e9052; }
+
+    @media (prefers-color-scheme: dark) {
+      .designer-mark { fill: #edf6f3; stroke: #edf6f3; opacity: 0.08; }
+      .pale { fill: #3a4b50; }
+      .white { fill: #16252a; }
+      .primary { fill: #d88fc8; }
+      .primary-shade { fill: #9f6392; }
+      .primary-line { stroke: #d88fc8; }
+      .primary-light-line { stroke: #efc0e3; }
+      .neutral-line { stroke: #e4eeeb; }
+      .up-line { stroke: #72cf8e; }
+    }
+  </style>
+
+  <g class="designer-mark" aria-hidden="true">
+    <rect x="36" y="200" width="140" height="112" rx="24" />
+    <rect x="336" y="60" width="140" height="112" rx="24" />
+    <rect x="336" y="340" width="140" height="112" rx="24" />
+    <path fill="none" stroke-width="20" d="M176 236 C256 236 256 116 336 116 M176 276 C256 276 256 396 336 396" />
+    <path d="M176 222 A14 14 0 0 1 176 250 Z M176 262 A14 14 0 0 1 176 290 Z M336 102 A14 14 0 0 0 336 130 Z M336 382 A14 14 0 0 0 336 410 Z" />
+  </g>
+
+  <g aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+    <rect class="pale" x="30" y="30" width="140" height="120" rx="16" />
+    <path class="primary-line" stroke-width="12" d="M46 120 C55 117 82 110 100 100 C118 90 145 67 154 60" />
+    <path class="primary-light-line" stroke-width="6" d="M46 118 C55 114 82 108 100 98 C118 88 145 64 154 58" />
+    <path class="neutral-line" stroke-width="8" stroke-dasharray="6 10" d="M100 160 C100 220 256 210 256 270" />
+    <rect class="pale" x="186" y="30" width="140" height="120" rx="16" />
+    <path class="primary-line" stroke-width="12" d="M202 116 C211 112 238 103 256 94 C274 85 301 66 310 60" />
+    <path class="primary-light-line" stroke-width="6" d="M202 114 C211 110 238 101 256 92 C274 82 301 63 310 58" />
+    <path class="neutral-line" stroke-width="8" stroke-dasharray="6 10" d="M256 160 C256 220 256 210 256 270" />
+    <rect class="pale" x="342" y="30" width="140" height="120" rx="16" />
+    <path class="primary-line" stroke-width="12" d="M358 112 C367 108 394 97 412 88 C430 79 457 65 466 60" />
+    <path class="primary-light-line" stroke-width="6" d="M358 110 C367 106 394 94 412 86 C430 77 457 62 466 58" />
+    <path class="neutral-line" stroke-width="8" stroke-dasharray="6 10" d="M412 160 C412 220 256 210 256 270" />
+    <g transform="translate(146 260) scale(2.2)">
+      <path class="white" d="M28 0H72V50H28Z" />
+      <path class="up-line" stroke-width="7" d="M38 24 L47 33 L62 14" />
+      <rect class="primary" x="4" y="40" width="92" height="58" rx="8" />
+      <path class="primary-shade" d="M20 48H80V56H20Z" />
+    </g>
+  </g>
+</svg>
