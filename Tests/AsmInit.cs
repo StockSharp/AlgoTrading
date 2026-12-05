@@ -50,8 +50,9 @@ public static class AsmInit
 
 		await CompilationExtensions.Init(Paths.FileSystem, _logManager.Application, [], context.CancellationToken);
 
-		var drive = new LocalMarketDataDrive(Paths.FileSystem, Paths.HistoryDataPath);
-		var storageRegistry = new StorageRegistry { DefaultDrive = drive };
+		var archive = await CreateArchiveMarketData(context.CancellationToken);
+		var storageRegistry = archive.Storage;
+		var drive = storageRegistry.DefaultDrive;
 
 		SecurityId[] secIds = [Paths.HistoryDefaultSecurity.ToSecurityId(), Paths.HistoryDefaultSecurity2.ToSecurityId()];
 		var dts = (await secIds.ToAsyncEnumerable().SelectMany(id => drive.GetAvailableDataTypesAsync(id, StorageFormats.Binary)).ToListAsync())
@@ -73,11 +74,8 @@ public static class AsmInit
 			}
 		}
 
-		var secId1 = Paths.HistoryDefaultSecurity;
-		Security1 = new Security { Id = secId1, PriceStep = await ReadArchivePriceStep(storageRegistry, secId1, context.CancellationToken) };
-
-		var secId2 = Paths.HistoryDefaultSecurity2;
-		Security2 = new Security { Id = secId2, PriceStep = await ReadArchivePriceStep(storageRegistry, secId2, context.CancellationToken) };
+		Security1 = archive.Primary;
+		Security2 = archive.Secondary;
 
 		var pf = Portfolio.CreateSimulator();
 		pf.CurrentValue = 1000000m;
@@ -105,6 +103,7 @@ public static class AsmInit
 	internal static async Task<ReplayMarketData> CreateArchiveMarketData(CancellationToken cancellationToken)
 	{
 		var storage = new StorageRegistry { DefaultDrive = new LocalMarketDataDrive(Paths.FileSystem, Paths.HistoryDataPath) };
+		// The history headers carry the serializer's default volume step of 1. The archived trades use fractional lots.
 		var primary = new Security
 		{
 			Id = Paths.HistoryDefaultSecurity,

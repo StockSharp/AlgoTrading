@@ -20,6 +20,36 @@ public partial class HistoryInventoryTests : BaseTestClass
 	[TestMethod]
 	[TestCategory("Archive")]
 	[TestCategory("Shard00")]
+	public async Task PackagedReplayAndRegisteredSecuritiesUseTheSameTradeLot()
+	{
+		var replay = await AsmInit.CreateArchiveMarketData(CancellationToken);
+
+		foreach (var (registered, replayed) in new[] { (AsmInit.Security1, replay.Primary), (AsmInit.Security2, replay.Secondary) })
+		{
+			AreEqual(registered.Id, replayed.Id);
+			AreEqual(registered.PriceStep, replayed.PriceStep);
+			AreEqual(replayed.VolumeStep, registered.VolumeStep, $"The strategy should see the same volume step for {replayed.Id} through either provider.");
+			IsTrue(replayed.VolumeStep is > 0 and < 1, $"{replayed.Id} trades in fractional lots.");
+			var step = replayed.VolumeStep.Value;
+			var ticks = replay.Storage.GetTickMessageStorage(replayed.Id.ToSecurityId());
+			var hasOneLotTrade = false;
+
+			await foreach (var tick in ticks.LoadAsync(Paths.HistoryBeginDate).WithCancellation(CancellationToken))
+			{
+				if (tick.TradeVolume is not decimal volume || volume <= 0m)
+					continue;
+
+				AreEqual(0m, volume % step, $"Recorded trade volume {volume} is off the configured lot step for {replayed.Id}.");
+				hasOneLotTrade |= volume == step;
+			}
+
+			IsTrue(hasOneLotTrade, $"A trade of one lot is present in the first day of {replayed.Id} history.");
+		}
+	}
+
+	[TestMethod]
+	[TestCategory("Archive")]
+	[TestCategory("Shard00")]
 	public async Task PackagedHistoryHasNoImpliedVolatilityStream()
 	{
 		var drive = new LocalMarketDataDrive(Paths.FileSystem, Paths.HistoryDataPath);
