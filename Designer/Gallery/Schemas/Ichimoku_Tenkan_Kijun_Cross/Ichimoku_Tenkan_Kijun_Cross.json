@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "1963d748-d90a-b157-1bc4-a336b3530f95",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "Ichimoku_Tenkan_Kijun_Cross"
@@ -39,6 +40,26 @@
                 }
               }
             },
+            "4a27acf7-9e1e-1a93-46be-6766674395c7Tenkan.Length": {
+              "Value": 9
+            },
+            "4a27acf7-9e1e-1a93-46be-6766674395c7Tenkan.Source": {},
+            "4a27acf7-9e1e-1a93-46be-6766674395c7Kijun.Length": {
+              "Value": 26
+            },
+            "4a27acf7-9e1e-1a93-46be-6766674395c7Kijun.Source": {},
+            "4a27acf7-9e1e-1a93-46be-6766674395c7SenkouA.Length": {
+              "Value": 26
+            },
+            "4a27acf7-9e1e-1a93-46be-6766674395c7SenkouA.Source": {},
+            "4a27acf7-9e1e-1a93-46be-6766674395c7SenkouB.Length": {
+              "Value": 52
+            },
+            "4a27acf7-9e1e-1a93-46be-6766674395c7SenkouB.Source": {},
+            "4a27acf7-9e1e-1a93-46be-6766674395c7Chinkou.Length": {
+              "Value": 26
+            },
+            "4a27acf7-9e1e-1a93-46be-6766674395c7Chinkou.Source": {},
             "4a27acf7-9e1e-1a93-46be-6766674395c7Source": {},
             "3c8e0c5d-9d4d-cae7-3f54-ea3b882ac68dValue": {
               "Value": {
@@ -58,8 +79,7 @@
                 }
               }
             }
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -160,6 +180,26 @@
                   "IsEmpty": {
                     "Value": false
                   },
+                  "Tenkan.Length": {
+                    "Value": 9
+                  },
+                  "Tenkan.Source": {},
+                  "Kijun.Length": {
+                    "Value": 26
+                  },
+                  "Kijun.Source": {},
+                  "SenkouA.Length": {
+                    "Value": 26
+                  },
+                  "SenkouA.Source": {},
+                  "SenkouB.Length": {
+                    "Value": 52
+                  },
+                  "SenkouB.Source": {},
+                  "Chinkou.Length": {
+                    "Value": 26
+                  },
+                  "Chinkou.Source": {},
                   "Source": {}
                 }
               }
@@ -381,6 +421,9 @@
               "Settings": {
                 "Id": "30d22cee-3068-fbdb-12b6-e2f6b727c07b",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_cross"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "NOT\n(bearish cross)"
@@ -400,10 +443,7 @@
                   "Operator": {
                     "Value": "Not"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_cross"
-                ]
+                }
               }
             },
             {
@@ -729,6 +769,12 @@
               "Settings": {
                 "Id": "3b438086-97ec-f1cd-9b41-06f55bf7d404",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_cross",
+                  "dynsock_kumo",
+                  "dynsock_position",
+                  "3f01a0bedf944b97a3fbacc6e7c44781"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -748,13 +794,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_cross",
-                  "dynsock_kumo",
-                  "dynsock_position",
-                  "8f4e1fbbd84d43658b1416f0c372036f"
-                ]
+                }
               }
             },
             {
@@ -766,6 +806,12 @@
               "Settings": {
                 "Id": "f71b02f4-9602-c3cb-5669-bd5ef153ed79",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_cross",
+                  "dynsock_kumo",
+                  "dynsock_position",
+                  "e9fad24089df4865afed4ef19a07b859"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -785,13 +831,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_cross",
-                  "dynsock_kumo",
-                  "dynsock_position",
-                  "710b28e393eb4c3c8fabfa95729a39c3"
-                ]
+                }
               }
             },
             {
@@ -803,6 +843,11 @@
               "Settings": {
                 "Id": "058a58c8-bd71-b0a5-3027-356149338855",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_cross",
+                  "dynsock_kumo",
+                  "79e4f08eb81649749ea8b92a103324fb"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "OR\n(long is over)"
@@ -822,12 +867,7 @@
                   "Operator": {
                     "Value": "Or"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_cross",
-                  "dynsock_kumo",
-                  "c7d9bf5493f142babd12b460cd203b1a"
-                ]
+                }
               }
             },
             {
@@ -839,6 +879,11 @@
               "Settings": {
                 "Id": "22516e24-810f-ca27-ecca-4a32b326fdac",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_cross",
+                  "dynsock_kumo",
+                  "72f76dc7541147cab6bdd9913552b1f0"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "OR\n(short is over)"
@@ -858,12 +903,7 @@
                   "Operator": {
                     "Value": "Or"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_cross",
-                  "dynsock_kumo",
-                  "67081ffb23a6472297209c5a81312407"
-                ]
+                }
               }
             },
             {

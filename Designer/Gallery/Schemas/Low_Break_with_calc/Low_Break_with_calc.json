@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "6b0fa5b5-c783-ab1c-a277-00bb3a15f2bc",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "Low_Break_with_calc"
@@ -84,8 +85,7 @@
             "4da166f7-3eed-cb37-5452-132255986b1cValue": {
               "Value": "06:00:00"
             }
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -137,7 +137,7 @@
                 "CanAutoName": true,
                 "Parameters": {
                   "Name": {
-                    "Value": "TF: 01:00:00"
+                    "Value": "h1"
                   },
                   "LogLevel": {
                     "Value": "Inherit"
@@ -838,6 +838,11 @@
               "Settings": {
                 "Id": "11464eff-16f3-be1d-ba15-b80024283236",
                 "CanAutoName": true,
+                "InputSocketIds": [
+                  "dynsock_block5",
+                  "dynsock_and2",
+                  "583e0f40ce554ce3be8a4a78d2b2c417"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -857,12 +862,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_block5",
-                  "dynsock_and2",
-                  "1e7b4f29925e414088744c041a255e51"
-                ]
+                }
               }
             },
             {
@@ -1557,6 +1557,11 @@
               "Settings": {
                 "Id": "17ae925f-d456-4267-2b98-a0f9d3b32baf",
                 "CanAutoName": true,
+                "InputSocketIds": [
+                  "dynsock_block4",
+                  "dynsock_true",
+                  "a4e727929caa4b8782f20fc3b8289b89"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -1576,12 +1581,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_block4",
-                  "dynsock_true",
-                  "6bb670620d184f2d9a4e89717d022718"
-                ]
+                }
               }
             }
           ],

@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "635d76be-80b9-e26a-5fb5-0d36a8cfb5f6",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "Bollinger_Stochastic"
@@ -46,6 +47,14 @@
               "Value": 2.0
             },
             "0490dc89-cbc7-107b-54ab-bd9edcbf2a2dSource": {},
+            "c16522a4-32c3-e10b-0ad8-e5e0999dced2K.Length": {
+              "Value": 14
+            },
+            "c16522a4-32c3-e10b-0ad8-e5e0999dced2K.Source": {},
+            "c16522a4-32c3-e10b-0ad8-e5e0999dced2D.Length": {
+              "Value": 3
+            },
+            "c16522a4-32c3-e10b-0ad8-e5e0999dced2D.Source": {},
             "c16522a4-32c3-e10b-0ad8-e5e0999dced2Source": {},
             "8c8a4731-19f7-33a2-6b53-266a2e8d60d6Value": {
               "Value": {
@@ -83,8 +92,7 @@
                 }
               }
             }
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -234,6 +242,14 @@
                   "IsEmpty": {
                     "Value": false
                   },
+                  "K.Length": {
+                    "Value": 14
+                  },
+                  "K.Source": {},
+                  "D.Length": {
+                    "Value": 3
+                  },
+                  "D.Source": {},
                   "Source": {}
                 }
               }
@@ -931,6 +947,12 @@
               "Settings": {
                 "Id": "56217c87-edbf-12c4-a329-2bbe294b46d3",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_band",
+                  "dynsock_stochastic",
+                  "dynsock_position",
+                  "47de24cc29a84821a9196de7678da2a5"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -950,13 +972,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_band",
-                  "dynsock_stochastic",
-                  "dynsock_position",
-                  "4ce958df7e194ea1bacec677134db3e7"
-                ]
+                }
               }
             },
             {
@@ -968,6 +984,12 @@
               "Settings": {
                 "Id": "2b165fcb-4018-bc2d-265d-c9b7002b08f7",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_band",
+                  "dynsock_stochastic",
+                  "dynsock_position",
+                  "036772465300434385c670de4659ebaa"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -987,13 +1009,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_band",
-                  "dynsock_stochastic",
-                  "dynsock_position",
-                  "294ddececb624c078445e9ca44576c4f"
-                ]
+                }
               }
             },
             {

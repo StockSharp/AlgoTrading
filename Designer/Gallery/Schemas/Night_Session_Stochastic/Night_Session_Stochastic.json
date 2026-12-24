@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "c6244f0f-6922-a007-7549-340f5b709ed3",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "Night_Session_Stochastic"
@@ -39,6 +40,14 @@
                 }
               }
             },
+            "73e9e89d-5840-e494-81bd-e81219c884e4K.Length": {
+              "Value": 14
+            },
+            "73e9e89d-5840-e494-81bd-e81219c884e4K.Source": {},
+            "73e9e89d-5840-e494-81bd-e81219c884e4D.Length": {
+              "Value": 3
+            },
+            "73e9e89d-5840-e494-81bd-e81219c884e4D.Source": {},
             "73e9e89d-5840-e494-81bd-e81219c884e4Source": {},
             "15d5584f-29e0-f981-3e90-b23443a62c6cValue": {
               "Value": {
@@ -76,8 +85,7 @@
                 }
               }
             }
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -178,6 +186,14 @@
                   "IsEmpty": {
                     "Value": false
                   },
+                  "K.Length": {
+                    "Value": 14
+                  },
+                  "K.Source": {},
+                  "D.Length": {
+                    "Value": 3
+                  },
+                  "D.Source": {},
                   "Source": {}
                 }
               }
@@ -295,6 +311,10 @@
               "Settings": {
                 "Id": "146ceaa5-24bf-f3ea-a27c-c4cd7ed5291b",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_evening",
+                  "dynsock_morning"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "One half of the night is open"
@@ -314,11 +334,7 @@
                   "Operator": {
                     "Value": "Xor"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_evening",
-                  "dynsock_morning"
-                ]
+                }
               }
             },
             {
@@ -704,6 +720,12 @@
               "Settings": {
                 "Id": "0441f9ac-fb9e-fd7c-b163-13dafbc8bc1c",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_session",
+                  "dynsock_stochastic",
+                  "dynsock_position",
+                  "4a4fa174ce7e4bc9828a5744b899e40e"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "Night oversold, nothing open"
@@ -723,13 +745,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_session",
-                  "dynsock_stochastic",
-                  "dynsock_position",
-                  "3c019fc2ce904b4bbb23deb055bfbe91"
-                ]
+                }
               }
             },
             {
@@ -741,6 +757,12 @@
               "Settings": {
                 "Id": "49c6b19c-6397-5db8-8769-a9f036f26e05",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_session",
+                  "dynsock_stochastic",
+                  "dynsock_position",
+                  "3452001f20004a4aa6d05950ff40f7b3"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "Night overbought, nothing open"
@@ -760,13 +782,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_session",
-                  "dynsock_stochastic",
-                  "dynsock_position",
-                  "49f82b82082647068101dca21e5adfba"
-                ]
+                }
               }
             },
             {
@@ -778,6 +794,12 @@
               "Settings": {
                 "Id": "88f82d89-183d-ce6d-2d74-49cdb57d67ff",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_session",
+                  "dynsock_stochastic",
+                  "dynsock_position",
+                  "0c68d8bf1047445c84524784909d47f7"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "Night overbought while long"
@@ -797,13 +819,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_session",
-                  "dynsock_stochastic",
-                  "dynsock_position",
-                  "7860140440444efdbeee11aada1ac0c6"
-                ]
+                }
               }
             },
             {
@@ -815,6 +831,12 @@
               "Settings": {
                 "Id": "42e8c64d-1644-e9f8-33be-791b70249713",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_session",
+                  "dynsock_stochastic",
+                  "dynsock_position",
+                  "8589b7f65acb4538ac6517d7af3c703a"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "Night oversold while short"
@@ -834,13 +856,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_session",
-                  "dynsock_stochastic",
-                  "dynsock_position",
-                  "c53091c8a0294446ace670638cb58c3c"
-                ]
+                }
               }
             },
             {

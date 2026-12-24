@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "476c6899-3e07-fe89-2f9c-4ee23066aff0",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "MACD_Bollinger"
@@ -39,6 +40,19 @@
                 }
               }
             },
+            "a975e818-85f5-d21e-c18c-2d959d3dd909Macd.LongMa.Length": {
+              "Value": 26
+            },
+            "a975e818-85f5-d21e-c18c-2d959d3dd909Macd.LongMa.Source": {},
+            "a975e818-85f5-d21e-c18c-2d959d3dd909Macd.ShortMa.Length": {
+              "Value": 12
+            },
+            "a975e818-85f5-d21e-c18c-2d959d3dd909Macd.ShortMa.Source": {},
+            "a975e818-85f5-d21e-c18c-2d959d3dd909Macd.Source": {},
+            "a975e818-85f5-d21e-c18c-2d959d3dd909SignalMa.Length": {
+              "Value": 9
+            },
+            "a975e818-85f5-d21e-c18c-2d959d3dd909SignalMa.Source": {},
             "a975e818-85f5-d21e-c18c-2d959d3dd909Source": {},
             "b5798af6-d787-28f0-ba10-822cca9c3e3dLength": {
               "Value": 20
@@ -74,8 +88,7 @@
                 }
               }
             }
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -212,6 +225,19 @@
                   "IsEmpty": {
                     "Value": false
                   },
+                  "Macd.LongMa.Length": {
+                    "Value": 26
+                  },
+                  "Macd.LongMa.Source": {},
+                  "Macd.ShortMa.Length": {
+                    "Value": 12
+                  },
+                  "Macd.ShortMa.Source": {},
+                  "Macd.Source": {},
+                  "SignalMa.Length": {
+                    "Value": 9
+                  },
+                  "SignalMa.Source": {},
                   "Source": {}
                 }
               }
@@ -819,6 +845,12 @@
               "Settings": {
                 "Id": "e49dd355-135b-c192-42e8-67d0d3b0144f",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_macd",
+                  "dynsock_band",
+                  "dynsock_position",
+                  "3c72f16eaca240528b56d34d370cb53f"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -838,13 +870,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_macd",
-                  "dynsock_band",
-                  "dynsock_position",
-                  "922a4b0bfb34492b853bdf273639bf39"
-                ]
+                }
               }
             },
             {
@@ -856,6 +882,12 @@
               "Settings": {
                 "Id": "8153be98-ae69-3f28-1603-5dbc01debd7f",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_macd",
+                  "dynsock_band",
+                  "dynsock_position",
+                  "19a696dd98924f85b5b914f049141bdb"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -875,13 +907,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_macd",
-                  "dynsock_band",
-                  "dynsock_position",
-                  "bd66b7aa0e3647fd84ac11e37940aa5b"
-                ]
+                }
               }
             },
             {

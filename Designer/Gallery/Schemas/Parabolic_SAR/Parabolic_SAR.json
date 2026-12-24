@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "f8649736-9b04-7d84-c94b-f0e57247da0d",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "Parabolic_SAR"
@@ -58,8 +59,7 @@
                 }
               }
             }
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -74,7 +74,7 @@
                 "CanAutoName": true,
                 "Parameters": {
                   "Name": {
-                    "Value": "TF: 00:05:00"
+                    "Value": "m5"
                   },
                   "LogLevel": {
                     "Value": "Inherit"

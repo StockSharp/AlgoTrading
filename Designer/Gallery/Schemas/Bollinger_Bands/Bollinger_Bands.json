@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "728ddcc9-ed23-e644-fd42-25b49604bdac",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "Bollinger_Bands"
@@ -55,8 +56,7 @@
                 }
               }
             }
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -71,7 +71,7 @@
                 "CanAutoName": true,
                 "Parameters": {
                   "Name": {
-                    "Value": "TF: 00:05:00"
+                    "Value": "m5"
                   },
                   "LogLevel": {
                     "Value": "Inherit"

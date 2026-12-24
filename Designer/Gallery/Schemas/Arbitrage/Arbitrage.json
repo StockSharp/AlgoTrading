@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "02649e5a-2c7c-bedb-2337-183775128555",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "Arbitrage"
@@ -96,8 +97,7 @@
             "2a435b76-3f67-9db0-1c29-c5a5dde91535Shift": {
               "Value": 1
             }
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -190,7 +190,7 @@
                 "CanAutoName": true,
                 "Parameters": {
                   "Name": {
-                    "Value": "TF: 00:05:00"
+                    "Value": "m5"
                   },
                   "LogLevel": {
                     "Value": "Inherit"
@@ -248,7 +248,7 @@
                 "CanAutoName": true,
                 "Parameters": {
                   "Name": {
-                    "Value": "TF: 00:05:00"
+                    "Value": "m5"
                   },
                   "LogLevel": {
                     "Value": "Inherit"
@@ -1629,6 +1629,20 @@
               "Settings": {
                 "Id": "7d4237f0-d616-7437-732f-96e4e569ec30",
                 "CanAutoName": true,
+                "in": [
+                  {
+                    "Id": "in 1",
+                    "Type": "StockSharp.Messages.ICandleMessage, StockSharp.Messages"
+                  },
+                  {
+                    "Id": "in 2",
+                    "Type": "StockSharp.Messages.ICandleMessage, StockSharp.Messages"
+                  },
+                  {
+                    "Id": "in 3",
+                    "Type": "object"
+                  }
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "Sync"
@@ -1654,21 +1668,7 @@
                   "ClearSockets": {
                     "Value": true
                   }
-                },
-                "in": [
-                  {
-                    "Id": "in 1",
-                    "Type": "StockSharp.Messages.ICandleMessage, StockSharp.Messages"
-                  },
-                  {
-                    "Id": "in 2",
-                    "Type": "StockSharp.Messages.ICandleMessage, StockSharp.Messages"
-                  },
-                  {
-                    "Id": "in 3",
-                    "Type": "object"
-                  }
-                ]
+                }
               }
             }
           ],

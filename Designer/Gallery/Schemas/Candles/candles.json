@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "fcffa042-e500-6209-90bb-16c5ba72307f",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "Candles"
@@ -40,8 +41,7 @@
               }
             },
             "575e1b96-027a-4bf9-f403-2096fca3b7b8Value": {}
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -56,7 +56,7 @@
                 "CanAutoName": true,
                 "Parameters": {
                   "Name": {
-                    "Value": "TF: 00:05:00"
+                    "Value": "m5"
                   },
                   "LogLevel": {
                     "Value": "Inherit"

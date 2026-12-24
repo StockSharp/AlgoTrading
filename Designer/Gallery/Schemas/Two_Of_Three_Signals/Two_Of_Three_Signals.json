@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "c92fe97d-4aa3-10af-38ea-4a3a142a7e5f",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "Two_Of_Three_Signals"
@@ -39,10 +40,31 @@
                 }
               }
             },
+            "bc4c4c91-20e8-e1be-c350-c61b7ece9135Macd.LongMa.Length": {
+              "Value": 26
+            },
+            "bc4c4c91-20e8-e1be-c350-c61b7ece9135Macd.LongMa.Source": {},
+            "bc4c4c91-20e8-e1be-c350-c61b7ece9135Macd.ShortMa.Length": {
+              "Value": 12
+            },
+            "bc4c4c91-20e8-e1be-c350-c61b7ece9135Macd.ShortMa.Source": {},
+            "bc4c4c91-20e8-e1be-c350-c61b7ece9135Macd.Source": {},
+            "bc4c4c91-20e8-e1be-c350-c61b7ece9135SignalMa.Length": {
+              "Value": 9
+            },
+            "bc4c4c91-20e8-e1be-c350-c61b7ece9135SignalMa.Source": {},
             "bc4c4c91-20e8-e1be-c350-c61b7ece9135Source": {},
             "3f328fb2-2f2d-3bc9-0d94-5350e5bae91eShift": {
               "Value": 1
             },
+            "a8ecc420-f775-f8d1-6795-e621b3953cb4K.Length": {
+              "Value": 14
+            },
+            "a8ecc420-f775-f8d1-6795-e621b3953cb4K.Source": {},
+            "a8ecc420-f775-f8d1-6795-e621b3953cb4D.Length": {
+              "Value": 3
+            },
+            "a8ecc420-f775-f8d1-6795-e621b3953cb4D.Source": {},
             "a8ecc420-f775-f8d1-6795-e621b3953cb4Source": {},
             "cad6ff60-b042-00a3-8cf3-5ba7956fb19bValue": {
               "Value": {
@@ -132,8 +154,7 @@
                 }
               }
             }
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -234,6 +255,19 @@
                   "IsEmpty": {
                     "Value": false
                   },
+                  "Macd.LongMa.Length": {
+                    "Value": 26
+                  },
+                  "Macd.LongMa.Source": {},
+                  "Macd.ShortMa.Length": {
+                    "Value": 12
+                  },
+                  "Macd.ShortMa.Source": {},
+                  "Macd.Source": {},
+                  "SignalMa.Length": {
+                    "Value": 9
+                  },
+                  "SignalMa.Source": {},
                   "Source": {}
                 }
               }
@@ -475,6 +509,14 @@
                   "IsEmpty": {
                     "Value": false
                   },
+                  "K.Length": {
+                    "Value": 14
+                  },
+                  "K.Source": {},
+                  "D.Length": {
+                    "Value": 3
+                  },
+                  "D.Source": {},
                   "Source": {}
                 }
               }
@@ -946,6 +988,11 @@
               "Settings": {
                 "Id": "1a70b308-1a1b-ff0b-c3c1-803ab37354e9",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_macd",
+                  "dynsock_stochastic",
+                  "bde43e444f9045039b4577cda5a655d5"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "Long: MACD + Stochastic"
@@ -965,12 +1012,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_macd",
-                  "dynsock_stochastic",
-                  "67909c68b7904bf084d5751b2da6a038"
-                ]
+                }
               }
             },
             {
@@ -982,6 +1024,11 @@
               "Settings": {
                 "Id": "e973f8eb-8f6a-da77-69ec-32927c2840de",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_macd",
+                  "dynsock_rsi",
+                  "634a7a8bbfb542bebfc6a59fc42c2f75"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "Long: MACD + RSI"
@@ -1001,12 +1048,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_macd",
-                  "dynsock_rsi",
-                  "dfb6ea99c7594cbaabe910b860df3c73"
-                ]
+                }
               }
             },
             {
@@ -1018,6 +1060,12 @@
               "Settings": {
                 "Id": "b5c795d2-c3f3-b03d-fd4f-180da21152d9",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_stochastic",
+                  "dynsock_rsi",
+                  "dynsock_history",
+                  "cc4ccaf3c8224d93aaed806fe63f11c9"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "Long: Stochastic + RSI"
@@ -1037,13 +1085,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_stochastic",
-                  "dynsock_rsi",
-                  "dynsock_history",
-                  "ecdaca219536416c822af6cf5717cd3f"
-                ]
+                }
               }
             },
             {
@@ -1055,6 +1097,11 @@
               "Settings": {
                 "Id": "d61eeff1-6dd3-2ad4-f3a0-05c862343bac",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_macd",
+                  "dynsock_stochastic",
+                  "4cf83db0a029425f92618d02740058ce"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "Short: MACD + Stochastic"
@@ -1074,12 +1121,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_macd",
-                  "dynsock_stochastic",
-                  "1a69b7d71e7545e294cdafce95648804"
-                ]
+                }
               }
             },
             {
@@ -1091,6 +1133,11 @@
               "Settings": {
                 "Id": "d68a83d9-08ad-4376-749a-c6e294eec219",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_macd",
+                  "dynsock_rsi",
+                  "79ff2b216bbb4ad49760f244836e55c8"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "Short: MACD + RSI"
@@ -1110,12 +1157,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_macd",
-                  "dynsock_rsi",
-                  "74d7c5a14db24011bbdee15148b9ec5d"
-                ]
+                }
               }
             },
             {
@@ -1127,6 +1169,12 @@
               "Settings": {
                 "Id": "739d4119-69eb-e48b-e5d0-f4f1096c275e",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_stochastic",
+                  "dynsock_rsi",
+                  "dynsock_history",
+                  "20a6194697ab43329f79adaf16288477"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "Short: Stochastic + RSI"
@@ -1146,13 +1194,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_stochastic",
-                  "dynsock_rsi",
-                  "dynsock_history",
-                  "4839299b4f844eadb37fffaa86983733"
-                ]
+                }
               }
             },
             {
@@ -1722,6 +1764,13 @@
               "Settings": {
                 "Id": "2b65f163-79b2-dd5c-3fb6-56e6a25a5121",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_majority",
+                  "dynsock_position",
+                  "dynsock_cooldown",
+                  "dynsock_history",
+                  "d16c61ea3cff475382178ecb286cd1e6"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "Long majority while flat and ready"
@@ -1741,14 +1790,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_majority",
-                  "dynsock_position",
-                  "dynsock_cooldown",
-                  "dynsock_history",
-                  "c121a5f1ddff4863a674d987a87ef51d"
-                ]
+                }
               }
             },
             {
@@ -1760,6 +1802,13 @@
               "Settings": {
                 "Id": "88494e21-3246-f37a-9b01-9340dbb97a50",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_majority",
+                  "dynsock_position",
+                  "dynsock_cooldown",
+                  "dynsock_history",
+                  "96d03b6fa12c44d290dc01495d9ccb17"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "Long majority while short and ready"
@@ -1779,14 +1828,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_majority",
-                  "dynsock_position",
-                  "dynsock_cooldown",
-                  "dynsock_history",
-                  "804fbde6f6f64378b8a2e7acf0e5be24"
-                ]
+                }
               }
             },
             {
@@ -1798,6 +1840,13 @@
               "Settings": {
                 "Id": "d6814441-6b01-30ec-92cb-fb3c63a67ea2",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_majority",
+                  "dynsock_position",
+                  "dynsock_cooldown",
+                  "dynsock_history",
+                  "21699b455bd140c5a5bfe390c10c6795"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "Short majority while flat and ready"
@@ -1817,14 +1866,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_majority",
-                  "dynsock_position",
-                  "dynsock_cooldown",
-                  "dynsock_history",
-                  "1a56ba29dc3548c3aa86682ce35bbd97"
-                ]
+                }
               }
             },
             {
@@ -1836,6 +1878,13 @@
               "Settings": {
                 "Id": "f57be5df-6942-c5b2-44f6-9b55691b7c17",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_majority",
+                  "dynsock_position",
+                  "dynsock_cooldown",
+                  "dynsock_history",
+                  "8d415b2b4ee7468485d3ee1c1ff6afd0"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "Short majority while long and ready"
@@ -1855,14 +1904,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_majority",
-                  "dynsock_position",
-                  "dynsock_cooldown",
-                  "dynsock_history",
-                  "56b34d68970c4854933092178fcd8d97"
-                ]
+                }
               }
             },
             {

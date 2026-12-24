@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "b182f6b5-bb49-a730-6d74-24b9119cef73",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "Bullish8020"
@@ -95,8 +96,7 @@
             "7bf3cc28-ddb6-4c96-399f-b34f31f26826UseMarketOrders": {
               "Value": true
             }
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -111,7 +111,7 @@
                 "CanAutoName": true,
                 "Parameters": {
                   "Name": {
-                    "Value": "TF: 01:00:00"
+                    "Value": "h1"
                   },
                   "LogLevel": {
                     "Value": "Inherit"
@@ -726,6 +726,12 @@
               "Settings": {
                 "Id": "fac8086b-e61d-3a58-4672-e0b333ddec8b",
                 "CanAutoName": true,
+                "InputSocketIds": [
+                  "dynsock_flag",
+                  "dynsock_block",
+                  "dynsock_block2",
+                  "09ca63997f5742148045751993934ae5"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -745,13 +751,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_flag",
-                  "dynsock_block",
-                  "dynsock_block2",
-                  "b858a85f6e024d78bb04e12565cd0be8"
-                ]
+                }
               }
             },
             {

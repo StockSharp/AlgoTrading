@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "1511e070-18b9-c3ad-a290-4e62102db6f5",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "Low_Break_Stop"
@@ -97,13 +98,12 @@
               "Value": true
             },
             "b22810e3-7b0e-0a27-deeb-4989aa324175N": {
-              "Value": 3
+              "Value": 19
             },
             "d2426e39-54b7-be4a-f159-20775c5f3286Value": {
               "Value": false
             }
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -155,7 +155,7 @@
                 "CanAutoName": true,
                 "Parameters": {
                   "Name": {
-                    "Value": "TF: 00:05:00"
+                    "Value": "m5"
                   },
                   "LogLevel": {
                     "Value": "Inherit"
@@ -856,6 +856,12 @@
               "Settings": {
                 "Id": "12cd988a-3fb5-9aef-f41b-929676e3f15b",
                 "CanAutoName": true,
+                "InputSocketIds": [
+                  "dynsock_block5",
+                  "dynsock_block4",
+                  "dynsock_true",
+                  "8eb004b0e66d42a1912f3f03fcdf19a4"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -875,13 +881,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_block5",
-                  "dynsock_block4",
-                  "dynsock_true",
-                  "727a85e6fe214a2db5ec981960d900a8"
-                ]
+                }
               }
             },
             {
@@ -1017,7 +1017,7 @@
                 "CanAutoName": true,
                 "Parameters": {
                   "Name": {
-                    "Value": "N values"
+                    "Value": "19 values"
                   },
                   "LogLevel": {
                     "Value": "Inherit"
@@ -1032,7 +1032,7 @@
                     "Value": false
                   },
                   "N": {
-                    "Value": 3
+                    "Value": 19
                   },
                   "IsFinishedOnly": {
                     "Value": true

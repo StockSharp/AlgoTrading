@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "a9e1aab9-c209-76ec-8b98-eeedb361c9d1",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "MACD_Stochastic"
@@ -39,10 +40,31 @@
                 }
               }
             },
+            "ae717245-713d-fcaa-cbcd-30415f51ae1dMacd.LongMa.Length": {
+              "Value": 26
+            },
+            "ae717245-713d-fcaa-cbcd-30415f51ae1dMacd.LongMa.Source": {},
+            "ae717245-713d-fcaa-cbcd-30415f51ae1dMacd.ShortMa.Length": {
+              "Value": 12
+            },
+            "ae717245-713d-fcaa-cbcd-30415f51ae1dMacd.ShortMa.Source": {},
+            "ae717245-713d-fcaa-cbcd-30415f51ae1dMacd.Source": {},
+            "ae717245-713d-fcaa-cbcd-30415f51ae1dSignalMa.Length": {
+              "Value": 9
+            },
+            "ae717245-713d-fcaa-cbcd-30415f51ae1dSignalMa.Source": {},
             "ae717245-713d-fcaa-cbcd-30415f51ae1dSource": {},
             "25cb3e67-2f2d-7a40-68fc-306206b17d80Shift": {
               "Value": 1
             },
+            "15fa02c1-89e8-a4bf-531c-10186de2f91eK.Length": {
+              "Value": 5
+            },
+            "15fa02c1-89e8-a4bf-531c-10186de2f91eK.Source": {},
+            "15fa02c1-89e8-a4bf-531c-10186de2f91eD.Length": {
+              "Value": 3
+            },
+            "15fa02c1-89e8-a4bf-531c-10186de2f91eD.Source": {},
             "15fa02c1-89e8-a4bf-531c-10186de2f91eSource": {},
             "e046e90c-0448-33fb-95cb-e0a079cb2e56Value": {
               "Value": {
@@ -86,8 +108,7 @@
             "db51d7ee-0fb4-cb9d-19e6-c92c16ecdb40UseMarketOrders": {
               "Value": true
             }
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -188,6 +209,19 @@
                   "IsEmpty": {
                     "Value": false
                   },
+                  "Macd.LongMa.Length": {
+                    "Value": 26
+                  },
+                  "Macd.LongMa.Source": {},
+                  "Macd.ShortMa.Length": {
+                    "Value": 12
+                  },
+                  "Macd.ShortMa.Source": {},
+                  "Macd.Source": {},
+                  "SignalMa.Length": {
+                    "Value": 9
+                  },
+                  "SignalMa.Source": {},
                   "Source": {}
                 }
               }
@@ -340,6 +374,9 @@
               "Settings": {
                 "Id": "d46d0d6f-4285-6217-0942-83dae5e1b628",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_cross"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "NOT"
@@ -359,10 +396,7 @@
                   "Operator": {
                     "Value": "Not"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_cross"
-                ]
+                }
               }
             },
             {
@@ -404,6 +438,14 @@
                   "IsEmpty": {
                     "Value": false
                   },
+                  "K.Length": {
+                    "Value": 5
+                  },
+                  "K.Source": {},
+                  "D.Length": {
+                    "Value": 3
+                  },
+                  "D.Source": {},
                   "Source": {}
                 }
               }
@@ -903,6 +945,14 @@
               "Settings": {
                 "Id": "84826a34-78ec-3a86-e8b1-b2bbc7e5c2ed",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_cross",
+                  "dynsock_zone",
+                  "dynsock_zoneprev",
+                  "dynsock_stochastic",
+                  "dynsock_position",
+                  "a069e73b24184dcc913fb2293851df5d"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -922,15 +972,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_cross",
-                  "dynsock_zone",
-                  "dynsock_zoneprev",
-                  "dynsock_stochastic",
-                  "dynsock_position",
-                  "5ecdd7f95ed54345bcf911c54021f332"
-                ]
+                }
               }
             },
             {
@@ -942,6 +984,14 @@
               "Settings": {
                 "Id": "9907162f-d942-26c4-5ca9-1ef0a4520160",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_cross",
+                  "dynsock_zone",
+                  "dynsock_zoneprev",
+                  "dynsock_stochastic",
+                  "dynsock_position",
+                  "88fbf831e1ad46de826055a8372da2f3"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -961,15 +1011,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_cross",
-                  "dynsock_zone",
-                  "dynsock_zoneprev",
-                  "dynsock_stochastic",
-                  "dynsock_position",
-                  "7429849e0355464ab0e529aefb29fd67"
-                ]
+                }
               }
             },
             {

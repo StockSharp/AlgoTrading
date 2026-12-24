@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "b9603552-369b-4e6f-3227-5940f8a0f567",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "KDJ_Expert_Advisor"
@@ -39,6 +40,14 @@
                 }
               }
             },
+            "44d617ad-74f1-69f7-3275-b153398db93fK.Length": {
+              "Value": 30
+            },
+            "44d617ad-74f1-69f7-3275-b153398db93fK.Source": {},
+            "44d617ad-74f1-69f7-3275-b153398db93fD.Length": {
+              "Value": 6
+            },
+            "44d617ad-74f1-69f7-3275-b153398db93fD.Source": {},
             "44d617ad-74f1-69f7-3275-b153398db93fSource": {},
             "330e5780-2f61-4959-4d2b-60db912e3b98Shift": {
               "Value": 1
@@ -88,8 +97,7 @@
             "9d1a550c-e5f1-c59d-3f7b-437e78a4b32bUseMarketOrders": {
               "Value": true
             }
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -190,6 +198,14 @@
                   "IsEmpty": {
                     "Value": false
                   },
+                  "K.Length": {
+                    "Value": 30
+                  },
+                  "K.Source": {},
+                  "D.Length": {
+                    "Value": 6
+                  },
+                  "D.Source": {},
                   "Source": {}
                 }
               }
@@ -754,6 +770,12 @@
               "Settings": {
                 "Id": "2a48b1dd-1e22-5944-a52a-17691b82b0b3",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_previous",
+                  "dynsock_current",
+                  "dynsock_position",
+                  "44b567fd938e4815838a5e334f80b5ff"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND\n(KDC crossed zero up)"
@@ -773,13 +795,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_previous",
-                  "dynsock_current",
-                  "dynsock_position",
-                  "d25513253f3d470cac164d4432776aa1"
-                ]
+                }
               }
             },
             {
@@ -791,6 +807,12 @@
               "Settings": {
                 "Id": "07da9c0e-b075-f046-162f-d1589afee8b4",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_kdc",
+                  "dynsock_slope",
+                  "dynsock_position",
+                  "01696e11daa74007b6f3eec617e0c4a2"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND\n(K rising above D)"
@@ -810,13 +832,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_kdc",
-                  "dynsock_slope",
-                  "dynsock_position",
-                  "7b6211a3d1ad41208a29589f2fa4c0b6"
-                ]
+                }
               }
             },
             {
@@ -828,6 +844,12 @@
               "Settings": {
                 "Id": "37655cd7-d23e-12c2-4226-431498fc9814",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_previous",
+                  "dynsock_current",
+                  "dynsock_position",
+                  "b664b07465f54f12bf64d0f8f82a632d"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND\n(KDC crossed zero down)"
@@ -847,13 +869,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_previous",
-                  "dynsock_current",
-                  "dynsock_position",
-                  "5bcb86293b5a421397ed9bbee6bda3e6"
-                ]
+                }
               }
             },
             {
@@ -865,6 +881,12 @@
               "Settings": {
                 "Id": "12292f37-a469-e920-8beb-7dc10abe3cae",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_kdc",
+                  "dynsock_slope",
+                  "dynsock_position",
+                  "6be9bfe0a79147ada118df00177d15b7"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND\n(K falling below D)"
@@ -884,13 +906,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_kdc",
-                  "dynsock_slope",
-                  "dynsock_position",
-                  "146e1330930a4d9e998f9ff0d80858bd"
-                ]
+                }
               }
             },
             {
@@ -902,6 +918,11 @@
               "Settings": {
                 "Id": "30994b45-7037-eeb5-4074-c5efbf429eb2",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_cross",
+                  "dynsock_slope",
+                  "17199a09463045cbbcb3cb36f91cedae"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "OR\n(buy signal)"
@@ -921,12 +942,7 @@
                   "Operator": {
                     "Value": "Or"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_cross",
-                  "dynsock_slope",
-                  "f9f233704c474f04a664d609b80adbde"
-                ]
+                }
               }
             },
             {
@@ -938,6 +954,11 @@
               "Settings": {
                 "Id": "29c7db61-d701-1574-c2d6-14e46d90421d",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_cross",
+                  "dynsock_slope",
+                  "22ac2f3377804a7e8775956c39e96cb5"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "OR\n(sell signal)"
@@ -957,12 +978,7 @@
                   "Operator": {
                     "Value": "Or"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_cross",
-                  "dynsock_slope",
-                  "cd3543b558b04e1c87242204bee98c96"
-                ]
+                }
               }
             },
             {

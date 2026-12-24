@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "f05ce927-89f1-f6a2-3b69-c56dfe12ef3c",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "SimpleHighBreak"
@@ -57,10 +58,9 @@
               }
             },
             "f8364db0-e8d2-c18f-1e7d-06d14c0e6b0aN": {
-              "Value": 3
+              "Value": 5
             }
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -112,7 +112,7 @@
                 "CanAutoName": true,
                 "Parameters": {
                   "Name": {
-                    "Value": "TF: 00:05:00"
+                    "Value": "m5"
                   },
                   "LogLevel": {
                     "Value": "Inherit"
@@ -611,6 +611,11 @@
               "Settings": {
                 "Id": "766d4fa4-69b1-e280-fce7-b202f7c8ebb0",
                 "CanAutoName": true,
+                "InputSocketIds": [
+                  "dynsock_block",
+                  "dynsock_block3",
+                  "c5a503a3a5fd4e2397a84df91ae83833"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -630,12 +635,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_block",
-                  "dynsock_block3",
-                  "e1cddd120b7d4862a9e2f78217e8cc1c"
-                ]
+                }
               }
             },
             {
@@ -649,7 +649,7 @@
                 "CanAutoName": true,
                 "Parameters": {
                   "Name": {
-                    "Value": "N values"
+                    "Value": "5 values"
                   },
                   "LogLevel": {
                     "Value": "Inherit"
@@ -664,7 +664,7 @@
                     "Value": false
                   },
                   "N": {
-                    "Value": 3
+                    "Value": 5
                   },
                   "IsFinishedOnly": {
                     "Value": true

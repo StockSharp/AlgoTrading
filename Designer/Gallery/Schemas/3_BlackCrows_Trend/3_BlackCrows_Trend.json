@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "c6fc6ad7-102c-1a29-6df1-1e745a766ba0",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "3_BlackCrows_Trend"
@@ -95,8 +96,7 @@
             "e6a7faed-1265-cd56-9474-b097a39ed4f5UseMarketOrders": {
               "Value": true
             }
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -111,7 +111,7 @@
                 "CanAutoName": true,
                 "Parameters": {
                   "Name": {
-                    "Value": "TF: 01:00:00"
+                    "Value": "h1"
                   },
                   "LogLevel": {
                     "Value": "Inherit"

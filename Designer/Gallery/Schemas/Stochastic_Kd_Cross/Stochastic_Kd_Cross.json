@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "ae3860c6-4370-96ec-1784-dd5a104670b1",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "Stochastic_Kd_Cross"
@@ -39,6 +40,14 @@
                 }
               }
             },
+            "1157d3ee-9a49-b8f0-0d83-3e5d7b6eb82dK.Length": {
+              "Value": 14
+            },
+            "1157d3ee-9a49-b8f0-0d83-3e5d7b6eb82dK.Source": {},
+            "1157d3ee-9a49-b8f0-0d83-3e5d7b6eb82dD.Length": {
+              "Value": 3
+            },
+            "1157d3ee-9a49-b8f0-0d83-3e5d7b6eb82dD.Source": {},
             "1157d3ee-9a49-b8f0-0d83-3e5d7b6eb82dSource": {},
             "376d5155-b005-5a16-46a8-72d7ee4564d6Value": {
               "Value": {
@@ -76,8 +85,7 @@
                 }
               }
             }
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -178,6 +186,14 @@
                   "IsEmpty": {
                     "Value": false
                   },
+                  "K.Length": {
+                    "Value": 14
+                  },
+                  "K.Source": {},
+                  "D.Length": {
+                    "Value": 3
+                  },
+                  "D.Source": {},
                   "Source": {}
                 }
               }
@@ -291,6 +307,9 @@
               "Settings": {
                 "Id": "3f988ed2-d2f7-e996-46c1-ad2bd17a7ea1",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_cross"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "NOT"
@@ -310,10 +329,7 @@
                   "Operator": {
                     "Value": "Not"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_cross"
-                ]
+                }
               }
             },
             {
@@ -706,6 +722,12 @@
               "Settings": {
                 "Id": "de446b8b-11dd-4b64-65ee-43c6de05bb46",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_cross",
+                  "dynsock_zone",
+                  "dynsock_position",
+                  "6c62c4a2c5b943aa83f6f74674e4454d"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -725,13 +747,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_cross",
-                  "dynsock_zone",
-                  "dynsock_position",
-                  "eaf198c3e95840e8916cfff19ca2a069"
-                ]
+                }
               }
             },
             {
@@ -743,6 +759,12 @@
               "Settings": {
                 "Id": "f3a1bbe7-d0e6-e83f-4b7e-47ffb3b30eb0",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_cross",
+                  "dynsock_zone",
+                  "dynsock_position",
+                  "a44c085c64bc422a984f435a1ea3f6e6"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -762,13 +784,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_cross",
-                  "dynsock_zone",
-                  "dynsock_position",
-                  "2b67e7e139954622a708e430b9faca82"
-                ]
+                }
               }
             },
             {

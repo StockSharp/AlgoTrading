@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "91b356c4-4da8-8b7f-d924-7f1701a0cfe5",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "Macd_Timeframe_Alignment"
@@ -51,7 +52,33 @@
                 }
               }
             },
+            "ec6c9e05-8aab-cb31-adbc-8918c9f73d59Macd.LongMa.Length": {
+              "Value": 26
+            },
+            "ec6c9e05-8aab-cb31-adbc-8918c9f73d59Macd.LongMa.Source": {},
+            "ec6c9e05-8aab-cb31-adbc-8918c9f73d59Macd.ShortMa.Length": {
+              "Value": 12
+            },
+            "ec6c9e05-8aab-cb31-adbc-8918c9f73d59Macd.ShortMa.Source": {},
+            "ec6c9e05-8aab-cb31-adbc-8918c9f73d59Macd.Source": {},
+            "ec6c9e05-8aab-cb31-adbc-8918c9f73d59SignalMa.Length": {
+              "Value": 9
+            },
+            "ec6c9e05-8aab-cb31-adbc-8918c9f73d59SignalMa.Source": {},
             "ec6c9e05-8aab-cb31-adbc-8918c9f73d59Source": {},
+            "0da032b2-d73e-bb6b-c9e6-7c3fd756a8b9Macd.LongMa.Length": {
+              "Value": 13
+            },
+            "0da032b2-d73e-bb6b-c9e6-7c3fd756a8b9Macd.LongMa.Source": {},
+            "0da032b2-d73e-bb6b-c9e6-7c3fd756a8b9Macd.ShortMa.Length": {
+              "Value": 6
+            },
+            "0da032b2-d73e-bb6b-c9e6-7c3fd756a8b9Macd.ShortMa.Source": {},
+            "0da032b2-d73e-bb6b-c9e6-7c3fd756a8b9Macd.Source": {},
+            "0da032b2-d73e-bb6b-c9e6-7c3fd756a8b9SignalMa.Length": {
+              "Value": 5
+            },
+            "0da032b2-d73e-bb6b-c9e6-7c3fd756a8b9SignalMa.Source": {},
             "0da032b2-d73e-bb6b-c9e6-7c3fd756a8b9Source": {},
             "fd74d078-b862-c085-3115-0848d11b05acValue": {
               "Value": {
@@ -104,8 +131,7 @@
             "f663dcbd-b07e-6483-599f-9e4d936d18ddUseMarketOrders": {
               "Value": true
             }
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -264,6 +290,19 @@
                   "IsEmpty": {
                     "Value": false
                   },
+                  "Macd.LongMa.Length": {
+                    "Value": 26
+                  },
+                  "Macd.LongMa.Source": {},
+                  "Macd.ShortMa.Length": {
+                    "Value": 12
+                  },
+                  "Macd.ShortMa.Source": {},
+                  "Macd.Source": {},
+                  "SignalMa.Length": {
+                    "Value": 9
+                  },
+                  "SignalMa.Source": {},
                   "Source": {}
                 }
               }
@@ -307,6 +346,19 @@
                   "IsEmpty": {
                     "Value": false
                   },
+                  "Macd.LongMa.Length": {
+                    "Value": 13
+                  },
+                  "Macd.LongMa.Source": {},
+                  "Macd.ShortMa.Length": {
+                    "Value": 6
+                  },
+                  "Macd.ShortMa.Source": {},
+                  "Macd.Source": {},
+                  "SignalMa.Length": {
+                    "Value": 5
+                  },
+                  "SignalMa.Source": {},
                   "Source": {}
                 }
               }
@@ -697,6 +749,28 @@
               "Settings": {
                 "Id": "79bedb4e-8590-05dd-1c84-e731c9e1e7d1",
                 "CanAutoName": false,
+                "in": [
+                  {
+                    "Id": "in 1",
+                    "Type": "StockSharp.Messages.ICandleMessage, StockSharp.Messages"
+                  },
+                  {
+                    "Id": "in 2",
+                    "Type": "StockSharp.Messages.Unit, StockSharp.Messages"
+                  },
+                  {
+                    "Id": "in 3",
+                    "Type": "StockSharp.Messages.Unit, StockSharp.Messages"
+                  },
+                  {
+                    "Id": "in 4",
+                    "Type": "StockSharp.Messages.Unit, StockSharp.Messages"
+                  },
+                  {
+                    "Id": "in 5",
+                    "Type": "object"
+                  }
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "Align both timeframes and the book"
@@ -719,29 +793,7 @@
                   "ClearSockets": {
                     "Value": true
                   }
-                },
-                "in": [
-                  {
-                    "Id": "in 1",
-                    "Type": "StockSharp.Messages.ICandleMessage, StockSharp.Messages"
-                  },
-                  {
-                    "Id": "in 2",
-                    "Type": "StockSharp.Messages.Unit, StockSharp.Messages"
-                  },
-                  {
-                    "Id": "in 3",
-                    "Type": "StockSharp.Messages.Unit, StockSharp.Messages"
-                  },
-                  {
-                    "Id": "in 4",
-                    "Type": "StockSharp.Messages.Unit, StockSharp.Messages"
-                  },
-                  {
-                    "Id": "in 5",
-                    "Type": "object"
-                  }
-                ]
+                }
               }
             },
             {
@@ -1126,6 +1178,13 @@
               "Settings": {
                 "Id": "e6ff5d14-0218-b173-7492-98a5fe799eaa",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_trading",
+                  "dynsock_confirming",
+                  "dynsock_spread",
+                  "dynsock_position",
+                  "30c8e506d0b140ecb4f6c59858d9921f"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "Both timeframes bullish"
@@ -1145,14 +1204,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_trading",
-                  "dynsock_confirming",
-                  "dynsock_spread",
-                  "dynsock_position",
-                  "eeef3612359b4fcdbf528f3f66c27265"
-                ]
+                }
               }
             },
             {
@@ -1164,6 +1216,13 @@
               "Settings": {
                 "Id": "77d82955-4bb6-60af-26b0-c9ddd908c0f5",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_trading",
+                  "dynsock_confirming",
+                  "dynsock_spread",
+                  "dynsock_position",
+                  "b905b0af312b4ee49773d4bf89d48862"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "Both timeframes bearish"
@@ -1183,14 +1242,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_trading",
-                  "dynsock_confirming",
-                  "dynsock_spread",
-                  "dynsock_position",
-                  "27a697d9a426411388d0e2656bc5cc65"
-                ]
+                }
               }
             },
             {

@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "57fdafb0-b40b-c46e-2be4-5e9a4003e989",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "StDev"
@@ -140,8 +141,7 @@
               "Value": 200
             },
             "d0866f1b-20c5-ffb1-5264-3fb9458f9d4bSource": {}
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -156,7 +156,7 @@
                 "CanAutoName": true,
                 "Parameters": {
                   "Name": {
-                    "Value": "TF: 00:05:00"
+                    "Value": "m5"
                   },
                   "LogLevel": {
                     "Value": "Inherit"
@@ -1187,6 +1187,11 @@
               "Settings": {
                 "Id": "cf50c7ae-d3b1-78d3-227a-c637c006ad3f",
                 "CanAutoName": true,
+                "InputSocketIds": [
+                  "dynsock_block2",
+                  "dynsock_block4",
+                  "561ca5a237a94ae7b88b77882f22bc6b"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -1206,12 +1211,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_block2",
-                  "dynsock_block4",
-                  "642a798111a84ad384013e6db7cd4722"
-                ]
+                }
               }
             },
             {
@@ -1223,6 +1223,11 @@
               "Settings": {
                 "Id": "c07bd10e-2525-674d-38eb-6d0467f1004d",
                 "CanAutoName": true,
+                "InputSocketIds": [
+                  "dynsock_crossing2",
+                  "dynsock_and",
+                  "06ab12b4318a497c9a5185bdcf1a145a"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -1242,12 +1247,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_crossing2",
-                  "dynsock_and",
-                  "66889774a0634c7a9f9a2caa9b5df10b"
-                ]
+                }
               }
             },
             {
@@ -1259,6 +1259,11 @@
               "Settings": {
                 "Id": "a8f9b443-e19f-76c3-b363-772b57b838bd",
                 "CanAutoName": true,
+                "InputSocketIds": [
+                  "dynsock_crossing",
+                  "dynsock_and",
+                  "25c8758d0bcc44d59906159020dc64e4"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -1278,12 +1283,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_crossing",
-                  "dynsock_and",
-                  "5c4f93f23101412b826296e304ee9748"
-                ]
+                }
               }
             },
             {

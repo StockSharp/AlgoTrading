@@ -11,6 +11,7 @@
         "Composition": {
           "Id": "35b06381-2b74-b101-c074-2659894a1ef8",
           "CanAutoName": false,
+          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d",
           "Parameters": {
             "Name": {
               "Value": "Ichimoku_Kumo_Breakout"
@@ -39,6 +40,26 @@
                 }
               }
             },
+            "9dceb9e4-7633-aa32-cde2-56f797e1985fTenkan.Length": {
+              "Value": 9
+            },
+            "9dceb9e4-7633-aa32-cde2-56f797e1985fTenkan.Source": {},
+            "9dceb9e4-7633-aa32-cde2-56f797e1985fKijun.Length": {
+              "Value": 26
+            },
+            "9dceb9e4-7633-aa32-cde2-56f797e1985fKijun.Source": {},
+            "9dceb9e4-7633-aa32-cde2-56f797e1985fSenkouA.Length": {
+              "Value": 26
+            },
+            "9dceb9e4-7633-aa32-cde2-56f797e1985fSenkouA.Source": {},
+            "9dceb9e4-7633-aa32-cde2-56f797e1985fSenkouB.Length": {
+              "Value": 52
+            },
+            "9dceb9e4-7633-aa32-cde2-56f797e1985fSenkouB.Source": {},
+            "9dceb9e4-7633-aa32-cde2-56f797e1985fChinkou.Length": {
+              "Value": 26
+            },
+            "9dceb9e4-7633-aa32-cde2-56f797e1985fChinkou.Source": {},
             "9dceb9e4-7633-aa32-cde2-56f797e1985fSource": {},
             "d2fcca93-b675-c72e-400a-7ddb22c4d82bValue": {
               "Value": {
@@ -58,8 +79,7 @@
                 }
               }
             }
-          },
-          "TypeId": "0d7852bd-8fb6-44fe-84f0-f1db185c189d"
+          }
         },
         "Model": {
           "Nodes": [
@@ -160,6 +180,26 @@
                   "IsEmpty": {
                     "Value": false
                   },
+                  "Tenkan.Length": {
+                    "Value": 9
+                  },
+                  "Tenkan.Source": {},
+                  "Kijun.Length": {
+                    "Value": 26
+                  },
+                  "Kijun.Source": {},
+                  "SenkouA.Length": {
+                    "Value": 26
+                  },
+                  "SenkouA.Source": {},
+                  "SenkouB.Length": {
+                    "Value": 52
+                  },
+                  "SenkouB.Source": {},
+                  "Chinkou.Length": {
+                    "Value": 26
+                  },
+                  "Chinkou.Source": {},
                   "Source": {}
                 }
               }
@@ -273,6 +313,9 @@
               "Settings": {
                 "Id": "2050d139-925d-94b8-a963-dfe24468a909",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_cross"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "NOT"
@@ -292,10 +335,7 @@
                   "Operator": {
                     "Value": "Not"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_cross"
-                ]
+                }
               }
             },
             {
@@ -471,6 +511,11 @@
               "Settings": {
                 "Id": "502100b1-7f8d-9483-c546-ca49afb097ee",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_ichimoku",
+                  "dynsock_position",
+                  "820e854524304123b78a4a7ade200262"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -490,12 +535,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_ichimoku",
-                  "dynsock_position",
-                  "a6557060d48248e8a75b0373c725a403"
-                ]
+                }
               }
             },
             {
@@ -507,6 +547,11 @@
               "Settings": {
                 "Id": "9261beb0-3f77-3f78-e3d2-aa02d588a495",
                 "CanAutoName": false,
+                "InputSocketIds": [
+                  "dynsock_ichimoku",
+                  "dynsock_position",
+                  "2c5a2c6e1796456598ae24179c1baa6a"
+                ],
                 "Parameters": {
                   "Name": {
                     "Value": "AND"
@@ -526,12 +571,7 @@
                   "Operator": {
                     "Value": "And"
                   }
-                },
-                "InputSocketIds": [
-                  "dynsock_ichimoku",
-                  "dynsock_position",
-                  "28cbc824a4bf409fa5a8e5c1dd3fb6b4"
-                ]
+                }
               }
             },
             {
