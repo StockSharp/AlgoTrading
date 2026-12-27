@@ -76,11 +76,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: tests-release
-          # obj travels with bin: "dotnet test --no-build" still evaluates the project and
-          # needs the restore assets and the generated sources.
-          path: |
-            AlgoTrading/Tests/bin/
-            AlgoTrading/Tests/obj/
+          path: AlgoTrading/Tests/bin/
+          if-no-files-found: error
           retention-days: 1
           include-hidden-files: true
 
@@ -119,10 +116,13 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: tests-release
-          path: AlgoTrading/Tests/
+          path: AlgoTrading/Tests/bin/
 
       - name: Run tests
-        run: dotnet test Tests/Tests.csproj --no-build --configuration Release --filter "TestCategory=Shard${{ matrix.shard }}"
+        run: >-
+          dotnet vstest Tests/bin/Release/net10.0/Tests.dll
+          --TestCaseFilter:"TestCategory=Shard${{ matrix.shard }}"
+          -- RunConfiguration.TreatNoTestsAsError=true
 
   designer:
     name: Designer gallery
@@ -155,9 +155,12 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: tests-release
-          path: AlgoTrading/Tests/
+          path: AlgoTrading/Tests/bin/
 
       # The shard jobs above only select the API categories, so the gallery acceptance had no job
       # of its own and never ran.
       - name: Run tests
-        run: dotnet test Tests/Tests.csproj --no-build --configuration Release --filter "TestCategory=Designer"
+        run: >-
+          dotnet vstest Tests/bin/Release/net10.0/Tests.dll
+          --TestCaseFilter:"TestCategory=Designer"
+          -- RunConfiguration.TreatNoTestsAsError=true
