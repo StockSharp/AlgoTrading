@@ -1,37 +1,51 @@
-# Estratégia de Rompimento por Largura de Nuvem Ichimoku
+# Ichimoku Cloud Width Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
- 
-A estratégia de Rompimento por Largura de Nuvem Ichimoku observa o Ichimoku em busca de expansões bruscas. Quando as leituras saltam além do seu intervalo médio, o preço frequentemente inicia um novo movimento.
 
-Os testes indicam um retorno anual médio de aproximadamente 64%. Funciona melhor no mercado forex.
+Quando a nuvem de Ichimoku fica excepcionalmente larga, um fechamento acima dela abre uma compra e um fechamento abaixo abre uma venda. Dentro da nuvem não há entrada.
 
-Uma posição é aberta assim que o indicador perfura uma banda derivada de dados recentes e um multiplicador de desvio. Operações compradas e vendidas são possíveis com um stop associado.
+## Regras de negociação
 
-Este sistema é adequado para traders de momentum que buscam rompimentos antecipados. As operações são encerradas quando o Ichimoku volta em direção à média. Os valores padrão começam com `TenkanPeriod` = 9.
+C, O, H, L e V são fechamento, abertura, máxima, mínima e volume da vela concluída. L / S abrem compras / vendas; X_L / X_S encerram toda a posição correspondente. E é o preço médio real de entrada.
 
-## Detalhes
+Somente novas velas concluídas são processadas. Os indicadores e toda a janela estatística devem estar formados; a entrada exige desvio diferente de zero. A estatística inclui a amostra atual e usa desvio padrão populacional.
 
-- **Critérios de entrada**: O indicador supera a média pelo multiplicador de desvio.
-- **Comprado/Vendido**: Ambos os sentidos.
-- **Critérios de saída**: O indicador reverte para a média.
-- **Stops**: Sim.
-- **Valores padrão**:
-  - `TenkanPeriod` = 9
-  - `KijunPeriod` = 26
-  - `SenkouSpanBPeriod` = 52
-  - `AvgPeriod` = 20
-  - `Multiplier` = 2.0m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-  - `StopLoss` = 2.0m
-- **Filtros**:
-  - Categoria: Rompimento
-  - Direção: Ambos
-  - Indicadores: Ichimoku
-  - Stops: Sim
-  - Complexidade: Intermediário
-  - Período: Curto prazo
-  - Sazonalidade: Não
-  - Redes neurais: Não
-  - Divergência: Não
-  - Nível de risco: Médio
+```text
+n = AvgPeriod
+k = Multiplier
+A,B = Ichimoku(TenkanPeriod, KijunPeriod, SenkouSpanBPeriod)
+x = |A - B|
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
 
+L: x > B+ ∧ C > max(A,B)
+S: x > B+ ∧ C < min(A,B)
+X_L: x ≤ μ
+X_S: x ≤ μ
+```
+
+n e k são os parâmetros de janela e multiplicador abaixo.
+
+A e B são os valores Senkou deslocados do indicador Ichimoku do StockSharp. Não há entrada com o preço dentro da nuvem.
+
+A entrada exige posição zerada e permissão de negociação. Cada ordem a mercado ajusta a posição efetivamente executada para +Volume, -Volume ou zero; uma ordem pendente impede novo envio.
+
+O stop fica a `StopLoss`% e a realização de lucro a 2%. A proteção local usa o preço real de entrada, monitora as ofertas de compra e venda e encerra toda a posição a mercado. O preço de execução pode diferir do gatilho.
+
+## Parâmetros padrão
+
+```text
+TenkanPeriod = 9
+KijunPeriod = 26
+SenkouSpanBPeriod = 52
+AvgPeriod = 20
+Multiplier = 2
+CandleType = 5 min
+StopLoss = 2.0
+```
+
+## Código-fonte
+
+[C#](CS/IchimokuWidthBreakoutStrategy.cs) | [Python](PY/ichimoku_width_breakout_strategy.py)

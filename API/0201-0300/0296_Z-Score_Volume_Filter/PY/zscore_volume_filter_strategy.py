@@ -6,124 +6,175 @@ clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
 
-from System import TimeSpan, Math, Decimal
-from StockSharp.Messages import DataType, CandleStates, Unit, UnitTypes
-from StockSharp.Algo import ProcessStates
-from StockSharp.Algo.Indicators import SimpleMovingAverage, StandardDeviation
+from System import DateTime, DateTimeKind, TimeSpan, Decimal, Math, ValueTuple, InvalidOperationException
+from System.Globalization import CultureInfo
+from StockSharp.Messages import DataType, CandleStates, OrderStates, Unit, UnitTypes, Level1Fields
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Algo.Indicators import SimpleMovingAverage
 from StockSharp.Algo.Strategies import Strategy
-from indicator_extensions import *
+from indicator_extensions import process_candle, process_float, to_decimal
+
 
 class zscore_volume_filter_strategy(Strategy):
-    """
-    Mean-reversion strategy that combines price Z-score extremes with above-average volume.
-    """
-
     def __init__(self):
         super(zscore_volume_filter_strategy, self).__init__()
-
-        self._lookback_period = self.Param("LookbackPeriod", 20) \
-            .SetDisplay("Lookback Period", "Lookback period for price and volume statistics", "Parameters")
-
-        self._z_score_threshold = self.Param("ZScoreThreshold", 2.0) \
-            .SetDisplay("Entry Z-Score", "Absolute Z-score required for entry", "Signals")
-
-        self._exit_threshold = self.Param("ExitThreshold", 0.3) \
-            .SetDisplay("Exit Z-Score", "Absolute Z-score required for exit", "Signals")
-
-        self._volume_factor = self.Param("VolumeFactor", 1.2) \
-            .SetDisplay("Volume Factor", "Minimum multiple of average volume required for entry", "Signals")
-
-        self._stop_loss_percent = self.Param("StopLossPercent", 2.0) \
-            .SetDisplay("Stop Loss %", "Stop loss percentage", "Risk")
-
-        self._cooldown_bars = self.Param("CooldownBars", 100) \
-            .SetDisplay("Cooldown Bars", "Bars to wait after each order", "Risk")
-
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))) \
-            .SetDisplay("Candle Type", "Candle series for signals", "General")
-
-        self._price_sma = None
-        self._price_std_dev = None
-        self._volume_sma = None
-        self._cooldown = 0
+        self._pLookbackPeriod = self.Param("LookbackPeriod", 20).SetDisplay("Lookback Period", "Lookback Period", "Strategy")
+        self._pZScoreThreshold = self.Param("ZScoreThreshold", 2.0).SetDisplay("ZScore Threshold", "ZScore Threshold", "Strategy")
+        self._pExitThreshold = self.Param("ExitThreshold", 0.3).SetDisplay("Exit Threshold", "Exit Threshold", "Strategy")
+        self._pVolumeFactor = self.Param("VolumeFactor", 1.2).SetDisplay("Volume Factor", "Volume Factor", "Strategy")
+        self._pStopLossPercent = self.Param("StopLossPercent", 2.0).SetDisplay("Stop Loss Percent", "Stop Loss Percent", "Strategy")
+        self._pCooldownBars = self.Param("CooldownBars", 100).SetDisplay("Cooldown Bars", "Cooldown Bars", "Strategy")
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._reset_state()
+        self.OrderRegistering += self._record_pending
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def LookbackPeriod(self):
+        return self._pLookbackPeriod.Value
+
+    @LookbackPeriod.setter
+    def LookbackPeriod(self, value):
+        self._pLookbackPeriod.Value = value
+
+    @property
+    def ZScoreThreshold(self):
+        return float(self._pZScoreThreshold.Value)
+
+    @ZScoreThreshold.setter
+    def ZScoreThreshold(self, value):
+        self._pZScoreThreshold.Value = value
+
+    @property
+    def ExitThreshold(self):
+        return float(self._pExitThreshold.Value)
+
+    @ExitThreshold.setter
+    def ExitThreshold(self, value):
+        self._pExitThreshold.Value = value
+
+    @property
+    def VolumeFactor(self):
+        return float(self._pVolumeFactor.Value)
+
+    @VolumeFactor.setter
+    def VolumeFactor(self, value):
+        self._pVolumeFactor.Value = value
+
+    @property
+    def StopLossPercent(self):
+        return float(self._pStopLossPercent.Value)
+
+    @StopLossPercent.setter
+    def StopLossPercent(self, value):
+        self._pStopLossPercent.Value = value
+
+    @property
+    def CooldownBars(self):
+        return self._pCooldownBars.Value
+
+    @CooldownBars.setter
+    def CooldownBars(self, value):
+        self._pCooldownBars.Value = value
+
+    @property
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    def GetWorkingSecurities(self):
+        return [] if self.Security is None else [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._samples = []
+        self._cooldown = 0
+        self._was_below = False
+        self._was_above = False
+        self._has_band = False
 
     def OnReseted(self):
         super(zscore_volume_filter_strategy, self).OnReseted()
-        self._price_sma = None
-        self._price_std_dev = None
-        self._volume_sma = None
-        self._cooldown = 0
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(zscore_volume_filter_strategy, self).OnStarted2(time)
-
-        lb = int(self._lookback_period.Value)
-        self._price_sma = SimpleMovingAverage()
-        self._price_sma.Length = lb
-        self._price_std_dev = StandardDeviation()
-        self._price_std_dev.Length = lb
-        self._volume_sma = SimpleMovingAverage()
-        self._volume_sma.Length = lb
-        self._cooldown = 0
-
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.Bind(self._price_sma, self._price_std_dev, self._process_candle).Start()
-
+        self._reset_state()
+        self._volume = SimpleMovingAverage()
+        self._volume.Length = self.LookbackPeriod
+        subscription = self.SubscribeCandles(self.CandleType)
+        subscription.Bind(self._process_candle).Start()
+        self.StartProtection(Unit(Decimal(self.StopLossPercent), UnitTypes.Percent), Unit(Decimal(self.StopLossPercent), UnitTypes.Percent), useMarketOrders=True, isLocalStop=True)
+        for field in (Level1Fields.BestBidPrice, Level1Fields.BestAskPrice):
+            quote = Subscription(DataType.Level1, self.Security)
+            quote.MarketData.BuildField = field
+            self.SubscribeLevel1(quote).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, self._price_sma)
             self.DrawOwnTrades(area)
 
-        self.StartProtection(
-            Unit(self._stop_loss_percent.Value, UnitTypes.Percent),
-            Unit(self._stop_loss_percent.Value, UnitTypes.Percent),
-            False)
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
 
-    def _process_candle(self, candle, sma_value, std_dev_value):
-        if candle.State != CandleStates.Finished:
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _number_value(self, indicator, number, time):
+        value = process_float(indicator, number, time, True)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-
-        volume_average = process_float(self._volume_sma, candle.TotalVolume, candle.OpenTime, True).Value
-
-        if not self._price_sma.IsFormed or not self._price_std_dev.IsFormed or not self._volume_sma.IsFormed:
+        self._last_time = candle.OpenTime
+        volume = self._number_value(self._volume, candle.TotalVolume, candle.OpenTime)
+        indicator_value = float(candle.ClosePrice)
+        value = indicator_value
+        self._samples.append(value)
+        if len(self._samples) > self.LookbackPeriod:
+            self._samples.pop(0)
+        if len(self._samples) < self.LookbackPeriod:
             return
-
-        if self.ProcessState != ProcessStates.Started:
-            return
-
-        if self._cooldown > 0:
+        mean = sum(self._samples)/len(self._samples)
+        sd = Math.Sqrt(sum((v-mean)**2 for v in self._samples)/len(self._samples))
+        lower, upper = mean-self.ZScoreThreshold*sd, mean+self.ZScoreThreshold*sd
+        returned_from_low = self._has_band and self._was_below and value >= lower
+        returned_from_high = self._has_band and self._was_above and value <= upper
+        self._was_below, self._was_above = value < lower, value > upper
+        self._has_band = True
+        cooling = self._cooldown > 0
+        if cooling:
             self._cooldown -= 1
+        if not self._can_trade:
             return
-
-        if std_dev_value <= 0:
+        if self.Position != 0:
+            if sd > 0 and ((value-mean)/sd >= -self.ExitThreshold if self.Position > 0 else (value-mean)/sd <= self.ExitThreshold):
+                self._apply_target(0)
+                self._cooldown = self.CooldownBars
             return
-
-        z_score = Decimal.Subtract(candle.ClosePrice, sma_value) / std_dev_value
-        is_high_volume = candle.TotalVolume >= volume_average * self._volume_factor.Value
-
-        if self.Position == 0:
-            if not is_high_volume:
-                return
-
-            if z_score <= -self._z_score_threshold.Value:
-                self.BuyMarket()
-                self._cooldown = int(self._cooldown_bars.Value)
-            elif z_score >= self._z_score_threshold.Value:
-                self.SellMarket()
-                self._cooldown = int(self._cooldown_bars.Value)
+        if cooling or sd <= 0:
             return
+        side = (1 if returned_from_low else -1 if returned_from_high else 0) if float(candle.TotalVolume) >= volume*self.VolumeFactor else 0
+        if side == 0:
+            return
+        self._apply_target(self.Volume if side > 0 else Decimal.Negate(self.Volume))
+        self._cooldown = self.CooldownBars
 
-        if self.Position > 0 and z_score >= -self._exit_threshold.Value:
-            self.SellMarket(Math.Abs(self.Position))
-            self._cooldown = int(self._cooldown_bars.Value)
-        elif self.Position < 0 and z_score <= self._exit_threshold.Value:
-            self.BuyMarket(Math.Abs(self.Position))
-            self._cooldown = int(self._cooldown_bars.Value)
+    def _record_pending(self, order):
+        self._pending_order = order
 
     def CreateClone(self):
         return zscore_volume_filter_strategy()

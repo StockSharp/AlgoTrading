@@ -1,25 +1,34 @@
 # Short-Term Reversal Futures
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-The **Short-Term Reversal Futures** strategy seeks mean reversion across futures contracts. Each day the strategy identifies contracts with the worst return over the previous week and buys them while selling contracts that rallied the most, expecting a snap back.
+## Trading rules
 
-Trades are held for a few days before closing on the next signal.
+Buy the K highest scores and short the K lowest, with Capital/(2K) per leg. The groups are disjoint; if all scores tie, the target is flat. Hold targets until the next scheduled decision; no hidden stop or take profit is added.
 
-## Details
-- **Entry Criteria**: Daily ranking by trailing one-week return.
-- **Long/Short**: Both directions.
-- **Exit Criteria**: Positions closed after a short holding period or when ranking updates.
-- **Stops**: Volatility-based stop may be applied.
-- **Default Values**:
-  - `CandleType = TimeSpan.FromMinutes(5).TimeFrame()`
-- **Filters**:
-  - Category: Mean reversion
-  - Direction: Both
-  - Indicators: Price based
-  - Stops: Yes
-  - Complexity: Basic
-  - Timeframe: Short-term
-  - Seasonality: No
-  - Neural Networks: No
-  - Divergence: No
-  - Risk Level: Medium
+Daily; signals use only closes from earlier dates.
+
+```text
+score = -(C_d / C_d[-LookbackPeriod] - 1); L = top(K, score); S = bottom(K, score)
+```
+
+Every distinct input must have a finished candle with the same opening timestamp. C_d denotes the last close of an earlier UTC date; the current date is excluded from price-history scores. Rank ties use security IDs. Capital is a fixed gross budget in the common quote currency; supply prices in USD-compatible units for MinTradeUsd. Targets round down to native volume steps. Small adjustments are skipped, full liquidation is allowed below MinTradeUsd, and sells precede buys. Actual fills and all pending legs are tracked before further submissions.
+
+`C_d[-n]` is the close n sessions before `C_d`. Each linear futures contract is worth the current price times `Security.Multiplier` (1 if missing). Divide the budget per leg by that value and round down to the volume step. The same multiplier applies to `MinTradeUsd`.
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| `LookbackPeriod` | `5` |
+| `CandleType` | `5 min` |
+| `Universe` | `[]` |
+| `K` | `1` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Inputs and execution
+
+[C#](CS/ShortTermReversalFuturesStrategy.cs) · [Python](PY/short_term_reversal_futures_strategy.py)
+
+These are executable trading rules, not a claim of profitability. Calendar tests move whole packaged BTC/TON candles onto explicit dates to verify mechanics; they do not represent historical stock, fund, currency, commodity or earnings returns.

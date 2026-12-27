@@ -1,5 +1,8 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
@@ -9,228 +12,207 @@ using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Mean-reversion strategy that combines price Z-score extremes with above-average volume.
-/// </summary>
+/// <summary>ZScore Volume Filter strategy.</summary>
 public class ZScoreVolumeFilterStrategy : Strategy
 {
-	private readonly StrategyParam<int> _lookbackPeriod;
-	private readonly StrategyParam<decimal> _zScoreThreshold;
-	private readonly StrategyParam<decimal> _exitThreshold;
-	private readonly StrategyParam<decimal> _volumeFactor;
-	private readonly StrategyParam<decimal> _stopLossPercent;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<DataType> _candleType;
-
-	private SimpleMovingAverage _priceSma;
-	private StandardDeviation _priceStdDev;
-	private SimpleMovingAverage _volumeSma;
+	private readonly StrategyParam<int> _pLookbackPeriod;
+	private readonly StrategyParam<decimal> _pZScoreThreshold;
+	private readonly StrategyParam<decimal> _pExitThreshold;
+	private readonly StrategyParam<decimal> _pVolumeFactor;
+	private readonly StrategyParam<decimal> _pStopLossPercent;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private SimpleMovingAverage _volume;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
+	private readonly Queue<decimal> _samples = [];
 	private int _cooldown;
+	private bool _wasBelow;
+	private bool _wasAbove;
+	private bool _hasBand;
 
-	/// <summary>
-	/// Lookback period for price and volume statistics.
-	/// </summary>
-	public int LookbackPeriod
-	{
-		get => _lookbackPeriod.Value;
-		set => _lookbackPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Absolute Z-score required for entry.
-	/// </summary>
-	public decimal ZScoreThreshold
-	{
-		get => _zScoreThreshold.Value;
-		set => _zScoreThreshold.Value = value;
-	}
-
-	/// <summary>
-	/// Absolute Z-score required for exit after mean reversion.
-	/// </summary>
-	public decimal ExitThreshold
-	{
-		get => _exitThreshold.Value;
-		set => _exitThreshold.Value = value;
-	}
-
-	/// <summary>
-	/// Minimum multiple of average volume required for entry.
-	/// </summary>
-	public decimal VolumeFactor
-	{
-		get => _volumeFactor.Value;
-		set => _volumeFactor.Value = value;
-	}
-
-	/// <summary>
-	/// Stop loss percentage.
-	/// </summary>
-	public decimal StopLossPercent
-	{
-		get => _stopLossPercent.Value;
-		set => _stopLossPercent.Value = value;
-	}
-
-	/// <summary>
-	/// Number of finished candles to wait after each order.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Candle series used for signal generation.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Initializes strategy parameters.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public ZScoreVolumeFilterStrategy()
 	{
-		_lookbackPeriod = Param(nameof(LookbackPeriod), 20)
+		_pLookbackPeriod = Param(nameof(LookbackPeriod), 20)
 			.SetRange(10, 100)
 			.SetDisplay("Lookback Period", "Lookback period for price and volume statistics", "Parameters");
-
-		_zScoreThreshold = Param(nameof(ZScoreThreshold), 2.0m)
+		_pZScoreThreshold = Param(nameof(ZScoreThreshold), 2.0m)
 			.SetRange(0.5m, 5m)
 			.SetDisplay("Entry Z-Score", "Absolute Z-score required for entry", "Signals");
-
-		_exitThreshold = Param(nameof(ExitThreshold), 0.3m)
+		_pExitThreshold = Param(nameof(ExitThreshold), 0.3m)
 			.SetRange(0m, 2m)
 			.SetDisplay("Exit Z-Score", "Absolute Z-score required for exit", "Signals");
-
-		_volumeFactor = Param(nameof(VolumeFactor), 1.2m)
+		_pVolumeFactor = Param(nameof(VolumeFactor), 1.2m)
 			.SetRange(0.1m, 3m)
 			.SetDisplay("Volume Factor", "Minimum multiple of average volume required for entry", "Signals");
-
-		_stopLossPercent = Param(nameof(StopLossPercent), 2m)
+		_pStopLossPercent = Param(nameof(StopLossPercent), 2m)
 			.SetRange(0.5m, 10m)
 			.SetDisplay("Stop Loss %", "Stop loss percentage", "Risk");
-
-		_cooldownBars = Param(nameof(CooldownBars), 100)
+		_pCooldownBars = Param(nameof(CooldownBars), 100)
 			.SetRange(1, 200)
 			.SetDisplay("Cooldown Bars", "Bars to wait after each order", "Risk");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 			.SetDisplay("Candle Type", "Candle series for signals", "General");
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Lookback Period.</summary>
+	public int LookbackPeriod
+	{
+		get => _pLookbackPeriod.Value;
+		set => _pLookbackPeriod.Value = value;
+	}
+
+	/// <summary>ZScore Threshold.</summary>
+	public decimal ZScoreThreshold
+	{
+		get => _pZScoreThreshold.Value;
+		set => _pZScoreThreshold.Value = value;
+	}
+
+	/// <summary>Exit Threshold.</summary>
+	public decimal ExitThreshold
+	{
+		get => _pExitThreshold.Value;
+		set => _pExitThreshold.Value = value;
+	}
+
+	/// <summary>Volume Factor.</summary>
+	public decimal VolumeFactor
+	{
+		get => _pVolumeFactor.Value;
+		set => _pVolumeFactor.Value = value;
+	}
+
+	/// <summary>Stop Loss Percent.</summary>
+	public decimal StopLossPercent
+	{
+		get => _pStopLossPercent.Value;
+		set => _pStopLossPercent.Value = value;
+	}
+
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		if (Security != null)
-			yield return (Security, CandleType);
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
+		ResetState();
+	}
 
-		_priceSma = null;
-		_priceStdDev = null;
-		_volumeSma = null;
-		_cooldown = 0;
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_samples.Clear();
+		_cooldown = default;
+		_wasBelow = default;
+		_wasAbove = default;
+		_hasBand = default;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		if (Security == null)
-			throw new InvalidOperationException("Security is not specified.");
-
-		_priceSma = new SimpleMovingAverage { Length = LookbackPeriod };
-		_priceStdDev = new StandardDeviation { Length = LookbackPeriod };
-		_volumeSma = new SimpleMovingAverage { Length = LookbackPeriod };
-		_cooldown = 0;
-
+		ResetState();
+		_volume = new SimpleMovingAverage { Length = LookbackPeriod };
 		var subscription = SubscribeCandles(CandleType);
-
-		subscription
-			.Bind(_priceSma, _priceStdDev, ProcessCandle)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(StopLossPercent, UnitTypes.Percent), new Unit(StopLossPercent, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quote = new Subscription(DataType.Level1, Security);
+			quote.MarketData.BuildField = field;
+			SubscribeLevel1(quote).Start();
+		}
 		var area = CreateChartArea();
-
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _priceSma);
 			DrawOwnTrades(area);
 		}
-
-		StartProtection(
-			new Unit(StopLossPercent, UnitTypes.Percent),
-			new Unit(StopLossPercent, UnitTypes.Percent),
-			false);
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal smaValue, decimal stdDevValue)
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
 	{
-		if (candle.State != CandleStates.Finished)
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
-
-		var volInput = new DecimalIndicatorValue(_volumeSma, candle.TotalVolume, candle.OpenTime) { IsFinal = true };
-		var volumeAverage = _volumeSma.Process(volInput).ToDecimal();
-
-		if (!_priceSma.IsFormed || !_priceStdDev.IsFormed || !_volumeSma.IsFormed)
+		_lastTime = candle.OpenTime;
+		var volume = NumberValue(_volume, candle.TotalVolume, candle.OpenTime);
+		var indicatorValue = candle.ClosePrice;
+		var value = indicatorValue;
+		_samples.Enqueue(value);
+		if (_samples.Count > LookbackPeriod)
+			_samples.Dequeue();
+		if (_samples.Count < LookbackPeriod)
 			return;
-
-		if (ProcessState != ProcessStates.Started)
-			return;
-
-		if (_cooldown > 0)
-		{
+		var mean = _samples.Average();
+		var sd = (decimal)Math.Sqrt((double)_samples.Average(v => (v - mean) * (v - mean)));
+		var lower = mean - ZScoreThreshold * sd;
+		var upper = mean + ZScoreThreshold * sd;
+		var returnedFromLow = _hasBand && _wasBelow && value >= lower;
+		var returnedFromHigh = _hasBand && _wasAbove && value <= upper;
+		_wasBelow = value < lower;
+		_wasAbove = value > upper;
+		_hasBand = true;
+		var cooling = _cooldown > 0;
+		if (cooling)
 			_cooldown--;
+		if (!CanTrade)
 			return;
-		}
-
-		if (stdDevValue <= 0)
-			return;
-
-		var zScore = (candle.ClosePrice - smaValue) / stdDevValue;
-		var isHighVolume = candle.TotalVolume >= volumeAverage * VolumeFactor;
-
-		if (Position == 0)
+		if (Position != 0m)
 		{
-			if (!isHighVolume)
-				return;
-
-			if (zScore <= -ZScoreThreshold)
+			if (sd > 0m && (Position > 0m ? (value - mean) / sd >= -ExitThreshold : (value - mean) / sd <= ExitThreshold))
 			{
-				BuyMarket();
+				ApplyTarget(0m);
 				_cooldown = CooldownBars;
 			}
-			else if (zScore >= ZScoreThreshold)
-			{
-				SellMarket();
-				_cooldown = CooldownBars;
-			}
-
 			return;
 		}
-
-		if (Position > 0 && zScore >= -ExitThreshold)
-		{
-			SellMarket(Math.Abs(Position));
-			_cooldown = CooldownBars;
-		}
-		else if (Position < 0 && zScore <= ExitThreshold)
-		{
-			BuyMarket(Math.Abs(Position));
-			_cooldown = CooldownBars;
-		}
+		if (cooling || sd <= 0m)
+			return;
+		var side = candle.TotalVolume >= volume * VolumeFactor ? returnedFromLow ? 1 : returnedFromHigh ? -1 : 0 : 0;
+		if (side == 0)
+			return;
+		ApplyTarget(side * Volume);
+		_cooldown = CooldownBars;
 	}
 }

@@ -1,35 +1,42 @@
-# Ichimoku Volatility Contraction 策略
+# Ichimoku Volatility Contraction
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-**Ichimoku Volatility Contraction** 策略基于 Ichimoku Volatility Contraction。
+ATR 收缩时，收盘价必须位于一目云层之外，转换线与基准线的相对位置也必须确认交易方向。
 
-测试表明年均收益约为 85%，该策略在加密市场表现最佳。
+## 交易规则
 
-当 its indicators confirms volatility contraction patterns 在日内（5m）数据上得到确认时触发信号，适合积极交易者。
+C、O、H、L、V 分别为已完成蜡烛的收盘价、开盘价、最高价、最低价和成交量。L_entry / S_entry 为开多 / 开空；X_L / X_S 为全平对应仓位。E 为实际平均成交入场价。
 
-止损依赖于 ATR 倍数以及 TenkanPeriod, KijunPeriod 等参数，可根据需要调整以平衡风险与收益。
+仅处理新的已完成蜡烛。所有必要指标和二级统计窗口必须完全形成。SMA 和 SD 包含当前样本；SD 为总体标准差。重复及旧蜡烛被忽略。
 
-## 详情
-- **入场条件**：参见指标条件实现.
-- **多空方向**：双向.
-- **退出条件**：反向信号或止损逻辑.
-- **止损**：是，基于指标计算.
-- **默认值**:
-  - `TenkanPeriod = 9`
-  - `KijunPeriod = 26`
-  - `SenkouSpanBPeriod = 52`
-  - `AtrPeriod = 14`
-  - `DeviationFactor = 2.0m`
-  - `CandleType = TimeSpan.FromMinutes(5).TimeFrame()`
-- **过滤器**:
-  - 分类: 趋势跟随
-  - 方向: 双向
-  - 指标: multiple indicators
-  - 止损: 是
-  - 复杂度: 中等
-  - 时间框架: 日内 (5m)
-  - 季节性: 否
-  - 神经网络: 否
-  - 背离: 否
-  - 风险等级: 中等
+```text
+T,K,A,B=Ichimoku(TenkanPeriod,KijunPeriod,SenkouSpanBPeriod)
+a=ATR(AtrPeriod); squeeze=a <= SMA(a,AtrPeriod)-DeviationFactor*SD(a,AtrPeriod)
 
+L_entry: squeeze AND C > max(A,B) AND T > K
+S_entry: squeeze AND C < min(A,B) AND T < K
+X_L: C < min(A,B) OR C < K
+X_S: C > max(A,B) OR C > K
+```
+
+A 和 B 为 StockSharp Ichimoku 指标的位移 Senkou 值。价格位于云层内部时不允许入场。
+
+有效的反向入场信号通过一张市价单将实际仓位完整反转至反向 Volume 目标；否则按列出的退出规则全平。未完成订单阻止再次提交，入场还须具备交易权限。
+
+止损为 1%，止盈为 2%。本地保护从实际入场成交价计算，监控买卖报价并以市价全部平仓。成交价可能与触发价不同。
+
+## 默认参数
+
+| 参数 | 默认值 |
+|---|---|
+| `TenkanPeriod` | `9` |
+| `KijunPeriod` | `26` |
+| `SenkouSpanBPeriod` | `52` |
+| `AtrPeriod` | `14` |
+| `DeviationFactor` | `2.0m` |
+| `CandleType` | `TimeSpan.FromMinutes(5).TimeFrame()` |
+
+## 源代码
+
+[C#](CS/IchimokuVolatilityContractionStrategy.cs) | [Python](PY/ichimoku_volatility_contraction_strategy.py)

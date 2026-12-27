@@ -1,160 +1,229 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan, Math
-from StockSharp.Messages import DataType, Unit, UnitTypes, CandleStates
-from StockSharp.Algo.Indicators import AverageDirectionalIndex
+from System import DateTimeKind, DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from System.Globalization import CultureInfo, DateTimeStyles, NumberStyles
+from System.IO import File
+from StockSharp.Algo.Indicators import *
 from StockSharp.Algo.Strategies import Strategy
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, Unit, UnitTypes
+from indicator_extensions import process_candle
 
 
 class adx_sentiment_momentum_strategy(Strategy):
-    """ADX trend strategy filtered by deterministic sentiment momentum."""
-
     def __init__(self):
         super(adx_sentiment_momentum_strategy, self).__init__()
-
-        self._adx_period = self.Param("AdxPeriod", 14) \
-            .SetRange(5, 30) \
-            .SetDisplay("ADX Period", "Period for ADX calculation", "Indicators")
-
-        self._adx_threshold = self.Param("AdxThreshold", 25.0) \
-            .SetRange(15.0, 35.0) \
-            .SetDisplay("ADX Threshold", "Threshold for strong trend identification", "Indicators")
-
-        self._sentiment_period = self.Param("SentimentPeriod", 5) \
-            .SetRange(3, 10) \
-            .SetDisplay("Sentiment Period", "Period for sentiment momentum calculation", "Sentiment")
-
-        self._stop_loss = self.Param("StopLoss", 2.0) \
-            .SetRange(1.0, 5.0) \
-            .SetDisplay("Stop Loss %", "Stop loss percentage", "Risk Management")
-
-        self._cooldown_bars = self.Param("CooldownBars", 24) \
-            .SetNotNegative() \
-            .SetDisplay("Cooldown Bars", "Closed candles to wait before another position change", "General")
-
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-
-        self._adx = None
-        self._prev_sentiment = 0.0
-        self._current_sentiment = 0.0
-        self._sentiment_momentum = 0.0
-        self._prev_di_plus = None
-        self._prev_di_minus = None
-        self._cooldown_remaining = 0
+        self._pAdxPeriod = self.Param("AdxPeriod", 14).SetDisplay("Adx Period", "Adx Period", "Strategy")
+        self._pAdxThreshold = self.Param("AdxThreshold", 25.0).SetDisplay("Adx Threshold", "Adx Threshold", "Strategy")
+        self._pSentimentPeriod = self.Param("SentimentPeriod", 5).SetDisplay("Sentiment Period", "Sentiment Period", "Strategy")
+        self._pStopLoss = self.Param("StopLoss", 2.0).SetDisplay("Stop Loss", "Stop Loss", "Strategy")
+        self._pCooldownBars = self.Param("CooldownBars", 24).SetDisplay("Cooldown Bars", "Cooldown Bars", "Strategy")
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._pSignalHistoryFile = self.Param("SignalHistoryFile", None).SetDisplay("Signal History File", "Signal History File", "Strategy")
+        self._pSignalMaxAge = self.Param("SignalMaxAge", TimeSpan.FromDays(1)).SetDisplay("Signal Max Age", "Signal Max Age", "Strategy")
+        self.OrderRegistering += self._record_pending
+        self._reset_state()
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def AdxPeriod(self):
+        return int(self._pAdxPeriod.Value)
+
+    @AdxPeriod.setter
+    def AdxPeriod(self, value):
+        self._pAdxPeriod.Value = value
+
+    @property
+    def AdxThreshold(self):
+        return float(self._pAdxThreshold.Value)
+
+    @AdxThreshold.setter
+    def AdxThreshold(self, value):
+        self._pAdxThreshold.Value = value
+
+    @property
+    def SentimentPeriod(self):
+        return int(self._pSentimentPeriod.Value)
+
+    @SentimentPeriod.setter
+    def SentimentPeriod(self, value):
+        self._pSentimentPeriod.Value = value
+
+    @property
+    def StopLoss(self):
+        return float(self._pStopLoss.Value)
+
+    @StopLoss.setter
+    def StopLoss(self, value):
+        self._pStopLoss.Value = value
+
+    @property
+    def CooldownBars(self):
+        return int(self._pCooldownBars.Value)
+
+    @CooldownBars.setter
+    def CooldownBars(self, value):
+        self._pCooldownBars.Value = value
+
+    @property
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    @property
+    def SignalHistoryFile(self):
+        return self._pSignalHistoryFile.Value
+
+    @SignalHistoryFile.setter
+    def SignalHistoryFile(self, value):
+        self._pSignalHistoryFile.Value = value
+
+    @property
+    def SignalMaxAge(self):
+        return self._pSignalMaxAge.Value
+
+    @SignalMaxAge.setter
+    def SignalMaxAge(self, value):
+        self._pSignalMaxAge.Value = value
 
     def GetWorkingSecurities(self):
-        return [(self.Security, self.candle_type)]
+        if self.Security is None:
+            return []
+        return [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._cooldown = 0
+        self._observations = []
+        self._observation_index = -1
+        self._sentiment = []
+        self._previous_plus = self._previous_minus = None
 
     def OnReseted(self):
         super(adx_sentiment_momentum_strategy, self).OnReseted()
-        self._adx = None
-        self._prev_sentiment = 0.0
-        self._current_sentiment = 0.0
-        self._sentiment_momentum = 0.0
-        self._prev_di_plus = None
-        self._prev_di_minus = None
-        self._cooldown_remaining = 0
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(adx_sentiment_momentum_strategy, self).OnStarted2(time)
-
+        self._reset_state()
+        self._load_observations()
         self._adx = AverageDirectionalIndex()
-        self._adx.Length = int(self._adx_period.Value)
-
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.BindEx(self._adx, self.ProcessCandle).Start()
-
+        self._adx.Length = self.AdxPeriod
+        subscription = self.SubscribeCandles(self.CandleType)
+        subscription.Bind(self._process_candle).Start()
+        self.StartProtection(Unit(Decimal(2), UnitTypes.Percent), Unit(Decimal(self.StopLoss), UnitTypes.Percent), useMarketOrders=True, isLocalStop=True)
+        for field in (Level1Fields.BestBidPrice, Level1Fields.BestAskPrice):
+            quotes = Subscription(DataType.Level1, self.Security)
+            quotes.MarketData.BuildField = field
+            self.SubscribeLevel1(quotes).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, self._adx)
             self.DrawOwnTrades(area)
 
-        self.StartProtection(
-            Unit(2, UnitTypes.Percent),
-            Unit(float(self._stop_loss.Value), UnitTypes.Percent)
-        )
+    def _record_pending(self, order):
+        self._pending_order = order
 
-    def ProcessCandle(self, candle, adx_value):
-        if candle.State != CandleStates.Finished:
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-
-        self.UpdateSentiment(candle)
-
-        if not self.IsFormedAndOnlineAndAllowTrading():
+        self._last_time = candle.OpenTime
+        result = process_candle(self._adx,candle)
+        row = self._read_observation(candle.OpenTime)
+        if row is None:
+            self._trade_signals(False,False,True,True)
             return
-
-        adx_main_val = adx_value.MovingAverage
-        di_plus_val = adx_value.Dx.Plus
-        di_minus_val = adx_value.Dx.Minus
-
-        if adx_main_val is None or di_plus_val is None or di_minus_val is None:
+        self._sentiment.append(row[0])
+        if len(self._sentiment) <= self.SentimentPeriod:
             return
+        momentum = row[0]-self._sentiment.pop(0)
+        if not self._adx.IsFormed or result.MovingAverage is None or result.Dx.Plus is None or result.Dx.Minus is None:
+            return
+        strength,plus,minus = float(result.MovingAverage),float(result.Dx.Plus),float(result.Dx.Minus)
+        prior_plus,prior_minus = self._previous_plus,self._previous_minus
+        self._previous_plus,self._previous_minus = plus,minus
+        if prior_plus is None or prior_minus is None:
+            return
+        self._trade_signals(strength >= self.AdxThreshold and prior_plus <= prior_minus and plus > minus and momentum > 0,
+            strength >= self.AdxThreshold and prior_plus >= prior_minus and plus < minus and momentum < 0,
+            strength < 20 or momentum < 0,strength < 20 or momentum > 0)
 
-        adx_main = float(adx_main_val)
-        di_plus = float(di_plus_val)
-        di_minus = float(di_minus_val)
+    def _trade_signals(self,buy,sell,close_long,close_short):
+        cooling = self._cooldown > 0
+        if cooling:
+            self._cooldown -= 1
+        if not self._can_trade:
+            return
+        side = 1 if buy else -1 if sell else 0
+        position = float(self.Position)
+        if not cooling and side != 0 and (position > 0)-(position < 0) != side:
+            self._apply_target(self.Volume if side > 0 else Decimal.Negate(self.Volume))
+            self._cooldown = self.CooldownBars
+            return
+        if position != 0:
+            if close_long if position > 0 else close_short:
+                self._apply_target(0)
+                self._cooldown = self.CooldownBars
+        elif not cooling and side != 0:
+            self._apply_target(self.Volume if side > 0 else Decimal.Negate(self.Volume))
+            self._cooldown = self.CooldownBars
 
-        if self._cooldown_remaining > 0:
-            self._cooldown_remaining -= 1
+    def _load_observations(self):
+        if not self.SignalHistoryFile or not File.Exists(self.SignalHistoryFile) or self.SignalMaxAge <= TimeSpan.Zero:
+            raise InvalidOperationException("SignalHistoryFile and a positive SignalMaxAge are required.")
+        lines = list(File.ReadAllLines(self.SignalHistoryFile))
+        if len(lines) < 2 or lines[0].strip() != "PublishedAt,SecurityId,Sentiment":
+            raise InvalidOperationException("SignalHistoryFile has an invalid header or contains no observations.")
+        keys = set()
+        for line in lines[1:]:
+            cells = [cell.strip() for cell in line.split(",")]
+            if len(cells) != 3:
+                raise InvalidOperationException("SignalHistoryFile contains an invalid row.")
+            try:
+                published = DateTime.ParseExact(cells[0],"O",CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind)
+                values = [float(Decimal.Parse(cell,NumberStyles.Float,CultureInfo.InvariantCulture)) for cell in cells[2:]]
+            except:
+                raise InvalidOperationException("SignalHistoryFile contains an invalid UTC publication or numeric factor.")
+            key = (published.Ticks,cells[1].upper())
+            if published.Kind != DateTimeKind.Utc or not cells[1] or key in keys:
+                raise InvalidOperationException("SignalHistoryFile contains an invalid UTC publication or duplicate observation.")
+            keys.add(key)
+            if values[0] < -1 or values[0] > 1:
+                raise InvalidOperationException("SignalHistoryFile contains an out-of-range factor.")
+            if cells[1].upper() == self.Security.Id.upper():
+                self._observations.append((published,values))
+        self._observations.sort(key=lambda row:row[0].Ticks)
 
-        adx_threshold = float(self._adx_threshold.Value)
-        cooldown = int(self._cooldown_bars.Value)
-
-        bullish_cross = self._prev_di_plus is not None and self._prev_di_minus is not None and \
-            self._prev_di_plus <= self._prev_di_minus and di_plus > di_minus
-        bearish_cross = self._prev_di_plus is not None and self._prev_di_minus is not None and \
-            self._prev_di_plus >= self._prev_di_minus and di_minus > di_plus
-        strong_trend = adx_main >= adx_threshold
-
-        if self._cooldown_remaining == 0 and strong_trend and bullish_cross and self._sentiment_momentum > 0 and self.Position <= 0:
-            vol = self.Volume
-            if self.Position < 0:
-                vol = self.Volume + Math.Abs(self.Position)
-            self.BuyMarket(vol)
-            self._cooldown_remaining = cooldown
-        elif self._cooldown_remaining == 0 and strong_trend and bearish_cross and self._sentiment_momentum < 0 and self.Position >= 0:
-            vol = self.Volume
-            if self.Position > 0:
-                vol = self.Volume + Math.Abs(self.Position)
-            self.SellMarket(vol)
-            self._cooldown_remaining = cooldown
-        elif self.Position > 0 and (adx_main < 20.0 or self._sentiment_momentum < 0):
-            self.SellMarket(self.Position)
-            self._cooldown_remaining = cooldown
-        elif self.Position < 0 and (adx_main < 20.0 or self._sentiment_momentum > 0):
-            self.BuyMarket(Math.Abs(self.Position))
-            self._cooldown_remaining = cooldown
-
-        self._prev_di_plus = di_plus
-        self._prev_di_minus = di_minus
-
-    def UpdateSentiment(self, candle):
-        self._prev_sentiment = self._current_sentiment
-        self._current_sentiment = self.SimulateSentiment(candle)
-        self._sentiment_momentum = self._current_sentiment - self._prev_sentiment
-
-    def SimulateSentiment(self, candle):
-        range_val = max(float(candle.HighPrice - candle.LowPrice), 1.0)
-        body = float(candle.ClosePrice - candle.OpenPrice)
-        body_ratio = body / range_val
-        range_ratio = range_val / max(float(candle.OpenPrice), 1.0)
-        sentiment_period = int(self._sentiment_period.Value)
-        trend_factor = min(0.3, range_ratio * sentiment_period)
-
-        sign = 1 if body > 0 else (-1 if body < 0 else 0)
-        result = body_ratio + (sign * trend_factor)
-        return max(-1.0, min(1.0, result))
+    def _read_observation(self,time):
+        while self._observation_index+1 < len(self._observations) and self._observations[self._observation_index+1][0] <= time:
+            self._observation_index += 1
+        if self._observation_index < 0:
+            return None
+        row = self._observations[self._observation_index]
+        return row[1] if time-row[0] <= self.SignalMaxAge else None
 
     def CreateClone(self):
         return adx_sentiment_momentum_strategy()

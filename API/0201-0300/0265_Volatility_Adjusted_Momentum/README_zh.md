@@ -1,36 +1,47 @@
-# 波动率调整的动量突破策略
+# Volatility Adjusted Momentum
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-该策略监控市场波动率的快速扩张。当读数超出平均范围时，价格往往展开新的趋势。
+策略将价格变化除以 ATR，用近期波动幅度衡量动量。突破统计区间时顺势开仓。
 
-测试表明年均收益约为 130%，该策略在股票市场表现最佳。
+## 交易规则
 
-当指标突破依靠近期数据和偏差倍数设定的通道时开仓，可做多或做空，并带止损。波动率回到均值附近后平仓。
+C、O、H、L、V 分别为已完成蜡烛的收盘价、开盘价、最高价、最低价和成交量。L / S 为开多 / 开空；X_L / X_S 为全平对应仓位。E 为实际平均成交入场价。
 
-非常适合动量交易者捕捉早期突破。
-## 详细信息
+仅处理新的已完成蜡烛。指标与完整统计窗口均须形成；入场要求标准差非零。统计包含当前样本，采用总体标准差。
 
-- **入场条件**: Indicator exceeds average by deviation multiplier.
-- **Long/Short**: 双向 directions.
-- **退出条件**: Indicator reverts to average.
-- **止损**: 是
-- **默认值**:
-  - `动量Period` = 14
-  - `AtrPeriod` = 14
-  - `LookbackPeriod` = 20
-  - `DeviationMultiplier` = 2m
-  - `StopLoss` = new Unit(2
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **筛选条件**:
-  - 类别: 突破
-  - 方向: 双向
-  - 指标: Volatility
-  - 止损: 是
-  - 复杂度: 中等
-  - 时间框架: 短期
-  - 季节性: 否
-  - 神经网络: 否
-  - 背离: 否
-  - 风险等级: 中等
+```text
+n = LookbackPeriod
+k = DeviationMultiplier
+x[t] = (C[t] - C[t−MomentumPeriod]) / ATR(AtrPeriod)
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
 
+L: x > 0 ∧ x > B+
+S: x < 0 ∧ x < B−
+X_L: x ≤ μ
+X_S: x ≥ μ
+```
 
+n 和 k 分别为下列窗口与倍数参数。
+
+仅在空仓且允许交易时入场。市价单根据实际成交仓位调整至 +Volume、-Volume 或零；待处理订单阻止再次提交。
+
+多头的移动止损跟随入场以来的最高价，空头则跟随最低价。`StopLoss` 默认为 2 个价格单位，也可设为百分比。触发后以市价全部平仓。
+
+## 默认参数
+
+```text
+MomentumPeriod = 14
+AtrPeriod = 14
+LookbackPeriod = 20
+DeviationMultiplier = 2
+StopLoss = new Unit(2, UnitTypes.Absolute)
+CandleType = 5 min
+```
+
+## 源代码
+
+[C#](CS/VolatilityAdjustedMomentumStrategy.cs) | [Python](PY/volatility_adjusted_momentum_strategy.py)

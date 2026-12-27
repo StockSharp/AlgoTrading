@@ -1,36 +1,47 @@
-# Momentum Ajustado por Volatilidad
+# Volatility Adjusted Momentum
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
- 
-La estrategia de Momentum Ajustado por Volatilidad monitorea la Volatilidad en busca de expansiones rápidas. Cuando las lecturas saltan más allá de su rango promedio, el precio a menudo inicia un nuevo movimiento.
 
-Las pruebas indican un rendimiento anual promedio de aproximadamente 130%. Funciona mejor en el mercado de acciones.
+La estrategia divide el cambio de precio por el ATR para medirlo en unidades de volatilidad reciente. Entra en la dirección de la ruptura.
 
-Una posición se abre una vez que el indicador perfora una banda derivada de datos recientes y un multiplicador de desviación. Son posibles operaciones largas y cortas con un stop adjunto.
+## Reglas de negociación
 
-Este sistema es adecuado para operadores de momentum que buscan rompimientos tempranos. Las operaciones se cierran cuando la Volatilidad vuelve hacia la media. Los valores predeterminados comienzan con `MomentumPeriod` = 14.
+C, O, H, L y V son el cierre, apertura, máximo, mínimo y volumen de la vela terminada. L / S abren largos / cortos; X_L / X_S cierran toda la posición correspondiente. E es el precio medio real de entrada.
 
-## Detalles
+Solo se procesan velas nuevas terminadas. Los indicadores y la ventana estadística completa deben estar formados; la entrada exige desviación no nula. La estadística incluye la muestra actual y usa desviación estándar poblacional.
 
-- **Criterios de entrada**: El indicador supera el promedio por el multiplicador de desviación.
-- **Largo/Corto**: Ambos direcciones.
-- **Criterios de salida**: El indicador revierte al promedio.
-- **Stops**: Sí.
-- **Valores predeterminados**:
-  - `MomentumPeriod` = 14
-  - `AtrPeriod` = 14
-  - `LookbackPeriod` = 20
-  - `DeviationMultiplier` = 2m
-  - `StopLoss` = new Unit(2
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **Filtros**:
-  - Categoría: Ruptura
-  - Dirección: Ambos
-  - Indicadores: Volatilidad
-  - Stops: Sí
-  - Complejidad: Intermedio
-  - Marco temporal: Corto plazo
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Medio
+```text
+n = LookbackPeriod
+k = DeviationMultiplier
+x[t] = (C[t] - C[t−MomentumPeriod]) / ATR(AtrPeriod)
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
 
+L: x > 0 ∧ x > B+
+S: x < 0 ∧ x < B−
+X_L: x ≤ μ
+X_S: x ≥ μ
+```
+
+n y k son los parámetros de ventana y multiplicador indicados abajo.
+
+Se entra desde una posición nula y con permiso de negociación. Cada orden de mercado ajusta la posición ejecutada a +Volume, -Volume o cero; una orden pendiente impide otra solicitud.
+
+El stop móvil sigue el máximo desde la compra o el mínimo desde la venta en corto. `StopLoss` vale 2 unidades de precio por defecto y también admite porcentajes. Al activarse cierra toda la posición a mercado.
+
+## Parámetros predeterminados
+
+```text
+MomentumPeriod = 14
+AtrPeriod = 14
+LookbackPeriod = 20
+DeviationMultiplier = 2
+StopLoss = new Unit(2, UnitTypes.Absolute)
+CandleType = 5 min
+```
+
+## Código fuente
+
+[C#](CS/VolatilityAdjustedMomentumStrategy.cs) | [Python](PY/volatility_adjusted_momentum_strategy.py)

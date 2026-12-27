@@ -1,35 +1,46 @@
-# Estrategia de Rompimiento por Distancia Supertrend
+# Supertrend Distance Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
- 
-La estrategia de Rompimiento por Distancia Supertrend observa el Supertrend en busca de expansiones bruscas. Cuando las lecturas saltan más allá de su rango promedio, el precio a menudo inicia un nuevo movimiento.
 
-Las pruebas indican un rendimiento anual promedio de aproximadamente 115%. Funciona mejor en el mercado de acciones.
+La estrategia mide por separado las distancias por encima y por debajo de Supertrend. Entra cuando la distancia supera su banda y sale cuando cae por debajo de la media de ese lado.
 
-Una posición se abre una vez que el indicador perfora una banda derivada de datos recientes y un multiplicador de desviación. Son posibles operaciones largas y cortas con un stop adjunto.
+## Reglas de negociación
 
-Este sistema es adecuado para operadores de momentum que buscan rompimientos tempranos. Las operaciones se cierran cuando el Supertrend vuelve hacia la media. Los valores predeterminados comienzan con `SupertrendPeriod` = 10.
+C, O, H, L y V son el cierre, apertura, máximo, mínimo y volumen de la vela terminada. L / S abren largos / cortos; X_L / X_S cierran toda la posición correspondiente. E es el precio medio real de entrada.
 
-## Detalles
+Solo se procesan velas nuevas terminadas. Los indicadores y la ventana estadística completa deben estar formados; la entrada exige desviación no nula. La estadística incluye la muestra actual y usa desviación estándar poblacional.
 
-- **Criterios de entrada**: El indicador supera el promedio por el multiplicador de desviación.
-- **Largo/Corto**: Ambos direcciones.
-- **Criterios de salida**: El indicador revierte al promedio.
-- **Stops**: Sí.
-- **Valores predeterminados**:
-  - `SupertrendPeriod` = 10
-  - `SupertrendMultiplier` = 3m
-  - `LookbackPeriod` = 20
-  - `DeviationMultiplier` = 2m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **Filtros**:
-  - Categoría: Ruptura
-  - Dirección: Ambos
-  - Indicadores: Supertrend
-  - Stops: Sí
-  - Complejidad: Intermedio
-  - Marco temporal: Corto plazo
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Medio
+```text
+n = LookbackPeriod
+k = DeviationMultiplier
+D = C - SuperTrend(SupertrendPeriod, SupertrendMultiplier)
+x+ = max(D,0)
+x− = max(-D,0)
+μ+,σ+ = mean(x+,n), SD(x+,n)
+μ−,σ− = mean(x−,n), SD(x−,n)
 
+L: D > 0 ∧ x+ > μ+ + k × σ+
+S: D < 0 ∧ x− > μ− + k × σ−
+X_L: x+ < μ+
+X_S: x− < μ−
+```
+
+n y k son los parámetros de ventana y multiplicador indicados abajo.
+
+Se entra desde una posición nula y con permiso de negociación. Cada orden de mercado ajusta la posición ejecutada a +Volume, -Volume o cero; una orden pendiente impide otra solicitud.
+
+El stop del 2 % sigue activo aunque la distancia se mantenga por encima de la media. La protección local parte del precio real de entrada, vigila las cotizaciones de compra y venta y cierra toda la posición a mercado. El precio ejecutado puede diferir del nivel de activación.
+
+## Parámetros predeterminados
+
+```text
+SupertrendPeriod = 10
+SupertrendMultiplier = 3
+LookbackPeriod = 20
+DeviationMultiplier = 2
+CandleType = 5 min
+```
+
+## Código fuente
+
+[C#](CS/SupertrendDistanceBreakoutStrategy.cs) | [Python](PY/supertrend_distance_breakout_strategy.py)

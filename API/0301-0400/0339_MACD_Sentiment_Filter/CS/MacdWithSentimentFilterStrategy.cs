@@ -1,286 +1,291 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
-using System.Linq;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Collections;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// MACD with Sentiment Filter strategy.
-/// Entry condition:
-/// Long: MACD > Signal && Sentiment_Score > Threshold
-/// Short: MACD < Signal && Sentiment_Score < -Threshold
-/// Exit condition:
-/// Long: MACD < Signal
-/// Short: MACD > Signal
-/// </summary>
+/// <summary>MACD Sentiment Filter strategy.</summary>
 public class MacdWithSentimentFilterStrategy : Strategy
 {
-	private readonly StrategyParam<int> _macdFast;
-	private readonly StrategyParam<int> _macdSlow;
-	private readonly StrategyParam<int> _macdSignal;
-	private readonly StrategyParam<decimal> _threshold;
-	private readonly StrategyParam<decimal> _stopLoss;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<DataType> _candleType;
+	private readonly StrategyParam<int> _pMacdFast;
+	private readonly StrategyParam<int> _pMacdSlow;
+	private readonly StrategyParam<int> _pMacdSignal;
+	private readonly StrategyParam<decimal> _pThreshold;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private readonly StrategyParam<decimal> _pStopLoss;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<string> _pSignalHistoryFile;
+	private readonly StrategyParam<TimeSpan> _pSignalMaxAge;
+	private int _cooldown;
+	private readonly List<(DateTime published, decimal[] values)> _observations = [];
+	private int _observationIndex;
+	private MovingAverageConvergenceDivergenceSignal _macd;
+	private decimal? _previous;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	// Sentiment score from external data source (simplified with simulation for this example)
-	private decimal _sentimentScore;
-	// Last MACD and Signal values stored from the previous candle
-	private decimal _prevMacd;
-	private decimal _prevSignal;
-	private bool _hasPreviousMacd;
-	private int _cooldownRemaining;
-
-	/// <summary>
-	/// MACD Fast period.
-	/// </summary>
-	public int MacdFast
-	{
-		get => _macdFast.Value;
-		set => _macdFast.Value = value;
-	}
-
-	/// <summary>
-	/// MACD Slow period.
-	/// </summary>
-	public int MacdSlow
-	{
-		get => _macdSlow.Value;
-		set => _macdSlow.Value = value;
-	}
-
-	/// <summary>
-	/// MACD Signal period.
-	/// </summary>
-	public int MacdSignal
-	{
-		get => _macdSignal.Value;
-		set => _macdSignal.Value = value;
-	}
-
-	/// <summary>
-	/// Sentiment threshold for entry signal.
-	/// </summary>
-	public decimal Threshold
-	{
-		get => _threshold.Value;
-		set => _threshold.Value = value;
-	}
-
-	/// <summary>
-	/// Stop-loss percentage.
-	/// </summary>
-	public decimal StopLoss
-	{
-		get => _stopLoss.Value;
-		set => _stopLoss.Value = value;
-	}
-
-	/// <summary>
-	/// Bars to wait between position changes.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Type of candles to use.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Constructor with default parameters.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public MacdWithSentimentFilterStrategy()
 	{
-		_macdFast = Param(nameof(MacdFast), 12)
+		_pMacdFast = Param(nameof(MacdFast), 12)
 		.SetGreaterThanZero()
 		.SetDisplay("MACD Fast", "Fast moving average period for MACD", "MACD Settings")
-		
-		.SetOptimize(8, 20, 1);
 
-		_macdSlow = Param(nameof(MacdSlow), 26)
+		.SetOptimize(8, 20, 1);
+		_pMacdSlow = Param(nameof(MacdSlow), 26)
 		.SetGreaterThanZero()
 		.SetDisplay("MACD Slow", "Slow moving average period for MACD", "MACD Settings")
-		
-		.SetOptimize(20, 34, 2);
 
-		_macdSignal = Param(nameof(MacdSignal), 9)
+		.SetOptimize(20, 34, 2);
+		_pMacdSignal = Param(nameof(MacdSignal), 9)
 		.SetGreaterThanZero()
 		.SetDisplay("MACD Signal", "Signal line period for MACD", "MACD Settings")
-		
-		.SetOptimize(5, 13, 1);
 
-		_threshold = Param(nameof(Threshold), 0.5m)
+		.SetOptimize(5, 13, 1);
+		_pThreshold = Param(nameof(Threshold), 0.5m)
 		.SetGreaterThanZero()
 		.SetDisplay("Sentiment Threshold", "Threshold for sentiment filter", "Sentiment Settings")
-		
-		.SetOptimize(0.2m, 0.8m, 0.1m);
 
-		_cooldownBars = Param(nameof(CooldownBars), 24)
+		.SetOptimize(0.2m, 0.8m, 0.1m);
+		_pCooldownBars = Param(nameof(CooldownBars), 24)
 		.SetNotNegative()
 		.SetDisplay("Cooldown Bars", "Closed candles to wait before another position change", "General");
-
-		_stopLoss = Param(nameof(StopLoss), 2m)
+		_pStopLoss = Param(nameof(StopLoss), 2m)
 		.SetGreaterThanZero()
 		.SetDisplay("Stop Loss (%)", "Stop Loss percentage from entry price", "Risk Management")
-		
-		.SetOptimize(1m, 3m, 0.5m);
 
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(15).TimeFrame())
+		.SetOptimize(1m, 3m, 0.5m);
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(15).TimeFrame())
 		.SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pSignalHistoryFile = Param<string>(nameof(SignalHistoryFile), (string)null).SetDisplay("SignalHistoryFile", "SignalHistoryFile", "Inputs");
+		_pSignalMaxAge = Param(nameof(SignalMaxAge), TimeSpan.FromDays(1));
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Macd Fast.</summary>
+	public int MacdFast
+	{
+		get => _pMacdFast.Value;
+		set => _pMacdFast.Value = value;
+	}
+
+	/// <summary>Macd Slow.</summary>
+	public int MacdSlow
+	{
+		get => _pMacdSlow.Value;
+		set => _pMacdSlow.Value = value;
+	}
+
+	/// <summary>Macd Signal.</summary>
+	public int MacdSignal
+	{
+		get => _pMacdSignal.Value;
+		set => _pMacdSignal.Value = value;
+	}
+
+	/// <summary>Threshold.</summary>
+	public decimal Threshold
+	{
+		get => _pThreshold.Value;
+		set => _pThreshold.Value = value;
+	}
+
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
+	}
+
+	/// <summary>Stop Loss.</summary>
+	public decimal StopLoss
+	{
+		get => _pStopLoss.Value;
+		set => _pStopLoss.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
+
+	/// <summary>Signal History File.</summary>
+	public string SignalHistoryFile
+	{
+		get => _pSignalHistoryFile.Value;
+		set => _pSignalHistoryFile.Value = value;
+	}
+
+	/// <summary>Signal Max Age.</summary>
+	public TimeSpan SignalMaxAge
+	{
+		get => _pSignalMaxAge.Value;
+		set => _pSignalMaxAge.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-		// reset stored values
-
-		_prevMacd = default;
-		_prevSignal = default;
-		_sentimentScore = default;
-		_hasPreviousMacd = default;
-		_cooldownRemaining = default;
+		ResetState();
 	}
 
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_cooldown = 0;
+		_observations.Clear();
+		_observationIndex = -1;
+		_previous = null;
+	}
+
+	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		// Create MACD indicator
-
-		var macd = new MovingAverageConvergenceDivergenceSignal
-		{
-			Macd =
-			{
-				ShortMa = { Length = MacdFast },
-				LongMa = { Length = MacdSlow },
-			},
-			SignalMa = { Length = MacdSignal }
-		};
-		var _macdInd = macd;
-		// Subscribe to candles
+		ResetState();
+		LoadObservations();
+		_macd = new MovingAverageConvergenceDivergenceSignal();
+		_macd.Macd.ShortMa.Length = MacdFast;
+		_macd.Macd.LongMa.Length = MacdSlow;
+		_macd.SignalMa.Length = MacdSignal;
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-		.Bind(c => ProcessCandle(c, _macdInd))
-		.Start();
-
-		// Create chart visualization if available
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(2m, UnitTypes.Percent), new Unit(StopLoss, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quotes = new Subscription(DataType.Level1, Security);
+			quotes.MarketData.BuildField = field;
+			SubscribeLevel1(quotes).Start();
+		}
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, macd);
 			DrawOwnTrades(area);
 		}
-
-		// Enable position protection with stop-loss
-		StartProtection(
-			takeProfit: new Unit(2, UnitTypes.Percent),
-			stopLoss: new Unit(StopLoss, UnitTypes.Percent)
-		);
 	}
 
-	/// <summary>
-	/// Process each candle and MACD values.
-	/// </summary>
-	private void ProcessCandle(ICandleMessage candle, MovingAverageConvergenceDivergenceSignal macdInd)
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		UpdateSentimentScore(candle);
-
-		var macdResult = macdInd.Process(candle);
-		if (!macdInd.IsFormed)
-			return;
-
-		var macdTyped = (MovingAverageConvergenceDivergenceSignalValue)macdResult;
-		if (macdTyped.Macd is not decimal macd || macdTyped.Signal is not decimal signal)
-			return;
-
-		if (_cooldownRemaining > 0)
-			_cooldownRemaining--;
-
-		if (!_hasPreviousMacd)
-		{
-			_prevMacd = macd;
-			_prevSignal = signal;
-			_hasPreviousMacd = true;
-			return;
-		}
-
-		// Store previous MACD values for state tracking
-		var prevMacdOverSignal = _prevMacd > _prevSignal;
-		var currMacdOverSignal = macd > signal;
-
-		// Entry conditions with sentiment filter
-		if (_cooldownRemaining == 0 && prevMacdOverSignal != currMacdOverSignal && Position == 0)
-		{
-			if (currMacdOverSignal && _sentimentScore > Threshold)
-			{
-				BuyMarket();
-				_cooldownRemaining = CooldownBars;
-			}
-			else if (!currMacdOverSignal && _sentimentScore < -Threshold)
-			{
-				SellMarket();
-				_cooldownRemaining = CooldownBars;
-			}
-		}
-
-		_prevMacd = macd;
-		_prevSignal = signal;
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
 	}
 
-	/// <summary>
-	/// Update sentiment score based on candle data (simulation).
-	/// In a real implementation, this would fetch data from an external source.
-	/// </summary>
-	private void UpdateSentimentScore(ICandleMessage candle)
+	private void ProcessCandle(ICandleMessage candle)
 	{
-		var bodySize = Math.Abs(candle.ClosePrice - candle.OpenPrice);
-		var totalSize = candle.HighPrice - candle.LowPrice;
-
-		if (totalSize == 0)
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
-
-		var bodyRatio = bodySize / totalSize;
-		_sentimentScore *= 0.85m;
-
-		// Bullish candle with strong body
-		if (candle.ClosePrice > candle.OpenPrice && bodyRatio > 0.7m)
+		_lastTime = candle.OpenTime;
+		var result = (MovingAverageConvergenceDivergenceSignalValue)_macd.Process(candle);
+		var row = ReadObservation(candle.OpenTime);
+		if (!_macd.IsFormed || result.Macd is not decimal macd || result.Signal is not decimal signal)
+			return;
+		var histogram = macd - signal;
+		var previous = _previous;
+		_previous = histogram;
+		if (row is null)
 		{
-			_sentimentScore = Math.Min(_sentimentScore + 0.25m, 1m);
+			TradeSignals(false, false, true, true);
+			return;
 		}
-		// Bearish candle with strong body
-		else if (candle.ClosePrice < candle.OpenPrice && bodyRatio > 0.7m)
-		{
-			_sentimentScore = Math.Max(_sentimentScore - 0.25m, -1m);
-		}
-
-		LogInfo($"Updated sentiment score: {_sentimentScore}");
+		if (previous is not decimal prior)
+			return;
+		TradeSignals(prior <= 0m && histogram > 0m && row[0] > Threshold,
+			prior >= 0m && histogram < 0m && row[0] < -Threshold,
+			histogram <= 0m || row[0] < 0m, histogram >= 0m || row[0] > 0m);
 	}
+
+	private void TradeSignals(bool buy, bool sell, bool closeLong, bool closeShort)
+	{
+		var cooling = _cooldown > 0;
+		if (cooling)
+			_cooldown--;
+		if (!CanTrade)
+			return;
+		var side = buy ? 1 : sell ? -1 : 0;
+		if (!cooling && side != 0 && Math.Sign(Position) != side)
+		{
+			ApplyTarget(side * Volume);
+			_cooldown = CooldownBars;
+			return;
+		}
+		if (Position != 0m)
+		{
+			if (Position > 0m ? closeLong : closeShort)
+			{
+				ApplyTarget(0m);
+				_cooldown = CooldownBars;
+			}
+		}
+		else if (!cooling && side != 0)
+		{
+			ApplyTarget(side * Volume);
+			_cooldown = CooldownBars;
+		}
+	}
+
+	private void LoadObservations()
+	{
+		if (string.IsNullOrWhiteSpace(SignalHistoryFile) || !File.Exists(SignalHistoryFile) || SignalMaxAge <= TimeSpan.Zero)
+			throw new InvalidOperationException("SignalHistoryFile and a positive SignalMaxAge are required.");
+		var lines = File.ReadAllLines(SignalHistoryFile);
+		if (lines.Length < 2 || lines[0].Trim() != "PublishedAt,SecurityId,Sentiment")
+			throw new InvalidOperationException("SignalHistoryFile has an invalid header or contains no observations.");
+		var keys = new HashSet<(DateTime, string)>();
+		foreach (var line in lines.Skip(1))
+		{
+			var cells = line.Split(',').Select(x => x.Trim()).ToArray();
+			if (cells.Length != 3
+				|| !DateTime.TryParseExact(cells[0], "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var published)
+				|| published.Kind != DateTimeKind.Utc || string.IsNullOrWhiteSpace(cells[1])
+				|| !keys.Add((published, cells[1].ToUpperInvariant())))
+				throw new InvalidOperationException("SignalHistoryFile contains an invalid UTC publication or duplicate observation.");
+			var values = new decimal[1];
+			for (var i = 0; i < values.Length; i++)
+				if (!decimal.TryParse(cells[i + 2], NumberStyles.Float, CultureInfo.InvariantCulture, out values[i]))
+					throw new InvalidOperationException("SignalHistoryFile contains a nonnumeric factor.");
+			if (values[0] < -1m || values[0] > 1m)
+				throw new InvalidOperationException("SignalHistoryFile contains an out-of-range factor.");
+			if (string.Equals(cells[1], Security.Id, StringComparison.OrdinalIgnoreCase))
+				_observations.Add((published, values));
+		}
+		_observations.Sort((a, b) => a.published.CompareTo(b.published));
+	}
+
+	private decimal[] ReadObservation(DateTime time)
+	{
+		while (_observationIndex + 1 < _observations.Count && _observations[_observationIndex + 1].published <= time)
+			_observationIndex++;
+		if (_observationIndex < 0)
+			return null;
+		var row = _observations[_observationIndex];
+		return time - row.published <= SignalMaxAge ? row.values : null;
+	}
+
 }

@@ -1,245 +1,287 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Stochastic strategy filtered by deterministic implied-volatility skew regime changes.
-/// </summary>
+/// <summary>Stochastic Implied Volatility Skew strategy.</summary>
 public class StochasticImpliedVolatilitySkewStrategy : Strategy
 {
-	private readonly StrategyParam<int> _stochLength;
-	private readonly StrategyParam<int> _stochK;
-	private readonly StrategyParam<int> _stochD;
-	private readonly StrategyParam<int> _ivPeriod;
-	private readonly StrategyParam<decimal> _stopLoss;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<DataType> _candleType;
+	private readonly StrategyParam<int> _pStochLength;
+	private readonly StrategyParam<int> _pStochK;
+	private readonly StrategyParam<int> _pStochD;
+	private readonly StrategyParam<int> _pIvPeriod;
+	private readonly StrategyParam<decimal> _pStopLoss;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<string> _pSignalHistoryFile;
+	private readonly StrategyParam<TimeSpan> _pSignalMaxAge;
+	private int _cooldown;
+	private readonly List<(DateTime published, decimal[] values)> _observations = [];
+	private int _observationIndex;
+	private StochasticK _rawK;
+	private SimpleMovingAverage _k, _d, _skew;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	private StochasticOscillator _stochastic;
-	private SimpleMovingAverage _ivSkewSma;
-	private decimal _currentIvSkew;
-	private decimal _avgIvSkew;
-	private decimal? _prevK;
-	private bool _prevHighSkew;
-	private bool _prevLowSkew;
-	private int _cooldownRemaining;
-
-	/// <summary>
-	/// Stochastic length parameter.
-	/// </summary>
-	public int StochLength
-	{
-		get => _stochLength.Value;
-		set => _stochLength.Value = value;
-	}
-
-	/// <summary>
-	/// Stochastic %K smoothing parameter.
-	/// </summary>
-	public int StochK
-	{
-		get => _stochK.Value;
-		set => _stochK.Value = value;
-	}
-
-	/// <summary>
-	/// Stochastic %D smoothing parameter.
-	/// </summary>
-	public int StochD
-	{
-		get => _stochD.Value;
-		set => _stochD.Value = value;
-	}
-
-	/// <summary>
-	/// IV skew averaging period.
-	/// </summary>
-	public int IvPeriod
-	{
-		get => _ivPeriod.Value;
-		set => _ivPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Stop loss percentage.
-	/// </summary>
-	public decimal StopLoss
-	{
-		get => _stopLoss.Value;
-		set => _stopLoss.Value = value;
-	}
-
-	/// <summary>
-	/// Closed candles to wait before another position change.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type for strategy calculation.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Initialize strategy.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public StochasticImpliedVolatilitySkewStrategy()
 	{
-		_stochLength = Param(nameof(StochLength), 14)
+		_pStochLength = Param(nameof(StochLength), 14)
 			.SetRange(5, 30)
 			.SetDisplay("Stoch Length", "Period for stochastic oscillator", "Indicators");
-
-		_stochK = Param(nameof(StochK), 3)
+		_pStochK = Param(nameof(StochK), 3)
 			.SetRange(1, 10)
 			.SetDisplay("Stoch %K", "Smoothing for stochastic %K line", "Indicators");
-
-		_stochD = Param(nameof(StochD), 3)
+		_pStochD = Param(nameof(StochD), 3)
 			.SetRange(1, 10)
 			.SetDisplay("Stoch %D", "Smoothing for stochastic %D line", "Indicators");
-
-		_ivPeriod = Param(nameof(IvPeriod), 20)
+		_pIvPeriod = Param(nameof(IvPeriod), 20)
 			.SetRange(10, 50)
 			.SetDisplay("IV Period", "Period for IV skew averaging", "Options");
-
-		_stopLoss = Param(nameof(StopLoss), 2m)
+		_pStopLoss = Param(nameof(StopLoss), 2m)
 			.SetRange(1m, 5m)
 			.SetDisplay("Stop Loss %", "Stop loss percentage", "Risk Management");
-
-		_cooldownBars = Param(nameof(CooldownBars), 18)
+		_pCooldownBars = Param(nameof(CooldownBars), 18)
 			.SetNotNegative()
 			.SetDisplay("Cooldown Bars", "Closed candles to wait before another position change", "General");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 			.SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pSignalHistoryFile = Param<string>(nameof(SignalHistoryFile), (string)null).SetDisplay("SignalHistoryFile", "SignalHistoryFile", "Inputs");
+		_pSignalMaxAge = Param(nameof(SignalMaxAge), TimeSpan.FromDays(1));
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Stoch Length.</summary>
+	public int StochLength
+	{
+		get => _pStochLength.Value;
+		set => _pStochLength.Value = value;
+	}
+
+	/// <summary>Stoch K.</summary>
+	public int StochK
+	{
+		get => _pStochK.Value;
+		set => _pStochK.Value = value;
+	}
+
+	/// <summary>Stoch D.</summary>
+	public int StochD
+	{
+		get => _pStochD.Value;
+		set => _pStochD.Value = value;
+	}
+
+	/// <summary>Iv Period.</summary>
+	public int IvPeriod
+	{
+		get => _pIvPeriod.Value;
+		set => _pIvPeriod.Value = value;
+	}
+
+	/// <summary>Stop Loss.</summary>
+	public decimal StopLoss
+	{
+		get => _pStopLoss.Value;
+		set => _pStopLoss.Value = value;
+	}
+
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
+
+	/// <summary>Signal History File.</summary>
+	public string SignalHistoryFile
+	{
+		get => _pSignalHistoryFile.Value;
+		set => _pSignalHistoryFile.Value = value;
+	}
+
+	/// <summary>Signal Max Age.</summary>
+	public TimeSpan SignalMaxAge
+	{
+		get => _pSignalMaxAge.Value;
+		set => _pSignalMaxAge.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
+		ResetState();
+	}
 
-		_stochastic = null;
-		_ivSkewSma = null;
-		_currentIvSkew = 0m;
-		_avgIvSkew = 0m;
-		_prevK = null;
-		_prevHighSkew = false;
-		_prevLowSkew = false;
-		_cooldownRemaining = 0;
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_cooldown = 0;
+		_observations.Clear();
+		_observationIndex = -1;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		_stochastic = new StochasticOscillator
-		{
-			K = { Length = StochLength },
-			D = { Length = StochD },
-		};
-
-		_ivSkewSma = new SimpleMovingAverage
-		{
-			Length = IvPeriod
-		};
-
-		Indicators.Add(_stochastic);
-		Indicators.Add(_ivSkewSma);
-
+		ResetState();
+		LoadObservations();
+		_rawK = new StochasticK { Length = StochLength };
+		_k = new SimpleMovingAverage { Length = StochK };
+		_d = new SimpleMovingAverage { Length = StochD };
+		_skew = new SimpleMovingAverage { Length = IvPeriod };
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(ProcessCandle)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(2m, UnitTypes.Percent), new Unit(StopLoss, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quotes = new Subscription(DataType.Level1, Security);
+			quotes.MarketData.BuildField = field;
+			SubscribeLevel1(quotes).Start();
+		}
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _stochastic);
 			DrawOwnTrades(area);
 		}
+	}
 
-		StartProtection(
-			new Unit(2, UnitTypes.Percent),
-			new Unit(StopLoss, UnitTypes.Percent)
-		);
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
 	}
 
 	private void ProcessCandle(ICandleMessage candle)
 	{
-		if (candle.State != CandleStates.Finished)
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
-
-		SimulateIvSkew(candle);
-
-		var ivSkewSmaValue = _ivSkewSma.Process(new DecimalIndicatorValue(_ivSkewSma, _currentIvSkew, candle.OpenTime) { IsFinal = true });
-		if (!_ivSkewSma.IsFormed || ivSkewSmaValue.IsEmpty)
+		_lastTime = candle.OpenTime;
+		var rawK = CandleValue(_rawK, candle);
+		var row = ReadObservation(candle.OpenTime);
+		var mean = row is null ? 0m : NumberValue(_skew, row[1] - row[0], candle.OpenTime);
+		if (!_rawK.IsFormed)
 			return;
-
-		_avgIvSkew = ivSkewSmaValue.ToDecimal();
-
-		var stochResult = _stochastic.Process(candle);
-		if (!_stochastic.IsFormed)
+		var k = NumberValue(_k, rawK, candle.OpenTime);
+		if (!_k.IsFormed)
 			return;
-
-		if (stochResult is not StochasticOscillatorValue stochTyped || stochTyped.K is not decimal stochK)
-			return;
-
-		if (_cooldownRemaining > 0)
-			_cooldownRemaining--;
-
-		var highSkew = _currentIvSkew > _avgIvSkew;
-		var lowSkew = _currentIvSkew < _avgIvSkew;
-		var oversold = stochK < 25m;
-		var overbought = stochK > 75m;
-
-		if (_cooldownRemaining == 0 && Position == 0 && oversold && highSkew)
+		NumberValue(_d, k, candle.OpenTime);
+		if (row is null)
 		{
-			BuyMarket();
-			_cooldownRemaining = CooldownBars;
+			TradeSignals(false, false, true, true);
+			return;
 		}
-		else if (_cooldownRemaining == 0 && Position == 0 && overbought && lowSkew)
-		{
-			SellMarket();
-			_cooldownRemaining = CooldownBars;
-		}
-
-		_prevK = stochK;
-		_prevHighSkew = highSkew;
-		_prevLowSkew = lowSkew;
+		if (!_d.IsFormed || !_skew.IsFormed)
+			return;
+		var skew = row[1] - row[0];
+		TradeSignals(k < 25m && skew > mean, k > 75m && skew < mean, k >= 50m, k <= 50m);
 	}
 
-	private void SimulateIvSkew(ICandleMessage candle)
+	private void TradeSignals(bool buy, bool sell, bool closeLong, bool closeShort)
 	{
-		var range = Math.Max(candle.HighPrice - candle.LowPrice, 1m);
-		var body = candle.ClosePrice - candle.OpenPrice;
-		var rangeRatio = range / Math.Max(candle.OpenPrice, 1m);
-		var bodyRatio = body / range;
-
-		// Rising candles tend to keep skew more negative, falling candles less negative or positive.
-		_currentIvSkew = (bodyRatio * 0.2m) - Math.Min(0.15m, rangeRatio * 10m);
+		var cooling = _cooldown > 0;
+		if (cooling)
+			_cooldown--;
+		if (!CanTrade)
+			return;
+		var side = buy ? 1 : sell ? -1 : 0;
+		if (Position != 0m)
+		{
+			if (Position > 0m ? closeLong : closeShort)
+			{
+				ApplyTarget(0m);
+				_cooldown = CooldownBars;
+			}
+		}
+		else if (!cooling && side != 0)
+		{
+			ApplyTarget(side * Volume);
+			_cooldown = CooldownBars;
+		}
 	}
+
+	private void LoadObservations()
+	{
+		if (string.IsNullOrWhiteSpace(SignalHistoryFile) || !File.Exists(SignalHistoryFile) || SignalMaxAge <= TimeSpan.Zero)
+			throw new InvalidOperationException("SignalHistoryFile and a positive SignalMaxAge are required.");
+		var lines = File.ReadAllLines(SignalHistoryFile);
+		if (lines.Length < 2 || lines[0].Trim() != "PublishedAt,SecurityId,CallIv,PutIv")
+			throw new InvalidOperationException("SignalHistoryFile has an invalid header or contains no observations.");
+		var keys = new HashSet<(DateTime, string)>();
+		foreach (var line in lines.Skip(1))
+		{
+			var cells = line.Split(',').Select(x => x.Trim()).ToArray();
+			if (cells.Length != 4
+				|| !DateTime.TryParseExact(cells[0], "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var published)
+				|| published.Kind != DateTimeKind.Utc || string.IsNullOrWhiteSpace(cells[1])
+				|| !keys.Add((published, cells[1].ToUpperInvariant())))
+				throw new InvalidOperationException("SignalHistoryFile contains an invalid UTC publication or duplicate observation.");
+			var values = new decimal[2];
+			for (var i = 0; i < values.Length; i++)
+				if (!decimal.TryParse(cells[i + 2], NumberStyles.Float, CultureInfo.InvariantCulture, out values[i]))
+					throw new InvalidOperationException("SignalHistoryFile contains a nonnumeric factor.");
+			if (values[0] <= 0m || values[1] <= 0m)
+				throw new InvalidOperationException("SignalHistoryFile contains an out-of-range factor.");
+			if (string.Equals(cells[1], Security.Id, StringComparison.OrdinalIgnoreCase))
+				_observations.Add((published, values));
+		}
+		_observations.Sort((a, b) => a.published.CompareTo(b.published));
+	}
+
+	private decimal[] ReadObservation(DateTime time)
+	{
+		while (_observationIndex + 1 < _observations.Count && _observations[_observationIndex + 1].published <= time)
+			_observationIndex++;
+		if (_observationIndex < 0)
+			return null;
+		var row = _observations[_observationIndex];
+		return time - row.published <= SignalMaxAge ? row.values : null;
+	}
+
 }

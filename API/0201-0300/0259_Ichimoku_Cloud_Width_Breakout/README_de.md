@@ -1,37 +1,51 @@
-# Ichimoku-Wolkenbreiten-Ausbruch-Strategie
+# Ichimoku Cloud Width Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
- 
-Die Ichimoku-Wolkenbreiten-Ausbruch-Strategie beobachtet den Ichimoku auf starke Expansionen. Wenn die Werte über ihren durchschnittlichen Bereich hinausspringen, beginnt der Kurs oft eine neue Bewegung.
 
-Tests zeigen eine durchschnittliche jährliche Rendite von etwa 64%. Am besten funktioniert sie auf dem Forex-Markt.
+Bei ungewöhnlich breiter Ichimoku-Wolke führt ein Schlusskurs oberhalb der Wolke zum Kauf und unterhalb zum Leerverkauf. Innerhalb der Wolke wird keine Position eröffnet.
 
-Eine Position wird eröffnet, sobald der Indikator ein Band durchbricht, das aus aktuellen Daten und einem Abweichungsmultiplikator abgeleitet wird. Long- und Short-Trades sind mit einem Stop möglich.
+## Handelsregeln
 
-Dieses System eignet sich für Momentum-Trader, die frühe Ausbrüche suchen. Trades werden geschlossen, wenn der Ichimoku zur Mitte zurückkehrt. Die Standardwerte beginnen mit `TenkanPeriod` = 9.
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L / S eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
 
-## Details
+Nur neue abgeschlossene Kerzen werden verarbeitet. Indikatoren und das gesamte Statistikfenster müssen ausgebildet sein; Einstiege erfordern eine Standardabweichung ungleich null. Die Statistik enthält den aktuellen Wert und nutzt die Standardabweichung der Grundgesamtheit.
 
-- **Einstiegskriterien**: Indikator überschreitet den Durchschnitt um den Abweichungsmultiplikator.
-- **Long/Short**: Beide Richtungen.
-- **Ausstiegskriterien**: Indikator kehrt zum Durchschnitt zurück.
-- **Stops**: Ja.
-- **Standardwerte**:
-  - `TenkanPeriod` = 9
-  - `KijunPeriod` = 26
-  - `SenkouSpanBPeriod` = 52
-  - `AvgPeriod` = 20
-  - `Multiplier` = 2.0m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-  - `StopLoss` = 2.0m
-- **Filter**:
-  - Kategorie: Ausbruch
-  - Richtung: Beide
-  - Indikatoren: Ichimoku
-  - Stops: Ja
-  - Komplexität: Mittel
-  - Zeitrahmen: Kurzfristig
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+```text
+n = AvgPeriod
+k = Multiplier
+A,B = Ichimoku(TenkanPeriod, KijunPeriod, SenkouSpanBPeriod)
+x = |A - B|
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
 
+L: x > B+ ∧ C > max(A,B)
+S: x > B+ ∧ C < min(A,B)
+X_L: x ≤ μ
+X_S: x ≤ μ
+```
+
+n und k sind die unten angegebenen Fenster- und Faktorparameter.
+
+A und B sind die verschobenen Senkou-Werte des StockSharp-Ichimoku-Indikators. Innerhalb der Wolke ist kein Einstieg zulässig.
+
+Einstiege sind nur ohne bestehende Position und mit Handelserlaubnis möglich. Marktorders bringen die tatsächlich ausgeführte Position auf +Volume, -Volume oder null; eine ausstehende Order verhindert weitere Aufträge.
+
+Der Stop-Loss liegt bei `StopLoss` Prozent, das Gewinnziel bei 2 %. Der lokale Schutz berechnet die Schwellen vom Ausführungskurs aus, überwacht Geld- und Briefkurs und schließt die gesamte Position per Marktorder. Der Ausführungskurs kann vom Auslösekurs abweichen.
+
+## Standardparameter
+
+```text
+TenkanPeriod = 9
+KijunPeriod = 26
+SenkouSpanBPeriod = 52
+AvgPeriod = 20
+Multiplier = 2
+CandleType = 5 min
+StopLoss = 2.0
+```
+
+## Quellcode
+
+[C#](CS/IchimokuWidthBreakoutStrategy.cs) | [Python](PY/ichimoku_width_breakout_strategy.py)

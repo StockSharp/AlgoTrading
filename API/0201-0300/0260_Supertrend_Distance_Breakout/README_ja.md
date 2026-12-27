@@ -1,35 +1,46 @@
-# Supertrend 距離ブレイクアウト戦略
+# Supertrend Distance Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
- 
-Supertrend 距離ブレイクアウト戦略は、Supertrend の急激な拡張を観察します。読み値が平均的な範囲を超えてジャンプすると、価格はしばしば新しい動きを開始します。
 
-テストでは年平均リターン約115%を示しています。株式市場で最もよく機能します。
+Supertrend の上側と下側で距離を別々に集計します。距離がその側の通常範囲を超えたらエントリーし、平均を下回ったら決済します。
 
-インジケーターが最近のデータと偏差乗数から導かれたバンドを突き抜けると、ポジションが開きます。ストップを付けたロングとショートの両取引が可能です。
+## 売買ルール
 
-このシステムは早期ブレイクアウトを求めるモメンタムトレーダーに適しています。Supertrend が平均に戻るとトレードはクローズされます。デフォルト値は `SupertrendPeriod` = 10 から始まります。
+C、O、H、L、V は確定足の終値、始値、高値、安値、出来高です。L / S は買い / 売りの新規建て、X_L / X_S は対応する建玉の全決済です。E は実際の平均約定建値です。
 
-## 詳細
+新しい確定足のみを処理します。指標と統計窓全体の形成を待ち、標準偏差がゼロの場合は新規建てしません。統計には現在の標本を含め、母標準偏差を使います。
 
-- **エントリー条件**: インジケーターが偏差乗数分だけ平均を上回る。
-- **ロング/ショート**: 両方向。
-- **エグジット条件**: インジケーターが平均に戻る。
-- **ストップ**: はい。
-- **デフォルト値**:
-  - `SupertrendPeriod` = 10
-  - `SupertrendMultiplier` = 3m
-  - `LookbackPeriod` = 20
-  - `DeviationMultiplier` = 2m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **フィルター**:
-  - カテゴリ: ブレイクアウト
-  - 方向: 両方
-  - インジケーター: Supertrend
-  - ストップ: はい
-  - 複雑さ: 中級
-  - 時間軸: 短期
-  - 季節性: いいえ
-  - ニューラルネットワーク: いいえ
-  - ダイバージェンス: いいえ
-  - リスクレベル: 中
+```text
+n = LookbackPeriod
+k = DeviationMultiplier
+D = C - SuperTrend(SupertrendPeriod, SupertrendMultiplier)
+x+ = max(D,0)
+x− = max(-D,0)
+μ+,σ+ = mean(x+,n), SD(x+,n)
+μ−,σ− = mean(x−,n), SD(x−,n)
 
+L: D > 0 ∧ x+ > μ+ + k × σ+
+S: D < 0 ∧ x− > μ− + k × σ−
+X_L: x+ < μ+
+X_S: x− < μ−
+```
+
+n と k は以下の窓幅と倍率のパラメーターです。
+
+建玉がなく、売買が許可された場合だけ新規建てします。成行注文は実際の約定済み建玉を +Volume、-Volume、ゼロへ調整します。未完了の注文がある間は再発注しません。
+
+距離が平均を上回っている間も 2% の損切りが有効です。実際の約定価格を基準にローカルで売買気配を監視し、全数量を成行で決済します。約定価格は発動価格と異なる場合があります。
+
+## 既定のパラメーター
+
+```text
+SupertrendPeriod = 10
+SupertrendMultiplier = 3
+LookbackPeriod = 20
+DeviationMultiplier = 2
+CandleType = 5 min
+```
+
+## ソースコード
+
+[C#](CS/SupertrendDistanceBreakoutStrategy.cs) | [Python](PY/supertrend_distance_breakout_strategy.py)

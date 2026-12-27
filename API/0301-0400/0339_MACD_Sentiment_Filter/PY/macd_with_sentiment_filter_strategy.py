@@ -1,164 +1,235 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
 clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan, Math
-from StockSharp.Messages import DataType, CandleStates, Unit, UnitTypes
-from StockSharp.Algo.Indicators import MovingAverageConvergenceDivergenceSignal, MovingAverageConvergenceDivergenceSignalValue, CandleIndicatorValue
+from System import DateTimeKind, DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from System.Globalization import CultureInfo, DateTimeStyles, NumberStyles
+from System.IO import File
+from StockSharp.Algo.Indicators import *
 from StockSharp.Algo.Strategies import Strategy
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, Unit, UnitTypes
+from indicator_extensions import process_candle
 
 
 class macd_with_sentiment_filter_strategy(Strategy):
-    """
-    MACD with Sentiment Filter strategy.
-    Entry condition:
-    Long: MACD > Signal && Sentiment_Score > Threshold
-    Short: MACD < Signal && Sentiment_Score < -Threshold
-    """
-
     def __init__(self):
         super(macd_with_sentiment_filter_strategy, self).__init__()
-
-        self._macd_fast = self.Param("MacdFast", 12) \
-            .SetGreaterThanZero() \
-            .SetDisplay("MACD Fast", "Fast moving average period for MACD", "MACD Settings")
-
-        self._macd_slow = self.Param("MacdSlow", 26) \
-            .SetGreaterThanZero() \
-            .SetDisplay("MACD Slow", "Slow moving average period for MACD", "MACD Settings")
-
-        self._macd_signal = self.Param("MacdSignal", 9) \
-            .SetGreaterThanZero() \
-            .SetDisplay("MACD Signal", "Signal line period for MACD", "MACD Settings")
-
-        self._threshold = self.Param("Threshold", 0.5) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Sentiment Threshold", "Threshold for sentiment filter", "Sentiment Settings")
-
-        self._cooldown_bars = self.Param("CooldownBars", 24) \
-            .SetNotNegative() \
-            .SetDisplay("Cooldown Bars", "Closed candles to wait before another position change", "General")
-
-        self._stop_loss = self.Param("StopLoss", 2.0) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Stop Loss (%)", "Stop Loss percentage from entry price", "Risk Management")
-
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(15))) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-
-        self._sentiment_score = 0.0
-        self._prev_macd = 0.0
-        self._prev_signal = 0.0
-        self._has_previous_macd = False
-        self._cooldown_remaining = 0
-        self._macd_ind = None
+        self._pMacdFast = self.Param("MacdFast", 12).SetDisplay("Macd Fast", "Macd Fast", "Strategy")
+        self._pMacdSlow = self.Param("MacdSlow", 26).SetDisplay("Macd Slow", "Macd Slow", "Strategy")
+        self._pMacdSignal = self.Param("MacdSignal", 9).SetDisplay("Macd Signal", "Macd Signal", "Strategy")
+        self._pThreshold = self.Param("Threshold", 0.5).SetDisplay("Threshold", "Threshold", "Strategy")
+        self._pCooldownBars = self.Param("CooldownBars", 24).SetDisplay("Cooldown Bars", "Cooldown Bars", "Strategy")
+        self._pStopLoss = self.Param("StopLoss", 2.0).SetDisplay("Stop Loss", "Stop Loss", "Strategy")
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(15))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._pSignalHistoryFile = self.Param("SignalHistoryFile", None).SetDisplay("Signal History File", "Signal History File", "Strategy")
+        self._pSignalMaxAge = self.Param("SignalMaxAge", TimeSpan.FromDays(1)).SetDisplay("Signal Max Age", "Signal Max Age", "Strategy")
+        self.OrderRegistering += self._record_pending
+        self._reset_state()
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def MacdFast(self):
+        return int(self._pMacdFast.Value)
+
+    @MacdFast.setter
+    def MacdFast(self, value):
+        self._pMacdFast.Value = value
+
+    @property
+    def MacdSlow(self):
+        return int(self._pMacdSlow.Value)
+
+    @MacdSlow.setter
+    def MacdSlow(self, value):
+        self._pMacdSlow.Value = value
+
+    @property
+    def MacdSignal(self):
+        return int(self._pMacdSignal.Value)
+
+    @MacdSignal.setter
+    def MacdSignal(self, value):
+        self._pMacdSignal.Value = value
+
+    @property
+    def Threshold(self):
+        return float(self._pThreshold.Value)
+
+    @Threshold.setter
+    def Threshold(self, value):
+        self._pThreshold.Value = value
+
+    @property
+    def CooldownBars(self):
+        return int(self._pCooldownBars.Value)
+
+    @CooldownBars.setter
+    def CooldownBars(self, value):
+        self._pCooldownBars.Value = value
+
+    @property
+    def StopLoss(self):
+        return float(self._pStopLoss.Value)
+
+    @StopLoss.setter
+    def StopLoss(self, value):
+        self._pStopLoss.Value = value
+
+    @property
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    @property
+    def SignalHistoryFile(self):
+        return self._pSignalHistoryFile.Value
+
+    @SignalHistoryFile.setter
+    def SignalHistoryFile(self, value):
+        self._pSignalHistoryFile.Value = value
+
+    @property
+    def SignalMaxAge(self):
+        return self._pSignalMaxAge.Value
+
+    @SignalMaxAge.setter
+    def SignalMaxAge(self, value):
+        self._pSignalMaxAge.Value = value
 
     def GetWorkingSecurities(self):
-        return [(self.Security, self.candle_type)]
+        if self.Security is None:
+            return []
+        return [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._cooldown = 0
+        self._observations = []
+        self._observation_index = -1
+        self._previous = None
 
     def OnReseted(self):
         super(macd_with_sentiment_filter_strategy, self).OnReseted()
-        self._prev_macd = 0.0
-        self._prev_signal = 0.0
-        self._sentiment_score = 0.0
-        self._has_previous_macd = False
-        self._cooldown_remaining = 0
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(macd_with_sentiment_filter_strategy, self).OnStarted2(time)
-
-        self._macd_ind = MovingAverageConvergenceDivergenceSignal()
-        self._macd_ind.Macd.ShortMa.Length = int(self._macd_fast.Value)
-        self._macd_ind.Macd.LongMa.Length = int(self._macd_slow.Value)
-        self._macd_ind.SignalMa.Length = int(self._macd_signal.Value)
-
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.Bind(self.ProcessCandle).Start()
-
+        self._reset_state()
+        self._load_observations()
+        self._macd = MovingAverageConvergenceDivergenceSignal()
+        self._macd.Macd.ShortMa.Length = self.MacdFast
+        self._macd.Macd.LongMa.Length = self.MacdSlow
+        self._macd.SignalMa.Length = self.MacdSignal
+        subscription = self.SubscribeCandles(self.CandleType)
+        subscription.Bind(self._process_candle).Start()
+        self.StartProtection(Unit(Decimal(2), UnitTypes.Percent), Unit(Decimal(self.StopLoss), UnitTypes.Percent), useMarketOrders=True, isLocalStop=True)
+        for field in (Level1Fields.BestBidPrice, Level1Fields.BestAskPrice):
+            quotes = Subscription(DataType.Level1, self.Security)
+            quotes.MarketData.BuildField = field
+            self.SubscribeLevel1(quotes).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, self._macd_ind)
             self.DrawOwnTrades(area)
 
-        self.StartProtection(
-            takeProfit=Unit(2, UnitTypes.Percent),
-            stopLoss=Unit(float(self._stop_loss.Value), UnitTypes.Percent)
-        )
+    def _record_pending(self, order):
+        self._pending_order = order
 
-    def ProcessCandle(self, candle):
-        if candle.State != CandleStates.Finished:
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-
-        self.UpdateSentimentScore(candle)
-
-        civ = CandleIndicatorValue(self._macd_ind, candle)
-        civ.IsFinal = True
-        macd_result = self._macd_ind.Process(civ)
-
-        if not self._macd_ind.IsFormed:
+        self._last_time = candle.OpenTime
+        result = process_candle(self._macd,candle)
+        row = self._read_observation(candle.OpenTime)
+        if not self._macd.IsFormed or result.Macd is None or result.Signal is None:
             return
-
-        macd_typed = macd_result
-        macd_val = macd_typed.Macd
-        signal_val = macd_typed.Signal
-
-        if macd_val is None or signal_val is None:
+        histogram = float(result.Macd)-float(result.Signal)
+        prior = self._previous
+        self._previous = histogram
+        if row is None:
+            self._trade_signals(False,False,True,True)
             return
-
-        macd = float(macd_val)
-        signal = float(signal_val)
-
-        if self._cooldown_remaining > 0:
-            self._cooldown_remaining -= 1
-
-        if not self._has_previous_macd:
-            self._prev_macd = macd
-            self._prev_signal = signal
-            self._has_previous_macd = True
+        if prior is None:
             return
+        self._trade_signals(prior <= 0 and histogram > 0 and row[0] > self.Threshold,
+            prior >= 0 and histogram < 0 and row[0] < -self.Threshold,
+            histogram <= 0 or row[0] < 0,histogram >= 0 or row[0] > 0)
 
-        prev_macd_over_signal = self._prev_macd > self._prev_signal
-        curr_macd_over_signal = macd > signal
-
-        threshold = float(self._threshold.Value)
-        cooldown = int(self._cooldown_bars.Value)
-
-        if self._cooldown_remaining == 0 and prev_macd_over_signal != curr_macd_over_signal and self.Position == 0:
-            if curr_macd_over_signal and self._sentiment_score > threshold:
-                self.BuyMarket()
-                self._cooldown_remaining = cooldown
-            elif not curr_macd_over_signal and self._sentiment_score < -threshold:
-                self.SellMarket()
-                self._cooldown_remaining = cooldown
-
-        self._prev_macd = macd
-        self._prev_signal = signal
-
-    def UpdateSentimentScore(self, candle):
-        body_size = float(abs(candle.ClosePrice - candle.OpenPrice))
-        total_size = float(candle.HighPrice - candle.LowPrice)
-
-        if total_size == 0:
+    def _trade_signals(self,buy,sell,close_long,close_short):
+        cooling = self._cooldown > 0
+        if cooling:
+            self._cooldown -= 1
+        if not self._can_trade:
             return
+        side = 1 if buy else -1 if sell else 0
+        position = float(self.Position)
+        if not cooling and side != 0 and (position > 0)-(position < 0) != side:
+            self._apply_target(self.Volume if side > 0 else Decimal.Negate(self.Volume))
+            self._cooldown = self.CooldownBars
+            return
+        if position != 0:
+            if close_long if position > 0 else close_short:
+                self._apply_target(0)
+                self._cooldown = self.CooldownBars
+        elif not cooling and side != 0:
+            self._apply_target(self.Volume if side > 0 else Decimal.Negate(self.Volume))
+            self._cooldown = self.CooldownBars
 
-        body_ratio = body_size / total_size
-        self._sentiment_score *= 0.85
+    def _load_observations(self):
+        if not self.SignalHistoryFile or not File.Exists(self.SignalHistoryFile) or self.SignalMaxAge <= TimeSpan.Zero:
+            raise InvalidOperationException("SignalHistoryFile and a positive SignalMaxAge are required.")
+        lines = list(File.ReadAllLines(self.SignalHistoryFile))
+        if len(lines) < 2 or lines[0].strip() != "PublishedAt,SecurityId,Sentiment":
+            raise InvalidOperationException("SignalHistoryFile has an invalid header or contains no observations.")
+        keys = set()
+        for line in lines[1:]:
+            cells = [cell.strip() for cell in line.split(",")]
+            if len(cells) != 3:
+                raise InvalidOperationException("SignalHistoryFile contains an invalid row.")
+            try:
+                published = DateTime.ParseExact(cells[0],"O",CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind)
+                values = [float(Decimal.Parse(cell,NumberStyles.Float,CultureInfo.InvariantCulture)) for cell in cells[2:]]
+            except:
+                raise InvalidOperationException("SignalHistoryFile contains an invalid UTC publication or numeric factor.")
+            key = (published.Ticks,cells[1].upper())
+            if published.Kind != DateTimeKind.Utc or not cells[1] or key in keys:
+                raise InvalidOperationException("SignalHistoryFile contains an invalid UTC publication or duplicate observation.")
+            keys.add(key)
+            if values[0] < -1 or values[0] > 1:
+                raise InvalidOperationException("SignalHistoryFile contains an out-of-range factor.")
+            if cells[1].upper() == self.Security.Id.upper():
+                self._observations.append((published,values))
+        self._observations.sort(key=lambda row:row[0].Ticks)
 
-        if candle.ClosePrice > candle.OpenPrice and body_ratio > 0.7:
-            self._sentiment_score = min(self._sentiment_score + 0.25, 1.0)
-        elif candle.ClosePrice < candle.OpenPrice and body_ratio > 0.7:
-            self._sentiment_score = max(self._sentiment_score - 0.25, -1.0)
-
-        self.LogInfo("Updated sentiment score: {0}".format(self._sentiment_score))
+    def _read_observation(self,time):
+        while self._observation_index+1 < len(self._observations) and self._observations[self._observation_index+1][0] <= time:
+            self._observation_index += 1
+        if self._observation_index < 0:
+            return None
+        row = self._observations[self._observation_index]
+        return row[1] if time-row[0] <= self.SignalMaxAge else None
 
     def CreateClone(self):
         return macd_with_sentiment_filter_strategy()

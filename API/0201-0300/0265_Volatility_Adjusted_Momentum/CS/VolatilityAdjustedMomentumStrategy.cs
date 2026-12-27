@@ -1,271 +1,201 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
-using System.Linq;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Collections;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Strategy based on Momentum adjusted by volatility (ATR)
-/// Enters positions when the volatility-adjusted momentum exceeds average plus a multiple of standard deviation
-/// </summary>
+/// <summary>Volatility Adjusted Momentum strategy.</summary>
 public class VolatilityAdjustedMomentumStrategy : Strategy
 {
-	private readonly StrategyParam<int> _momentumPeriod;
-	private readonly StrategyParam<int> _atrPeriod;
-	private readonly StrategyParam<int> _lookbackPeriod;
-	private readonly StrategyParam<decimal> _deviationMultiplier;
-	private readonly StrategyParam<DataType> _candleType;
-	private readonly StrategyParam<Unit> _stopLoss;
-
+	private readonly StrategyParam<int> _pMomentumPeriod;
+	private readonly StrategyParam<int> _pAtrPeriod;
+	private readonly StrategyParam<int> _pLookbackPeriod;
+	private readonly StrategyParam<decimal> _pDeviationMultiplier;
+	private readonly StrategyParam<Unit> _pStopLoss;
+	private readonly StrategyParam<DataType> _pCandleType;
 	private Momentum _momentum;
 	private AverageTrueRange _atr;
-	
-	private decimal _momentumAtrRatio;
-	private decimal _avgRatio;
-	private decimal _stdDevRatio;
-	private decimal[] _ratios;
-	private int _currentIndex;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
+	private readonly Queue<decimal> _samples = [];
 
-	/// <summary>
-	/// Momentum period
-	/// </summary>
-	public int MomentumPeriod
-	{
-		get => _momentumPeriod.Value;
-		set => _momentumPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// ATR period
-	/// </summary>
-	public int AtrPeriod
-	{
-		get => _atrPeriod.Value;
-		set => _atrPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Lookback period for statistics calculation
-	/// </summary>
-	public int LookbackPeriod
-	{
-		get => _lookbackPeriod.Value;
-		set => _lookbackPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Standard deviation multiplier for breakout detection
-	/// </summary>
-	public decimal DeviationMultiplier
-	{
-		get => _deviationMultiplier.Value;
-		set => _deviationMultiplier.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Stop loss value
-	/// </summary>
-	public Unit StopLoss
-	{
-		get => _stopLoss.Value;
-		set => _stopLoss.Value = value;
-	}
-
-	/// <summary>
-	/// Constructor
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public VolatilityAdjustedMomentumStrategy()
 	{
-		_momentumPeriod = Param(nameof(MomentumPeriod), 14)
+		_pMomentumPeriod = Param(nameof(MomentumPeriod), 14)
 			.SetGreaterThanZero()
 			.SetDisplay("Momentum Period", "Period for Momentum indicator", "Indicator Parameters")
-			
-			.SetOptimize(10, 30, 2);
 
-		_atrPeriod = Param(nameof(AtrPeriod), 14)
+			.SetOptimize(10, 30, 2);
+		_pAtrPeriod = Param(nameof(AtrPeriod), 14)
 			.SetGreaterThanZero()
 			.SetDisplay("ATR Period", "Period for Average True Range indicator", "Indicator Parameters")
-			
-			.SetOptimize(10, 30, 2);
 
-		_lookbackPeriod = Param(nameof(LookbackPeriod), 20)
+			.SetOptimize(10, 30, 2);
+		_pLookbackPeriod = Param(nameof(LookbackPeriod), 20)
 			.SetGreaterThanZero()
 			.SetDisplay("Lookback Period", "Period for statistics calculation", "Strategy Parameters")
-			
-			.SetOptimize(10, 50, 5);
 
-		_deviationMultiplier = Param(nameof(DeviationMultiplier), 2m)
+			.SetOptimize(10, 50, 5);
+		_pDeviationMultiplier = Param(nameof(DeviationMultiplier), 2m)
 			.SetGreaterThanZero()
 			.SetDisplay("Deviation Multiplier", "Standard deviation multiplier for breakout detection", "Strategy Parameters")
-			
-			.SetOptimize(1m, 3m, 0.5m);
-			
-		_stopLoss = Param(nameof(StopLoss), new Unit(2, UnitTypes.Absolute))
-			.SetDisplay("Stop Loss", "Stop loss value in ATRs", "Risk Management");
 
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+			.SetOptimize(1m, 3m, 0.5m);
+		_pStopLoss = Param(nameof(StopLoss), new Unit(2, UnitTypes.Absolute))
+			.SetDisplay("Stop Loss", "Stop loss value in ATRs", "Risk Management");
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 			.SetDisplay("Candle Type", "Type of candles to use", "General");
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Momentum Period.</summary>
+	public int MomentumPeriod
+	{
+		get => _pMomentumPeriod.Value;
+		set => _pMomentumPeriod.Value = value;
+	}
+
+	/// <summary>Atr Period.</summary>
+	public int AtrPeriod
+	{
+		get => _pAtrPeriod.Value;
+		set => _pAtrPeriod.Value = value;
+	}
+
+	/// <summary>Lookback Period.</summary>
+	public int LookbackPeriod
+	{
+		get => _pLookbackPeriod.Value;
+		set => _pLookbackPeriod.Value = value;
+	}
+
+	/// <summary>Deviation Multiplier.</summary>
+	public decimal DeviationMultiplier
+	{
+		get => _pDeviationMultiplier.Value;
+		set => _pDeviationMultiplier.Value = value;
+	}
+
+	/// <summary>Stop Loss.</summary>
+	public Unit StopLoss
+	{
+		get => _pStopLoss.Value;
+		set => _pStopLoss.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-		_momentumAtrRatio = 0;
-		_avgRatio = 0;
-		_stdDevRatio = 0;
-		_currentIndex = 0;
-		_ratios = new decimal[LookbackPeriod];
+		ResetState();
+	}
+
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_samples.Clear();
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
+		base.OnStarted2(time);
+		ResetState();
 		_momentum = new Momentum { Length = MomentumPeriod };
 		_atr = new AverageTrueRange { Length = AtrPeriod };
-		
-		_ratios = new decimal[LookbackPeriod];
-
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(_momentum, _atr, ProcessCandle)
-			.Start();
-
-		// Setup chart visualization if available
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(0m, UnitTypes.Absolute), StopLoss, isStopTrailing: true, useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quote = new Subscription(DataType.Level1, Security);
+			quote.MarketData.BuildField = field;
+			SubscribeLevel1(quote).Start();
+		}
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _momentum);
-			DrawIndicator(area, _atr);
 			DrawOwnTrades(area);
 		}
-
-		// Set up position protection
-		StartProtection(
-			takeProfit: null, // We'll handle exits via strategy logic
-			stopLoss: StopLoss,
-			isStopTrailing: true
-		);
-
-		base.OnStarted2(time);
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal momentumValue, decimal atrValue)
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
 	{
-		// Skip unfinished candles
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		// Check if indicators are formed
-		if (!_momentum.IsFormed || !_atr.IsFormed)
-			return;
-
-		// Avoid division by zero
-		if (atrValue == 0)
-			return;
-		
-		// Calculate the momentum/ATR ratio
-		_momentumAtrRatio = momentumValue / atrValue;
-		
-		// Store ratio in array and update index
-		_ratios[_currentIndex] = _momentumAtrRatio;
-		_currentIndex = (_currentIndex + 1) % LookbackPeriod;
-		
-		// Calculate statistics once we have enough data
-		if (!IsFormedAndOnlineAndAllowTrading())
-			return;
-			
-		CalculateStatistics();
-		
-		// Trading logic
-		if (Math.Abs(_avgRatio) > 0)  // Avoid division by zero
-		{
-			// Long signal: momentum/ATR ratio exceeds average + k*stddev (we don't have a long position)
-			if (_momentumAtrRatio > _avgRatio + DeviationMultiplier * _stdDevRatio && Position <= 0)
-			{
-				// Cancel existing orders
-				CancelActiveOrders();
-				
-				// Enter long position
-				var volume = Volume + Math.Abs(Position);
-				BuyMarket(volume);
-				
-				LogInfo($"Long signal: Momentum/ATR {_momentumAtrRatio} > Avg {_avgRatio} + {DeviationMultiplier}*StdDev {_stdDevRatio}");
-			}
-			// Short signal: momentum/ATR ratio falls below average - k*stddev (we don't have a short position)
-			else if (_momentumAtrRatio < _avgRatio - DeviationMultiplier * _stdDevRatio && Position >= 0)
-			{
-				// Cancel existing orders
-				CancelActiveOrders();
-				
-				// Enter short position
-				var volume = Volume + Math.Abs(Position);
-				SellMarket(volume);
-				
-				LogInfo($"Short signal: Momentum/ATR {_momentumAtrRatio} < Avg {_avgRatio} - {DeviationMultiplier}*StdDev {_stdDevRatio}");
-			}
-			
-			// Exit conditions - when momentum/ATR ratio returns to average
-			if (Position > 0 && _momentumAtrRatio < _avgRatio)
-			{
-				// Exit long position
-				SellMarket(Math.Abs(Position));
-				LogInfo($"Exit long: Momentum/ATR {_momentumAtrRatio} < Avg {_avgRatio}");
-			}
-			else if (Position < 0 && _momentumAtrRatio > _avgRatio)
-			{
-				// Exit short position
-				BuyMarket(Math.Abs(Position));
-				LogInfo($"Exit short: Momentum/ATR {_momentumAtrRatio} > Avg {_avgRatio}");
-			}
-		}
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
 	}
-	
-	private void CalculateStatistics()
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
 	{
-		// Reset statistics
-		_avgRatio = 0;
-		decimal sumSquaredDiffs = 0;
-		
-		// Calculate average
-		for (int i = 0; i < LookbackPeriod; i++)
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		var momentum = CandleValue(_momentum, candle);
+		var atr = CandleValue(_atr, candle);
+		if (!_momentum.IsFormed || !_atr.IsFormed || atr <= 0m)
+			return;
+		var indicatorValue = momentum / atr;
+		var value = indicatorValue;
+		_samples.Enqueue(value);
+		if (_samples.Count > LookbackPeriod)
+			_samples.Dequeue();
+		if (_samples.Count < LookbackPeriod)
+			return;
+		var mean = _samples.Average();
+		var sd = (decimal)Math.Sqrt((double)_samples.Average(v => (v - mean) * (v - mean)));
+		var lower = mean - DeviationMultiplier * sd;
+		var upper = mean + DeviationMultiplier * sd;
+		if (!CanTrade)
+			return;
+		if (Position != 0m)
 		{
-			_avgRatio += _ratios[i];
+			if (Position > 0m ? value <= mean : value >= mean)
+			{
+				ApplyTarget(0m);
+			}
+			return;
 		}
-		_avgRatio /= LookbackPeriod;
-		
-		// Calculate standard deviation
-		for (int i = 0; i < LookbackPeriod; i++)
-		{
-			decimal diff = _ratios[i] - _avgRatio;
-			sumSquaredDiffs += diff * diff;
-		}
-		
-		_stdDevRatio = (decimal)Math.Sqrt((double)(sumSquaredDiffs / LookbackPeriod));
+		if (sd <= 0m)
+			return;
+		var side = value > 0m && value > upper ? 1 : value < 0m && value < lower ? -1 : 0;
+		if (side == 0)
+			return;
+		ApplyTarget(side * Volume);
 	}
 }

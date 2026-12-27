@@ -1,25 +1,34 @@
 # Estrategia de Reversión a Corto Plazo en Futuros
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-La estrategia **Reversión a Corto Plazo en Futuros** busca la reversión a la media en contratos de futuros. Cada día la estrategia identifica los contratos con el peor retorno durante la semana anterior y los compra, mientras vende los que más subieron, esperando un retroceso.
+## Reglas de negociación
 
-Las operaciones se mantienen durante unos días antes de cerrarse en la siguiente señal.
+Se compran las K puntuaciones mayores y se venden cortas las K menores, con Capital/(2K) por posición. Los grupos no se solapan; todos los empates producen objetivo nulo. Se mantiene hasta la próxima decisión programada, sin stops ni objetivos ocultos.
 
-## Detalles
-- **Criterios de entrada**: Clasificación diaria por retorno de la semana anterior.
-- **Largo/Corto**: Ambos.
-- **Criterios de salida**: Posiciones cerradas tras un corto período de tenencia o cuando el ranking se actualiza.
-- **Stops**: Se puede aplicar un stop basado en volatilidad.
-- **Valores predeterminados**:
-  - `CandleType = TimeSpan.FromMinutes(5).TimeFrame()`
-- **Filtros**:
-  - Categoría: Reversión a la media
-  - Dirección: Ambos
-  - Indicadores: Basados en precio
-  - Stops: Sí
-  - Complejidad: Básico
-  - Marco temporal: Corto plazo
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Medio
+Diaria; las señales solo usan cierres de fechas anteriores.
+
+```text
+score = -(C_d / C_d[-LookbackPeriod] - 1); L = top(K, score); S = bottom(K, score)
+```
+
+Todos los instrumentos distintos necesitan velas terminadas con la misma apertura. C_d es el último cierre de una fecha UTC anterior; se excluye el día actual de las puntuaciones históricas. Los empates se resuelven por ID. Capital es un presupuesto bruto fijo en la moneda común; MinTradeUsd requiere precios compatibles con USD. Se redondea al paso nativo; ajustes pequeños se omiten, la liquidación completa evita el mínimo y las ventas preceden a las compras. Se contabilizan ejecuciones reales y todas las órdenes pendientes.
+
+`C_d[-n]` es el cierre de n sesiones antes de `C_d`. Un contrato de futuros lineal vale el precio actual multiplicado por `Security.Multiplier` (1 si falta). Se divide el presupuesto de cada posición por ese valor y se redondea hacia abajo al paso de volumen. `MinTradeUsd` usa el mismo multiplicador.
+
+## Parámetros predeterminados
+
+| Parámetro | Predeterminado |
+|---|---|
+| `LookbackPeriod` | `5` |
+| `CandleType` | `5 min` |
+| `Universe` | `[]` |
+| `K` | `1` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Datos y ejecución
+
+[C#](CS/ShortTermReversalFuturesStrategy.cs) · [Python](PY/short_term_reversal_futures_strategy.py)
+
+Son reglas ejecutables, no una promesa de rentabilidad. Las pruebas de calendario trasladan velas completas del archivo BTC/TON a fechas explícitas para validar la mecánica; no representan rendimientos históricos de acciones, fondos, divisas, materias primas ni anuncios.

@@ -1,32 +1,58 @@
-# Estratégia MACD com Filtro de Sentimento
+# MACD Sentiment Filter
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
- 
-A estratégia **MACD Sentiment Filter** é baseada em MACD com filtro de sentimento.
 
-Os sinais são acionados quando os indicadores confirmam entradas filtradas em dados intradiários (15m). Isso torna o método adequado para traders ativos.
+O cruzamento de zero do histograma MACD só abre posição se o sentimento publicado superar o limite na mesma direção.
 
-Os stops dependem de múltiplos de ATR e fatores como MacdFast, MacdSlow. Ajuste esses valores padrão para equilibrar risco e recompensa.
+## Regras de negociação
 
-## Detalhes
-- **Critérios de entrada**: consulte a implementação para as condições dos indicadores.
-- **Comprado/Vendido**: Ambos os direções.
-- **Critérios de saída**: sinal oposto ou lógica de stop.
-- **Stops**: Sim, usando cálculos baseados em indicadores.
-- **Valores padrão**:
-  - `MacdFast = 12`
-  - `MacdSlow = 26`
-  - `MacdSignal = 9`
-  - `Threshold = 0.5m`
-  - `StopLoss = 2m`
-  - `CandleType = TimeSpan.FromMinutes(15).TimeFrame()`
-- **Filtros**:
-  - Categoria: Seguidor de tendência
-  - Direção: Ambos
-  - Indicadores: Múltiplos indicadores
-  - Stops: Sim
-  - Complexidade: Intermediário
-  - Período: Intradiário (15m)
-  - Sazonalidade: Não
-  - Redes neurais: Não
-  - Divergência: Não
-  - Nível de risco: Médio
+C, O, H, L e V são fechamento, abertura, máxima, mínima e volume da vela concluída. L_entry / S_entry abrem compras / vendas; X_L / X_S encerram toda a posição correspondente. E é o preço médio real de entrada.
+
+Somente novas velas concluídas são processadas. Todos os indicadores e janelas estatísticas secundárias devem estar formados. SMA e SD incluem a amostra atual; SD é o desvio padrão populacional. Velas repetidas ou antigas são ignoradas.
+
+```text
+h=MACD(MacdFast,MacdSlow)-EMA(MACD,MacdSignal)
+s=published Sentiment
+
+L_entry: h[t-1] <= 0 AND h > 0 AND s > Threshold
+S_entry: h[t-1] >= 0 AND h < 0 AND s < -Threshold
+X_L: h <= 0 OR s < 0
+X_S: h >= 0 OR s > 0
+```
+
+Forneça SignalHistoryFile com o cabeçalho CSV abaixo. PublishedAt usa UTC no formato .NET O, com sete casas fracionárias e Z. Só vale a última publicação não posterior a OpenTime e com idade máxima SignalMaxAge. Sentiment fica em [-1,1], IV é positiva, OI e razões put/call são não negativos. Linhas inválidas ou pares instrumento/publicação duplicados impedem a inicialização. Dados ausentes ou antigos bloqueiam entradas e encerram posições; fatores não são simulados de OHLC.
+
+```csv
+PublishedAt,SecurityId,Sentiment
+```
+
+Um sinal contrário elegível reverte toda a posição executada para o alvo Volume oposto com uma ordem a mercado. Caso contrário, as regras de saída zeram a posição. Ordens pendentes bloqueiam novos envios; entradas exigem permissão para negociar.
+
+Após uma ordem de sinal, CooldownBars bloqueia novas entradas por esse número de amostras formadas seguintes. As saídas por sinal e a proteção nativa continuam ativas na pausa.
+
+`CooldownBars`
+
+A proteção local usa o preço real de entrada, monitora as ofertas de compra e venda e encerra toda a posição a mercado. O preço de execução pode diferir do gatilho.
+
+```text
+SL = StopLoss %
+TP = 2%
+```
+
+## Parâmetros padrão
+
+| Parâmetro | Valor |
+|---|---|
+| `MacdFast` | `12` |
+| `MacdSlow` | `26` |
+| `MacdSignal` | `9` |
+| `Threshold` | `0.5m` |
+| `CooldownBars` | `24` |
+| `StopLoss` | `2m` |
+| `CandleType` | `TimeSpan.FromMinutes(15).TimeFrame()` |
+| `SignalHistoryFile` | `(string)null` |
+| `SignalMaxAge` | `TimeSpan.FromDays(1)` |
+
+## Código-fonte
+
+[C#](CS/MacdWithSentimentFilterStrategy.cs) | [Python](PY/macd_with_sentiment_filter_strategy.py)

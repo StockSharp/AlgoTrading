@@ -1,209 +1,169 @@
 import clr
 
 clr.AddReference("StockSharp.Messages")
+clr.AddReference("StockSharp.BusinessEntities")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
 
-from System import TimeSpan, Math
-from StockSharp.Messages import DataType, Unit, UnitTypes, CandleStates
-from StockSharp.Algo.Indicators import Ichimoku, SimpleMovingAverage
+from System import DateTime, DateTimeKind, TimeSpan, Decimal, Math, ValueTuple, InvalidOperationException
+from System.Globalization import CultureInfo
+from StockSharp.Messages import DataType, CandleStates, OrderStates, Unit, UnitTypes, Level1Fields
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Algo.Indicators import Ichimoku
 from StockSharp.Algo.Strategies import Strategy
-from datatype_extensions import *
-from indicator_extensions import *
+from indicator_extensions import process_candle
 
 
 class ichimoku_width_breakout_strategy(Strategy):
-    """
-    Strategy that trades on Ichimoku Cloud width breakouts.
-    When Ichimoku Cloud width increases significantly above its average,
-    it enters position in the direction determined by price location relative to the cloud.
-    """
-
     def __init__(self):
         super(ichimoku_width_breakout_strategy, self).__init__()
-
-        self._tenkanPeriod = self.Param("TenkanPeriod", 9) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Tenkan Period", "Period for Tenkan-sen line", "Indicators") \
-            .SetCanOptimize(True) \
-            .SetOptimize(5, 20, 1)
-
-        self._kijunPeriod = self.Param("KijunPeriod", 26) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Kijun Period", "Period for Kijun-sen line", "Indicators") \
-            .SetCanOptimize(True) \
-            .SetOptimize(20, 40, 2)
-
-        self._senkouSpanBPeriod = self.Param("SenkouSpanBPeriod", 52) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Senkou Span B Period", "Period for Senkou Span B line", "Indicators") \
-            .SetCanOptimize(True) \
-            .SetOptimize(40, 80, 4)
-
-        self._avgPeriod = self.Param("AvgPeriod", 20) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Average Period", "Period for cloud width average calculation", "Indicators") \
-            .SetCanOptimize(True) \
-            .SetOptimize(10, 50, 5)
-
-        self._multiplier = self.Param("Multiplier", 2.0) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Multiplier", "Standard deviation multiplier for breakout detection", "Indicators") \
-            .SetCanOptimize(True) \
-            .SetOptimize(1.0, 3.0, 0.5)
-
-        self._candleType = self.Param("CandleType", tf(5)) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-
-        self._stopLoss = self.Param("StopLoss", 2.0) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Stop Loss %", "Stop Loss percentage", "Risk Management") \
-            .SetCanOptimize(True) \
-            .SetOptimize(1.0, 5.0, 0.5)
-
-        self._ichimoku = None
-        self._widthAverage = None
+        self._pTenkanPeriod = self.Param("TenkanPeriod", 9).SetDisplay("Tenkan Period", "Tenkan Period", "Strategy")
+        self._pKijunPeriod = self.Param("KijunPeriod", 26).SetDisplay("Kijun Period", "Kijun Period", "Strategy")
+        self._pSenkouSpanBPeriod = self.Param("SenkouSpanBPeriod", 52).SetDisplay("Senkou Span BPeriod", "Senkou Span BPeriod", "Strategy")
+        self._pAvgPeriod = self.Param("AvgPeriod", 20).SetDisplay("Avg Period", "Avg Period", "Strategy")
+        self._pMultiplier = self.Param("Multiplier", 2.0).SetDisplay("Multiplier", "Multiplier", "Strategy")
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._pStopLoss = self.Param("StopLoss", 2.0).SetDisplay("Stop Loss", "Stop Loss", "Strategy")
+        self._reset_state()
+        self.OrderRegistering += self._record_pending
 
     @property
     def TenkanPeriod(self):
-        return self._tenkanPeriod.Value
+        return self._pTenkanPeriod.Value
 
     @TenkanPeriod.setter
     def TenkanPeriod(self, value):
-        self._tenkanPeriod.Value = value
+        self._pTenkanPeriod.Value = value
 
     @property
     def KijunPeriod(self):
-        return self._kijunPeriod.Value
+        return self._pKijunPeriod.Value
 
     @KijunPeriod.setter
     def KijunPeriod(self, value):
-        self._kijunPeriod.Value = value
+        self._pKijunPeriod.Value = value
 
     @property
     def SenkouSpanBPeriod(self):
-        return self._senkouSpanBPeriod.Value
+        return self._pSenkouSpanBPeriod.Value
 
     @SenkouSpanBPeriod.setter
     def SenkouSpanBPeriod(self, value):
-        self._senkouSpanBPeriod.Value = value
+        self._pSenkouSpanBPeriod.Value = value
 
     @property
     def AvgPeriod(self):
-        return self._avgPeriod.Value
+        return self._pAvgPeriod.Value
 
     @AvgPeriod.setter
     def AvgPeriod(self, value):
-        self._avgPeriod.Value = value
+        self._pAvgPeriod.Value = value
 
     @property
     def Multiplier(self):
-        return self._multiplier.Value
+        return float(self._pMultiplier.Value)
 
     @Multiplier.setter
     def Multiplier(self, value):
-        self._multiplier.Value = value
+        self._pMultiplier.Value = value
 
     @property
     def CandleType(self):
-        return self._candleType.Value
+        return self._pCandleType.Value
 
     @CandleType.setter
     def CandleType(self, value):
-        self._candleType.Value = value
+        self._pCandleType.Value = value
 
     @property
     def StopLoss(self):
-        return self._stopLoss.Value
+        return float(self._pStopLoss.Value)
 
     @StopLoss.setter
     def StopLoss(self, value):
-        self._stopLoss.Value = value
+        self._pStopLoss.Value = value
 
     def GetWorkingSecurities(self):
-        return [(self.Security, self.CandleType)]
+        return [] if self.Security is None else [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._samples = []
 
     def OnReseted(self):
         super(ichimoku_width_breakout_strategy, self).OnReseted()
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(ichimoku_width_breakout_strategy, self).OnStarted2(time)
-
-        # Create indicators
-        self._ichimoku = Ichimoku()
-        self._ichimoku.Tenkan.Length = self.TenkanPeriod
-        self._ichimoku.Kijun.Length = self.KijunPeriod
-        self._ichimoku.SenkouB.Length = self.SenkouSpanBPeriod
-
-        self._widthAverage = SimpleMovingAverage()
-        self._widthAverage.Length = self.AvgPeriod
-
-        # Create subscription
+        self._reset_state()
+        self._cloud = Ichimoku()
+        self._cloud.Tenkan.Length = self.TenkanPeriod
+        self._cloud.Kijun.Length = self.KijunPeriod
+        self._cloud.SenkouB.Length = self.SenkouSpanBPeriod
         subscription = self.SubscribeCandles(self.CandleType)
-
-        # Bind Ichimoku
-        subscription.BindEx(self._ichimoku, self.ProcessIchimoku).Start()
-
-        # Enable stop loss protection
-        self.StartProtection(
-            takeProfit=Unit(2, UnitTypes.Percent),
-            stopLoss=Unit(self.StopLoss, UnitTypes.Percent)
-        )
-
-        # Create chart area for visualization
+        subscription.Bind(self._process_candle).Start()
+        self.StartProtection(Unit(Decimal(2), UnitTypes.Percent), Unit(Decimal(self.StopLoss), UnitTypes.Percent), useMarketOrders=True, isLocalStop=True)
+        for field in (Level1Fields.BestBidPrice, Level1Fields.BestAskPrice):
+            quote = Subscription(DataType.Level1, self.Security)
+            quote.MarketData.BuildField = field
+            self.SubscribeLevel1(quote).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, self._ichimoku)
             self.DrawOwnTrades(area)
 
-    def ProcessIchimoku(self, candle, ichimoku_value):
-        if candle.State != CandleStates.Finished:
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-
-        if not ichimoku_value.IsFinal:
+        self._last_time = candle.OpenTime
+        cloud = process_candle(self._cloud, candle)
+        if not self._cloud.IsFormed or cloud.SenkouA is None or cloud.SenkouB is None:
             return
-
-        # Get Ichimoku values
-        tenkan = ichimoku_value.Tenkan
-        kijun = ichimoku_value.Kijun
-        senkou_a = ichimoku_value.SenkouA
-        senkou_b = ichimoku_value.SenkouB
-
-        if tenkan is None or kijun is None or senkou_a is None or senkou_b is None:
+        span_a, span_b = float(cloud.SenkouA), float(cloud.SenkouB)
+        cloud_low, cloud_high = min(span_a, span_b), max(span_a, span_b)
+        indicator_value = abs(span_a-span_b)
+        value = indicator_value
+        self._samples.append(value)
+        if len(self._samples) > self.AvgPeriod:
+            self._samples.pop(0)
+        if len(self._samples) < self.AvgPeriod:
             return
-
-        tenkan = float(tenkan)
-        kijun = float(kijun)
-        senkou_a = float(senkou_a)
-        senkou_b = float(senkou_b)
-
-        # Calculate Cloud width
-        width = abs(senkou_a - senkou_b)
-
-        # Process width through average
-        avg_result = process_float(self._widthAverage, width, candle.ServerTime, True)
-        avg_width = float(avg_result)
-
-        # Skip if indicators are not formed yet
-        if not self._ichimoku.IsFormed or not self._widthAverage.IsFormed:
+        mean = sum(self._samples)/len(self._samples)
+        sd = Math.Sqrt(sum((v-mean)**2 for v in self._samples)/len(self._samples))
+        upper = mean+self.Multiplier*sd
+        if not self._can_trade:
             return
+        if self.Position != 0:
+            if value <= mean:
+                self._apply_target(0)
+            return
+        if sd <= 0:
+            return
+        side = (1 if float(candle.ClosePrice) > cloud_high else -1 if float(candle.ClosePrice) < cloud_low else 0) if value > upper else 0
+        if side == 0:
+            return
+        self._apply_target(self.Volume if side > 0 else Decimal.Negate(self.Volume))
 
-        # Cloud width breakout detection
-        if width > avg_width * self.Multiplier and self.Position == 0:
-            # Determine trade direction based on price relative to cloud
-            upper_cloud = max(senkou_a, senkou_b)
-            lower_cloud = min(senkou_a, senkou_b)
-
-            close_price = float(candle.ClosePrice)
-            bullish = close_price > upper_cloud
-            bearish = close_price < lower_cloud
-
-            if bullish:
-                self.BuyMarket()
-            elif bearish:
-                self.SellMarket()
+    def _record_pending(self, order):
+        self._pending_order = order
 
     def CreateClone(self):
         return ichimoku_width_breakout_strategy()

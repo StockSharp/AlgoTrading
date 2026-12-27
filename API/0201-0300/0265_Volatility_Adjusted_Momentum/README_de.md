@@ -1,36 +1,47 @@
-# Volatilitätsbereinigtes Momentum
+# Volatility Adjusted Momentum
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
- 
-Die Volatilitätsbereinigte-Momentum-Strategie überwacht die Volatilität auf schnelle Expansionen. Wenn die Werte über ihren durchschnittlichen Bereich hinausspringen, beginnt der Kurs oft eine neue Bewegung.
 
-Tests zeigen eine durchschnittliche jährliche Rendite von etwa 130%. Am besten funktioniert sie auf dem Aktienmarkt.
+Die Preisänderung wird durch den ATR geteilt. So misst die Strategie die Bewegung im Verhältnis zur jüngsten Volatilität und steigt in Ausbruchsrichtung ein.
 
-Eine Position wird eröffnet, sobald der Indikator ein Band durchbricht, das aus aktuellen Daten und einem Abweichungsmultiplikator abgeleitet wird. Long- und Short-Trades sind mit einem Stop möglich.
+## Handelsregeln
 
-Dieses System eignet sich für Momentum-Trader, die frühe Ausbrüche suchen. Trades werden geschlossen, wenn die Volatilität zur Mitte zurückkehrt. Die Standardwerte beginnen mit `MomentumPeriod` = 14.
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L / S eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
 
-## Details
+Nur neue abgeschlossene Kerzen werden verarbeitet. Indikatoren und das gesamte Statistikfenster müssen ausgebildet sein; Einstiege erfordern eine Standardabweichung ungleich null. Die Statistik enthält den aktuellen Wert und nutzt die Standardabweichung der Grundgesamtheit.
 
-- **Einstiegskriterien**: Indikator überschreitet den Durchschnitt um den Abweichungsmultiplikator.
-- **Long/Short**: Beide Richtungen.
-- **Ausstiegskriterien**: Indikator kehrt zum Durchschnitt zurück.
-- **Stops**: Ja.
-- **Standardwerte**:
-  - `MomentumPeriod` = 14
-  - `AtrPeriod` = 14
-  - `LookbackPeriod` = 20
-  - `DeviationMultiplier` = 2m
-  - `StopLoss` = new Unit(2
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **Filter**:
-  - Kategorie: Ausbruch
-  - Richtung: Beide
-  - Indikatoren: Volatilität
-  - Stops: Ja
-  - Komplexität: Mittel
-  - Zeitrahmen: Kurzfristig
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+```text
+n = LookbackPeriod
+k = DeviationMultiplier
+x[t] = (C[t] - C[t−MomentumPeriod]) / ATR(AtrPeriod)
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
 
+L: x > 0 ∧ x > B+
+S: x < 0 ∧ x < B−
+X_L: x ≤ μ
+X_S: x ≥ μ
+```
+
+n und k sind die unten angegebenen Fenster- und Faktorparameter.
+
+Einstiege sind nur ohne bestehende Position und mit Handelserlaubnis möglich. Marktorders bringen die tatsächlich ausgeführte Position auf +Volume, -Volume oder null; eine ausstehende Order verhindert weitere Aufträge.
+
+Der Trailing-Stop folgt bei Longpositionen dem Höchstkurs seit Einstieg und bei Shortpositionen dem Tiefstkurs. `StopLoss` beträgt standardmäßig 2 Preiseinheiten und lässt sich auch in Prozent angeben. Bei Auslösung wird die gesamte Position zum Marktpreis geschlossen.
+
+## Standardparameter
+
+```text
+MomentumPeriod = 14
+AtrPeriod = 14
+LookbackPeriod = 20
+DeviationMultiplier = 2
+StopLoss = new Unit(2, UnitTypes.Absolute)
+CandleType = 5 min
+```
+
+## Quellcode
+
+[C#](CS/VolatilityAdjustedMomentumStrategy.cs) | [Python](PY/volatility_adjusted_momentum_strategy.py)

@@ -44,6 +44,439 @@ using DisplayAttribute = System.ComponentModel.DataAnnotations.DisplayAttribute;
 public abstract partial class StrategyTests
 {
 
+	[TestMethod, TestCategory("Shard03"), DataRow(0), DataRow(1)]
+	public async Task S0339_PublishedInputsDriveIndependentSignals(int mode)
+		=> await CheckCompositeExternalTargets("0339_MACD_Sentiment_Filter", mode);
+
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0342_PublishedInputsDriveIndependentSignals(int mode)
+		=> await CheckCompositeExternalTargets("0342_Donchian_Sentiment_Spike", mode);
+
+	[TestMethod, TestCategory("Shard03"), DataRow(0), DataRow(1)]
+	public async Task S0347_PublishedInputsDriveIndependentSignals(int mode)
+		=> await CheckCompositeExternalTargets("0347_RSI_Option_Open_Interest", mode);
+
+	[TestMethod, TestCategory("Shard04"), DataRow(0), DataRow(1)]
+	public async Task S0348_PublishedInputsDriveIndependentSignals(int mode)
+		=> await CheckCompositeExternalTargets("0348_Stochastic_Implied_Volatility_Skew", mode);
+
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0349_PublishedInputsDriveIndependentSignals(int mode)
+		=> await CheckCompositeExternalTargets("0349_ADX_Sentiment_Momentum", mode);
+
+	private static string[] CompositeSignalColumns(string id) => id switch
+	{
+		"0347" => ["CallOpenInterest", "PutOpenInterest"],
+		"0348" => ["CallIv", "PutIv"],
+		_ => ["Sentiment"],
+	};
+
+	private async Task CheckCompositeExternalTargets(string key, int mode)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(5), 7, true);
+		var data = fixture.data;
+		data.Primary.PriceStep = .0001m;
+		data.Primary.Decimals = 4;
+		await SaveContractCandles(data, TimeSpan.FromMinutes(5), fixture.bars);
+		var bars = fixture.bars;
+		var n = bars.Length;
+		var id = key[..4];
+		var prices = bars.Select(b => b.close).ToArray();
+		var raw = bars.Select(b => (b.high, b.low, b.close)).ToArray();
+		var rsi = BatchRsi(prices, 14);
+		var columns = CompositeSignalColumns(id);
+		// Declared exogenous mechanics observations; the price/volume archive is never fabricated.
+		var observations = Enumerable.Range(0, n).Select(i => new[]
+		{
+			id == "0347" ? 100m + (i % 11 == 0 ? 1000m : 0m) :
+			id == "0348" ? .2m :
+			(i / (mode == 0 ? 13 : 9)) % 2 == 0 ? .9m : -.9m,
+			id == "0347" ? 100m + (i % 7 == 0 ? 1000m : 0m) : .2m + (i % 13) / 100m,
+		}).ToArray();
+		var csv = new List<string> { "PublishedAt,SecurityId," + string.Join(",", columns) };
+		for (var i = 0; i < n; i++)
+			csv.Add($"{bars[i].time:O},{data.Primary.Id}," + string.Join(",", observations[i].Take(columns.Length).Select(v => v.ToString(CultureInfo.InvariantCulture))));
+		// An unrelated security and a future publication must never replace the eligible input.
+		csv.Add($"{bars[0].time:O},OTHER@BNBFT," + string.Join(",", columns.Select(_ => ".75")));
+		csv.Add($"{bars[^1].time.AddDays(2):O},{data.Primary.Id}," + string.Join(",", columns.Select(_ => ".75")));
+		var file = WritePortfolioCsv(csv);
+		var config = new List<(string name, object value)> { ("SignalHistoryFile", file), ("SignalMaxAge", TimeSpan.FromDays(1)), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()) };
+		var ready = new bool[n];
+		var buy = new bool[n];
+		var sell = new bool[n];
+		var closeBuy = new bool[n];
+		var closeSell = new bool[n];
+		var cooldown = 3;
+		var reverse = true;
+		var stop = .5m;
+		if (id is "0347" or "0348" or "0349")
+			stop = 1m;
+		var period = mode == 0 ? 20 : 10;
+		var multiplier = mode == 0 ? .5m : 1m;
+		if (id == "0347")
+			multiplier = mode == 0 ? 1m : 1.5m;
+		var signal = observations.Select(row => (decimal?)row[0]).ToArray();
+		switch (id)
+		{
+			case "0339":
+				config.AddRange([("Threshold", .5m), ("CooldownBars", cooldown), ("StopLoss", stop)]);
+				var macd = BatchEma(prices, 12).Zip(BatchEma(prices, 26), (a, b) => a - b).ToArray();
+				var histogram = macd.Zip(SelectedEma(macd, 9), (a, b) => a - b).ToArray();
+				for (var i = 1; i < n; i++)
+				{
+					if (histogram[i] is not decimal value || histogram[i - 1] is not decimal prior)
+						continue;
+					ready[i] = true;
+					buy[i] = prior <= 0m && value > 0m && signal[i] > .5m;
+					sell[i] = prior >= 0m && value < 0m && signal[i] < -.5m;
+					closeBuy[i] = value <= 0m || signal[i] < 0m;
+					closeSell[i] = value >= 0m || signal[i] > 0m;
+				}
+				break;
+			case "0342":
+				config.AddRange([("SentimentPeriod", period), ("SentimentMultiplier", multiplier), ("DonchianPeriod", period), ("StopLoss", stop)]);
+				cooldown = 0;
+				var mean = FortySma(signal, period);
+				for (var i = period; i < n; i++)
+				{
+					var sd = FortyDeviation(signal.Skip(i - period + 1).Take(period).Select(v => v.Value));
+					var high = bars.Skip(i - period).Take(period).Max(b => b.high);
+					var low = bars.Skip(i - period).Take(period).Min(b => b.low);
+					ready[i] = true;
+					buy[i] = prices[i] > high && signal[i] > mean[i] + multiplier * sd;
+					sell[i] = prices[i] < low && signal[i] < mean[i] - multiplier * sd;
+					closeBuy[i] = prices[i] < (high + low) / 2m || signal[i] < 0m;
+					closeSell[i] = prices[i] > (high + low) / 2m || signal[i] > 0m;
+				}
+				break;
+			case "0347":
+				config.AddRange([("OiPeriod", period), ("OiDeviationFactor", multiplier), ("CooldownBars", cooldown), ("StopLoss", stop)]);
+				var calls = observations.Select(row => (decimal?)row[0]).ToArray();
+				var puts = observations.Select(row => (decimal?)row[1]).ToArray();
+				var callMean = FortySma(calls, period);
+				var putMean = FortySma(puts, period);
+				var wasCall = false;
+				var wasPut = false;
+				for (var i = 1; i < n; i++)
+				{
+					if (i < period - 1 || rsi[i] is null || rsi[i - 1] is null)
+						continue;
+					var callSd = FortyDeviation(calls.Skip(i - period + 1).Take(period).Select(v => v.Value));
+					var putSd = FortyDeviation(puts.Skip(i - period + 1).Take(period).Select(v => v.Value));
+					var call = calls[i] > callMean[i] + multiplier * callSd;
+					var put = puts[i] > putMean[i] + multiplier * putSd;
+					ready[i] = true;
+					buy[i] = rsi[i - 1] >= 35m && rsi[i] < 35m && call && !wasCall;
+					sell[i] = rsi[i - 1] <= 65m && rsi[i] > 65m && put && !wasPut;
+					closeBuy[i] = rsi[i] >= 52m;
+					closeSell[i] = rsi[i] <= 48m;
+					wasCall = call;
+					wasPut = put;
+				}
+				break;
+			case "0348":
+				config.AddRange([("IvPeriod", period), ("CooldownBars", cooldown), ("StopLoss", stop)]);
+				var skew = observations.Select(row => (decimal?)(row[1] - row[0])).ToArray();
+				var skewMean = FortySma(skew, period);
+				var k = SelectedStochastic(raw, 14, 3);
+				var d = FortySma(k, 3);
+				reverse = false;
+				for (var i = 0; i < n; i++)
+				{
+					if (d[i] is null || skewMean[i] is null)
+						continue;
+					ready[i] = true;
+					buy[i] = k[i] < 25m && skew[i] > skewMean[i];
+					sell[i] = k[i] > 75m && skew[i] < skewMean[i];
+					closeBuy[i] = k[i] >= 50m;
+					closeSell[i] = k[i] <= 50m;
+				}
+				break;
+			case "0349":
+				config.AddRange([("SentimentPeriod", 5), ("AdxPeriod", 14), ("AdxThreshold", 15m), ("CooldownBars", cooldown), ("StopLoss", stop)]);
+				var adx = new AverageDirectionalIndex { Length = 14 };
+				decimal? previousPlus = null, previousMinus = null;
+				for (var i = 0; i < n; i++)
+				{
+					var output = (AverageDirectionalIndexValue)adx.Process(TwentyCandle(data.Primary, bars[i]));
+					if (i < 5 || !adx.IsFormed || output.MovingAverage is not decimal strength || output.Dx.Plus is not decimal plus || output.Dx.Minus is not decimal minus)
+						continue;
+					var momentum = signal[i] - signal[i - 5];
+					ready[i] = previousPlus is not null;
+					buy[i] = strength >= 15m && previousPlus <= previousMinus && plus > minus && momentum > 0m;
+					sell[i] = strength >= 15m && previousPlus >= previousMinus && plus < minus && momentum < 0m;
+					closeBuy[i] = strength < 20m || momentum < 0m;
+					closeSell[i] = strength < 20m || momentum > 0m;
+					previousPlus = plus;
+					previousMinus = minus;
+				}
+				break;
+		}
+		var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(p => p.time, p => p.i);
+		var wait = 0;
+		var entries = 0;
+		var fills = 0;
+		var pending = (Order)null;
+		var expected = (decimal?)null;
+		var orders = new List<Order>();
+		var strategy = await CompileContractStrategy(key);
+		NextNativeFillReference native = null;
+		await AsmInit.RunScenario(strategy, CancellationToken, data, (s, _) =>
+		{
+			s.Volume = 4m;
+			foreach (var (name, value) in config)
+				SetParam(s, name, value);
+			native = new NextNativeFillReference(s);
+			s.ProcessStateChanged += changed =>
+			{
+				if (ReferenceEquals(changed, s) && s.ProcessState == ProcessStates.Started)
+					s.Subscribe(new Subscription(DataType.Level1, s.Security));
+			};
+			s.CandleReceived += (_, c) =>
+			{
+				if (c.State != CandleStates.Finished)
+					return;
+				IsNull(expected);
+				var i = indices[c.OpenTime];
+				if (!ready[i])
+					return;
+				var cooling = wait > 0;
+				if (cooling)
+					wait--;
+				var side = buy[i] ? 1 : sell[i] ? -1 : 0;
+				decimal? target = null;
+				if (reverse && !cooling && side != 0 && Math.Sign(s.Position) != side)
+					target = side * s.Volume;
+				else if (s.Position != 0m)
+				{
+					if (s.Position > 0m ? closeBuy[i] : closeSell[i])
+						target = 0m;
+				}
+				else if (!cooling && side != 0)
+					target = side * s.Volume;
+				if (target is not decimal desired || desired == s.Position || !s.IsOnline || pending is not null && pending.State is not (OrderStates.Done or OrderStates.Failed))
+					return;
+				expected = desired - s.Position;
+				wait = cooldown;
+				if (desired != 0m)
+					entries++;
+			};
+			s.OrderRegistering += order =>
+			{
+				if (expected is not decimal delta)
+					native.RecordExit(order);
+				else
+				{
+					IsNotNull(expected, "Every external-factor order must have an independent eligible as-of signal.");
+					delta = expected.Value;
+					AreEqual(delta > 0m ? Sides.Buy : Sides.Sell, order.Side);
+					AreEqual(Math.Abs(delta), order.Volume);
+					expected = null;
+				}
+				AreEqual(OrderTypes.Market, order.Type);
+				orders.Add(order);
+				pending = order;
+			};
+			s.OwnTradeReceived += (_, trade) =>
+			{
+				IsTrue(orders.Contains(trade.Order));
+				fills++;
+			};
+		}, null, null, true, TimeSpan.FromSeconds(90));
+		IsNull(expected);
+		IsTrue(entries > 0 && fills == orders.Count);
+		IsTrue(native.ExitCount > 0);
+		var errors = native.Violations(stop, 2m, true);
+		AreEqual(0, errors.Length, string.Join(Environment.NewLine, errors));
+		foreach (var order in orders)
+		{
+			AreEqual(OrderStates.Done, order.State);
+			AreEqual(0m, order.Balance);
+		}
+		TestContext.WriteLine($"Published inputs {key}, mode={mode}, entries={entries}, fills={fills}.");
+	}
+
+	private static decimal?[] FortySma(decimal?[] values, int length)
+		=> values.Select((_, i) => i + 1 < length || values.Skip(i + 1 - length).Take(length).Any(v => v is null) ? null : values.Skip(i + 1 - length).Take(length).Average()).ToArray();
+
+	private static decimal FortyDeviation(IEnumerable<decimal> values)
+	{
+		var data = values.ToArray(); var mean = data.Average(); return (decimal)Math.Sqrt((double)data.Average(v => (v - mean) * (v - mean)));
+	}
+
+	private static TimeFrameCandleMessage TwentyCandle(Security security,
+		(DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume) bar)
+		=> new()
+		{
+			SecurityId = security.Id.ToSecurityId(), TypedArg = TimeSpan.FromMinutes(1), OpenTime = bar.time,
+			OpenPrice = bar.open, HighPrice = bar.high, LowPrice = bar.low, ClosePrice = bar.close,
+			TotalVolume = bar.volume, State = CandleStates.Finished,
+		};
+
+	private static decimal?[] SelectedEma(IReadOnlyList<decimal?> values, int length)
+	{
+		var indices = Enumerable.Range(0, values.Count).Where(i => values[i] is not null).ToArray();
+		var averages = BatchEma(indices.Select(i => values[i].Value).ToArray(), length);
+		var result = new decimal?[values.Count];
+		for (var j = 0; j < indices.Length; j++) result[indices[j]] = averages[j];
+		return result;
+	}
+
+	private static decimal?[] SelectedStochastic(IReadOnlyList<(decimal high, decimal low, decimal close)> bars, int length, int smoothing)
+	{
+		var values = new List<decimal>(); var result = new decimal?[bars.Count];
+		for (var i = length - 1; i < bars.Count; i++)
+		{
+			var sample = bars.Skip(i - length + 1).Take(length).ToArray();
+			var high = sample.Max(v => v.high); var low = sample.Min(v => v.low);
+			values.Add(high == low ? 50m : 100m * (bars[i].close - low) / (high - low));
+			if (values.Count >= smoothing) result[i] = values.TakeLast(smoothing).Average();
+		}
+		return result;
+	}
+
+	private static decimal?[] BatchEma(IReadOnlyList<decimal> prices, int length)
+	{
+		var result = new decimal?[prices.Count];
+		if (prices.Count < length) return result;
+		var value = prices.Take(length).Average(); result[length - 1] = value;
+		for (var i = length; i < prices.Count; i++) { value += (prices[i] - value) * 2m / (length + 1m); result[i] = value; }
+		return result;
+	}
+
+	private static decimal?[] BatchRsi(IReadOnlyList<decimal> prices, int length)
+	{
+		var result = new decimal?[prices.Count]; var gain = 0m; var loss = 0m;
+		for (var i = 1; i < prices.Count; i++)
+		{
+			var change = prices[i] - prices[i - 1];
+			if (i <= length) { gain += Math.Max(change, 0m) / length; loss += Math.Max(-change, 0m) / length; }
+			else { gain = (gain * (length - 1) + Math.Max(change, 0m)) / length; loss = (loss * (length - 1) + Math.Max(-change, 0m)) / length; }
+			if (i >= length) result[i] = gain + loss == 0m ? result[i - 1] ?? 50m : 100m * gain / (gain + loss);
+		}
+		return result;
+	}
+
+	[TestMethod, TestCategory("Shard03")]
+	public Task S0259_CloudBreakoutTakesProfit() => CheckEarlyProtection("0259_Ichimoku_Cloud_Width_Breakout", 102.2m);
+
+	[TestMethod, TestCategory("Shard04")]
+	public Task S0260_SupertrendBreakoutStopsAtTwoPercent() => CheckEarlyProtection("0260_Supertrend_Distance_Breakout", 97.8m);
+
+	[TestMethod, TestCategory("Shard01")]
+	public Task S0265_MomentumStopFollowsThePeak() => CheckEarlyProtection("0265_Volatility_Adjusted_Momentum", 101.8m, peak: 104m);
+
+	[TestMethod, TestCategory("Shard00")]
+	public Task S0296_VolumeFilterUsesSymmetricProtection() => CheckEarlyProtection("0296_Z-Score_Volume_Filter", 101.2m);
+
+	[TestMethod, TestCategory("Shard02"), DataRow(true), DataRow(false)]
+	public Task S0330_CloudContractionProtectsBothBoundaries(bool profit)
+		=> CheckEarlyProtection("0330_Ichimoku_Volatility_Contraction", profit ? 102.2m : 98.8m);
+
+	[TestMethod, TestCategory("Shard03")]
+	public Task S0339_MacdTakesProfit() => CheckEarlyProtection("0339_MACD_Sentiment_Filter", 102.2m);
+
+	[TestMethod, TestCategory("Shard06")]
+	public Task S0342_DonchianTakesProfit() => CheckEarlyProtection("0342_Donchian_Sentiment_Spike", 102.2m);
+
+	[TestMethod, TestCategory("Shard03")]
+	public Task S0347_OpenInterestTakesProfit() => CheckEarlyProtection("0347_RSI_Option_Open_Interest", 102.2m);
+
+	[TestMethod, TestCategory("Shard04")]
+	public Task S0348_ImpliedSkewTakesProfit() => CheckEarlyProtection("0348_Stochastic_Implied_Volatility_Skew", 102.2m);
+
+	[TestMethod, TestCategory("Shard05")]
+	public Task S0349_AdxTakesProfit() => CheckEarlyProtection("0349_ADX_Sentiment_Momentum", 102.2m);
+
+	private async Task CheckEarlyProtection(string key, decimal trigger, decimal peak = 100m)
+	{
+		// Seed a single fill before the indicators warm up, so a signal exit cannot mask missing protection.
+		var start = new DateTime(2024, 1, 8, 0, 0, 0, DateTimeKind.Utc);
+		var frame = TimeSpan.FromMinutes(5);
+		var data = CreateContractMarket(start, start.AddHours(1), false);
+		decimal[] prices = [100m, 100m, 100m, 100m, peak, trigger, trigger, trigger, trigger];
+		await SaveContractCandles(data, frame, prices.Select((p, i) => (start + frame * i, p, p, p, p, 1000m)));
+
+		var strategy = await CompileContractStrategy(key);
+		var orders = new List<Order>();
+		var filled = 0m;
+		await AsmInit.RunScenario(strategy, CancellationToken, data, (s, _) =>
+		{
+			SetParam(s, "CandleType", frame.TimeFrame());
+			if (key.StartsWith("0296_", StringComparison.Ordinal))
+				SetParam(s, "StopLossPercent", 1m);
+			if (s.Parameters.ContainsKey("SignalHistoryFile"))
+			{
+				var columns = CompositeSignalColumns(key[..4]);
+				var values = string.Join(",", columns.Select(_ => "0.5"));
+				SetParam(s, "SignalHistoryFile", WritePortfolioCsv([
+					"PublishedAt,SecurityId," + string.Join(",", columns),
+					$"{start:O},{data.Primary.Id},{values}",
+				]));
+			}
+
+			s.CandleReceived += (_, candle) =>
+			{
+				if (orders.Count == 0 && candle.State == CandleStates.Finished && s.IsOnline)
+					s.BuyMarket(1m);
+			};
+			s.OrderRegistering += order =>
+			{
+				AreEqual(orders.Count == 0 ? Sides.Buy : Sides.Sell, order.Side);
+				AreEqual(OrderTypes.Market, order.Type);
+				AreEqual(1m, order.Volume);
+				if (order.Side == Sides.Sell)
+				{
+					AreEqual(1m, filled);
+					IsTrue(s.CurrentTime >= start + frame * 5, "Protection fired before the price reached its boundary.");
+				}
+				orders.Add(order);
+			};
+			s.OwnTradeReceived += (_, t) => filled += t.Order.Side == Sides.Buy ? t.Trade.Volume : -t.Trade.Volume;
+		}, null, null, true, TimeSpan.FromSeconds(30));
+
+		AreEqual(2, orders.Count, "Expected the seeded entry and exactly one protective exit.");
+		AreEqual(0m, filled);
+		IsTrue(orders.All(order => order.State == OrderStates.Done && order.Balance == 0m));
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0396_ReversalSizesEachContractByItsOwnMultiplier()
+	{
+		var start = new DateTime(2024, 1, 8, 0, 0, 0, DateTimeKind.Utc);
+		var data = CreateContractMarket(start, start.AddDays(4), false);
+		var frame = TimeSpan.FromMinutes(5);
+		data.Primary.Multiplier = 2m;
+		data.Secondary.Multiplier = 5m;
+
+		foreach (var security in new[] { data.Primary, data.Secondary })
+		{
+			// The prior losing contract becomes the long leg. Both are quoted at 100 on rebalance day.
+			decimal[] prices = [100m, 100m, security == data.Primary ? 90m : 110m, 100m, 100m, 100m, 100m];
+			await SaveContractCandles(data with { Primary = security }, frame,
+				prices.Select((p, i) => (start.AddDays(Math.Min(i, 3)) + frame * Math.Max(i - 3, 0), p, p, p, p, 1000m)));
+		}
+
+		var strategy = await CompileContractStrategy("0396_Short_Term_Reversal_Futures");
+		var orders = new List<Order>();
+		await AsmInit.RunScenario(strategy, CancellationToken, data, (s, _) =>
+		{
+			SetParam(s, "Universe", new[] { data.Primary.Id, data.Secondary.Id });
+			SetParam(s, "LookbackPeriod", 2);
+			SetParam(s, "MinTradeUsd", 2000m);
+			s.OrderRegistering += orders.Add;
+		}, null, null, true, TimeSpan.FromSeconds(30));
+
+		AreEqual(2, orders.Count);
+		var sell = orders.Single(o => o.Side == Sides.Sell);
+		var buy = orders.Single(o => o.Side == Sides.Buy);
+		AreEqual(data.Primary.Id, buy.Security.Id);
+		AreEqual(data.Secondary.Id, sell.Security.Id);
+		AreEqual(25m, buy.Volume);
+		AreEqual(10m, sell.Volume);
+		IsTrue(orders.All(o => o.State == OrderStates.Done && o.Balance == 0m));
+	}
+
 	private sealed class NextNativeFillReference
 	{
 		private sealed class Exit
@@ -492,10 +925,11 @@ public abstract partial class StrategyTests
 		TestContext.WriteLine($"0571 daily momentum python={IsPython}: entries={entries}, next-day exits={exits}, ordinary-day rejections={excluded}");
 	}
 
-	private async Task<(ReplayMarketData data, (DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume)[] bars)> CreateNextArchivedFixture(TimeSpan frame, int days)
+	private async Task<(ReplayMarketData data, (DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume)[] bars)> CreateNextArchivedFixture(TimeSpan frame, int days, bool useTon = false)
 	{
 		var archive = await AsmInit.CreateArchiveMarketData(CancellationToken);
-		var storage = archive.Storage.GetCandleMessageStorage(archive.Primary.Id.ToSecurityId(), TimeSpan.FromMinutes(1).TimeFrame());
+		var security = useTon ? archive.Secondary : archive.Primary;
+		var storage = archive.Storage.GetCandleMessageStorage(security.Id.ToSecurityId(), TimeSpan.FromMinutes(1).TimeFrame());
 		var minutes = new List<ICandleMessage>();
 		for (var date = archive.From; date < archive.From.AddDays(days); date = date.AddDays(1))
 			await foreach (var c in storage.LoadAsync(date).WithCancellation(CancellationToken)) minutes.Add(c);
@@ -505,6 +939,14 @@ public abstract partial class StrategyTests
 				close: g.Last().ClosePrice, volume: g.Sum(c => c.TotalVolume))).ToArray();
 		IsTrue(bars.Length > 0);
 		var data = CreateContractMarket(archive.From, archive.From.AddDays(days), false);
+		if (useTon)
+		{
+			data = data with { Primary = data.Secondary, Secondary = data.Primary };
+			data.Primary.PriceStep = security.PriceStep;
+			data.Primary.VolumeStep = security.VolumeStep;
+			data.Primary.MinVolume = security.MinVolume;
+			data.Primary.MaxVolume = security.MaxVolume;
+		}
 		await SaveContractCandles(data, frame, bars);
 		return (data, bars);
 	}

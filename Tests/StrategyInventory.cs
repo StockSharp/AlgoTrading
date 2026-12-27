@@ -34,6 +34,12 @@ static class StrategyInventory
 	/// </summary>
 	public static readonly IReadOnlyCollection<string> Overrides = new HashSet<string>(StringComparer.Ordinal)
 	{
+		"0396_Short_Term_Reversal_Futures",
+		"0339_MACD_Sentiment_Filter",
+		"0342_Donchian_Sentiment_Spike",
+		"0347_RSI_Option_Open_Interest",
+		"0348_Stochastic_Implied_Volatility_Skew",
+		"0349_ADX_Sentiment_Momentum",
 		"0001_MA_CrossOver",
 		"0103_Dark_Pool_Prints",
 		"0121_Santa_Claus_Rally",

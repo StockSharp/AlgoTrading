@@ -1,286 +1,196 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
-using System.Linq;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Collections;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Strategy that enters positions when the distance between price and Supertrend
-/// exceeds the average distance plus a multiple of standard deviation
-/// </summary>
+/// <summary>Supertrend Distance Breakout strategy.</summary>
 public class SupertrendDistanceBreakoutStrategy : Strategy
 {
-	private readonly StrategyParam<int> _supertrendPeriod;
-	private readonly StrategyParam<decimal> _supertrendMultiplier;
-	private readonly StrategyParam<int> _lookbackPeriod;
-	private readonly StrategyParam<decimal> _deviationMultiplier;
-	private readonly StrategyParam<DataType> _candleType;
+	private readonly StrategyParam<int> _pSupertrendPeriod;
+	private readonly StrategyParam<decimal> _pSupertrendMultiplier;
+	private readonly StrategyParam<int> _pLookbackPeriod;
+	private readonly StrategyParam<decimal> _pDeviationMultiplier;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private SuperTrend _line;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
+	private readonly Queue<decimal> _samples = [];
+	private readonly Queue<decimal> _negativeSamples = [];
 
-	private SuperTrend _supertrend;
-	private AverageTrueRange _atr;
-	
-	private decimal _avgDistanceLong;
-	private decimal _stdDevDistanceLong;
-	private decimal _avgDistanceShort;
-	private decimal _stdDevDistanceShort;
-	
-	private decimal _lastLongDistance;
-	private decimal _lastShortDistance;
-	private int _samplesCount;
-
-	/// <summary>
-	/// Supertrend period
-	/// </summary>
-	public int SupertrendPeriod
-	{
-		get => _supertrendPeriod.Value;
-		set => _supertrendPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Supertrend multiplier
-	/// </summary>
-	public decimal SupertrendMultiplier
-	{
-		get => _supertrendMultiplier.Value;
-		set => _supertrendMultiplier.Value = value;
-	}
-
-	/// <summary>
-	/// Lookback period for distance statistics calculation
-	/// </summary>
-	public int LookbackPeriod
-	{
-		get => _lookbackPeriod.Value;
-		set => _lookbackPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Standard deviation multiplier for breakout detection
-	/// </summary>
-	public decimal DeviationMultiplier
-	{
-		get => _deviationMultiplier.Value;
-		set => _deviationMultiplier.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Constructor
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public SupertrendDistanceBreakoutStrategy()
 	{
-		_supertrendPeriod = Param(nameof(SupertrendPeriod), 10)
+		_pSupertrendPeriod = Param(nameof(SupertrendPeriod), 10)
 			.SetGreaterThanZero()
 			.SetDisplay("Supertrend Period", "Period for Supertrend indicator", "Indicator Parameters")
-			
-			.SetOptimize(5, 20, 1);
 
-		_supertrendMultiplier = Param(nameof(SupertrendMultiplier), 3m)
+			.SetOptimize(5, 20, 1);
+		_pSupertrendMultiplier = Param(nameof(SupertrendMultiplier), 3m)
 			.SetGreaterThanZero()
 			.SetDisplay("Supertrend Multiplier", "Multiplier for Supertrend indicator", "Indicator Parameters")
-			
-			.SetOptimize(1m, 5m, 0.5m);
 
-		_lookbackPeriod = Param(nameof(LookbackPeriod), 20)
+			.SetOptimize(1m, 5m, 0.5m);
+		_pLookbackPeriod = Param(nameof(LookbackPeriod), 20)
 			.SetGreaterThanZero()
 			.SetDisplay("Lookback Period", "Period for statistical calculations", "Strategy Parameters")
-			
-			.SetOptimize(10, 50, 5);
 
-		_deviationMultiplier = Param(nameof(DeviationMultiplier), 2m)
+			.SetOptimize(10, 50, 5);
+		_pDeviationMultiplier = Param(nameof(DeviationMultiplier), 2m)
 			.SetGreaterThanZero()
 			.SetDisplay("Deviation Multiplier", "Standard deviation multiplier for breakout detection", "Strategy Parameters")
-			
-			.SetOptimize(1m, 3m, 0.5m);
 
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+			.SetOptimize(1m, 3m, 0.5m);
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 			.SetDisplay("Candle Type", "Type of candles to use", "General");
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Supertrend Period.</summary>
+	public int SupertrendPeriod
+	{
+		get => _pSupertrendPeriod.Value;
+		set => _pSupertrendPeriod.Value = value;
+	}
+
+	/// <summary>Supertrend Multiplier.</summary>
+	public decimal SupertrendMultiplier
+	{
+		get => _pSupertrendMultiplier.Value;
+		set => _pSupertrendMultiplier.Value = value;
+	}
+
+	/// <summary>Lookback Period.</summary>
+	public int LookbackPeriod
+	{
+		get => _pLookbackPeriod.Value;
+		set => _pLookbackPeriod.Value = value;
+	}
+
+	/// <summary>Deviation Multiplier.</summary>
+	public decimal DeviationMultiplier
+	{
+		get => _pDeviationMultiplier.Value;
+		set => _pDeviationMultiplier.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-		_avgDistanceLong = 0;
-		_stdDevDistanceLong = 0;
-		_avgDistanceShort = 0;
-		_stdDevDistanceShort = 0;
-		_lastLongDistance = 0;
-		_lastShortDistance = 0;
-		_samplesCount = 0;
+		ResetState();
+	}
+
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_samples.Clear();
+		_negativeSamples.Clear();
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
-		_atr = new AverageTrueRange { Length = SupertrendPeriod };
-		_supertrend = new SuperTrend { Length = SupertrendPeriod, Multiplier = SupertrendMultiplier };
-
-
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
+		base.OnStarted2(time);
+		ResetState();
+		_line = new SuperTrend { Length = SupertrendPeriod };
+		_line.Multiplier = SupertrendMultiplier;
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(_supertrend, ProcessCandle)
-			.Start();
-
-		// Setup chart visualization if available
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(0m, UnitTypes.Absolute), new Unit(2m, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quote = new Subscription(DataType.Level1, Security);
+			quote.MarketData.BuildField = field;
+			SubscribeLevel1(quote).Start();
+		}
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _supertrend);
 			DrawOwnTrades(area);
 		}
-
-		// Set up position protection with dynamic stop-loss
-		StartProtection(
-			takeProfit: null, // We'll handle exits via our strategy logic
-			stopLoss: new Unit(2, UnitTypes.Percent) // 2% stop-loss
-		);
-
-		base.OnStarted2(time);
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal supertrendPrice)
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
 	{
-		// Skip unfinished candles
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		// Check if strategy is ready for trading
-		if (!IsFormedAndOnlineAndAllowTrading())
-			return;
-
-		// Calculate distances
-		decimal longDistance = 0;
-		decimal shortDistance = 0;
-		
-		// If price is above Supertrend, calculate distance for long case
-		if (candle.ClosePrice > supertrendPrice)
-			longDistance = candle.ClosePrice - supertrendPrice;
-		// If price is below Supertrend, calculate distance for short case
-		else if (candle.ClosePrice < supertrendPrice)
-			shortDistance = supertrendPrice - candle.ClosePrice;
-		
-		// Update statistics
-		UpdateDistanceStatistics(longDistance, shortDistance);
-		
-		// Trading logic
-		if (_samplesCount >= LookbackPeriod)
-		{
-			// Long signal: distance exceeds average + k*stddev and we don't have a long position
-			if (longDistance > 0 && 
-				longDistance > _avgDistanceLong + DeviationMultiplier * _stdDevDistanceLong && 
-				Position <= 0)
-			{
-				// Cancel existing orders
-				CancelActiveOrders();
-				
-				// Enter long position
-				var volume = Volume + Math.Abs(Position);
-				BuyMarket(volume);
-				
-				LogInfo($"Long signal: Distance {longDistance} > Avg {_avgDistanceLong} + {DeviationMultiplier}*StdDev {_stdDevDistanceLong}");
-			}
-			// Short signal: distance exceeds average + k*stddev and we don't have a short position
-			else if (shortDistance > 0 && 
-					 shortDistance > _avgDistanceShort + DeviationMultiplier * _stdDevDistanceShort && 
-					 Position >= 0)
-			{
-				// Cancel existing orders
-				CancelActiveOrders();
-				
-				// Enter short position
-				var volume = Volume + Math.Abs(Position);
-				SellMarket(volume);
-				
-				LogInfo($"Short signal: Distance {shortDistance} > Avg {_avgDistanceShort} + {DeviationMultiplier}*StdDev {_stdDevDistanceShort}");
-			}
-			
-			// Exit conditions - when distance returns to average
-			if (Position > 0 && longDistance < _avgDistanceLong)
-			{
-				// Exit long position
-				SellMarket(Math.Abs(Position));
-				LogInfo($"Exit long: Distance {longDistance} < Avg {_avgDistanceLong}");
-			}
-			else if (Position < 0 && shortDistance < _avgDistanceShort)
-			{
-				// Exit short position
-				BuyMarket(Math.Abs(Position));
-				LogInfo($"Exit short: Distance {shortDistance} < Avg {_avgDistanceShort}");
-			}
-		}
-		
-		// Store current distances for next update
-		_lastLongDistance = longDistance;
-		_lastShortDistance = shortDistance;
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
 	}
-	
-	private void UpdateDistanceStatistics(decimal longDistance, decimal shortDistance)
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
 	{
-		_samplesCount++;
-		
-		// Simple calculation of running average and standard deviation
-		if (_samplesCount == 1)
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		var indicatorValue = CandleValue(_line, candle);
+		if (!_line.IsFormed)
+			return;
+		var line = indicatorValue;
+		indicatorValue = candle.ClosePrice - line;
+		var value = indicatorValue;
+		_samples.Enqueue(Math.Max(value, 0m));
+		if (_samples.Count > LookbackPeriod)
+			_samples.Dequeue();
+		_negativeSamples.Enqueue(Math.Max(-value, 0m));
+		if (_negativeSamples.Count > LookbackPeriod)
+			_negativeSamples.Dequeue();
+		if (_samples.Count < LookbackPeriod)
+			return;
+		var mean = _samples.Average();
+		var sd = (decimal)Math.Sqrt((double)_samples.Average(v => (v - mean) * (v - mean)));
+		var upper = mean + DeviationMultiplier * sd;
+		var negativeMean = _negativeSamples.Average();
+		var negativeSd = (decimal)Math.Sqrt((double)_negativeSamples.Average(v => (v - negativeMean) * (v - negativeMean)));
+		if (!CanTrade)
+			return;
+		if (Position != 0m)
 		{
-			// Initialize with first values
-			_avgDistanceLong = longDistance;
-			_avgDistanceShort = shortDistance;
-			_stdDevDistanceLong = 0;
-			_stdDevDistanceShort = 0;
-		}
-		else
-		{
-			// Update running average
-			decimal oldAvgLong = _avgDistanceLong;
-			decimal oldAvgShort = _avgDistanceShort;
-			
-			_avgDistanceLong = oldAvgLong + (longDistance - oldAvgLong) / _samplesCount;
-			_avgDistanceShort = oldAvgShort + (shortDistance - oldAvgShort) / _samplesCount;
-			
-			// Update running standard deviation using Welford's algorithm
-			if (_samplesCount > 1)
+			if (Position > 0m ? Math.Max(value, 0m) < mean : Math.Max(-value, 0m) < negativeMean)
 			{
-				_stdDevDistanceLong = (1 - 1.0m / (_samplesCount - 1)) * _stdDevDistanceLong + 
-									   _samplesCount * ((_avgDistanceLong - oldAvgLong) * (_avgDistanceLong - oldAvgLong));
-				
-				_stdDevDistanceShort = (1 - 1.0m / (_samplesCount - 1)) * _stdDevDistanceShort + 
-										_samplesCount * ((_avgDistanceShort - oldAvgShort) * (_avgDistanceShort - oldAvgShort));
+				ApplyTarget(0m);
 			}
-			
-			// We only need last LookbackPeriod samples
-			if (_samplesCount > LookbackPeriod)
-			{
-				_samplesCount = LookbackPeriod;
-			}
+			return;
 		}
-		
-		// Calculate square root for final standard deviation
-		_stdDevDistanceLong = (decimal)Math.Sqrt((double)_stdDevDistanceLong / _samplesCount);
-		_stdDevDistanceShort = (decimal)Math.Sqrt((double)_stdDevDistanceShort / _samplesCount);
+		if (sd <= 0m && negativeSd <= 0m)
+			return;
+		var side = value > 0m && value > upper ? 1 : value < 0m && -value > negativeMean + DeviationMultiplier * negativeSd ? -1 : 0;
+		if (side == 0)
+			return;
+		ApplyTarget(side * Volume);
 	}
 }
