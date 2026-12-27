@@ -3,30 +3,46 @@
 
 Esta estrategia simula el promedio de costo en dólares con órdenes de seguridad opcionales y un take-profit con trailing. Comienza con una orden base y puede invertir capital adicional periódicamente o promediar hacia abajo tras caídas de precio.
 
-## Detalles
+La tabla define el contrato ejecutable común de C# y Python. Se conservan valores numéricos publicados; los ausentes de la descripción original son decisiones explícitas de implementación. Las reglas precisan cálculos y momentos de ejecución ambiguos.
 
-- **Criterios de entrada**:
-  - Cuando no hay posición abierta y la fecha está dentro del rango configurado, comprar una cantidad base.
-  - Órdenes DCA periódicas opcionales cada N velas.
-  - Órdenes de seguridad opcionales cuando el precio cae un porcentaje especificado desde el máximo reciente.
-- **Largo/Corto**: Solo largos.
-- **Criterios de salida**:
-  - Take profit en un porcentaje objetivo, opcionalmente con trailing stop.
-- **Stops**: Take profit / trailing stop.
-- **Valores predeterminados**:
-  - Orden base = 100 USD.
-  - Monto DCA = 10 USD cada 30 velas.
-  - Monto de orden de seguridad = 100 USD con 15% de desviación de precio.
-  - Take profit = 1000%, trailing = 25%.
-  - Fecha de inicio = 2021-11-01, fecha de fin = 9999-01-01.
-- **Filtros**:
-  - Categoría: Acumulación.
-  - Dirección: Largo.
-  - Indicadores: Ninguno.
-  - Stops: Sí.
-  - Complejidad: Moderado.
-  - Marco temporal: Cualquiera.
-  - Estacionalidad: No.
-  - Redes neuronales: No.
-  - Divergencia: No.
-  - Nivel de riesgo: Medio.
+## Reglas de cálculo y ejecución
+
+Los indicadores avanzan solo con velas terminadas. Las órdenes cubren toda la diferencia entre el objetivo y la posición realmente ejecutada, esperando a que termine la orden anterior. C# y Python aplican las mismas reglas.
+
+El presupuesto supone cotización en su misma moneda. La cantidad se redondea hacia abajo al paso y se comprueban los límites. La ejecución puede cambiar el importe real. Un archivo corto o un umbral inalcanzable no demuestra las salidas predeterminadas.
+
+```text
+eligible dates: StartDate.Date <= candle.OpenTime.Date < EndDate.Date
+flat and eligible => buy BaseAmount in quote currency
+average entry uses actual fills, not signal closes
+held long: safetyPeak = max(safetyPeak,Close)
+if IsSafetyEnabled and Close <= safetyPeak*(1-SafetyDeviationPercent/100):
+    buy SafetyAmount; reset safetyPeak to this Close
+else if IsDcaEnabled and elapsed finished bars since base entry % DcaEveryCandles == 0:
+    buy DcaAmount
+Close >= averageFilledEntry*(1+TakeProfitPercent/100) arms profit exit
+armed and trailing disabled => full market close
+armed and trailing enabled => track qualifying peak; Close <= peak*(1-TrailPercent/100) closes
+profit exit has priority over additions; safety has priority over a simultaneous periodic buy
+at/after EndDate, liquidate the actual long and stop buying
+quantity = floored quote budget / signal Close within instrument bounds
+exits use finished closes, not intrabar high/low; a market fill may differ
+```
+
+## Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `CandleType` | `1 Minutes` |
+| `BaseAmount` | `100` |
+| `DcaAmount` | `10` |
+| `DcaEveryCandles` | `30` |
+| `IsDcaEnabled` | `true` |
+| `SafetyAmount` | `100` |
+| `SafetyDeviationPercent` | `15` |
+| `IsSafetyEnabled` | `true` |
+| `TakeProfitPercent` | `1000` |
+| `TrailPercent` | `25` |
+| `IsTrailingEnabled` | `true` |
+| `StartDate` | `2021-11-01T00:00:00Z` |
+| `EndDate` | `9999-01-01T00:00:00Z` |

@@ -1,105 +1,100 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
+using Ecng.Logging;
 
-using StockSharp.Algo.Indicators;
+using StockSharp.Algo;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// DebugConsoleStrategy using EMA crossover for trend timing.
-/// Enters long on golden cross, short on death cross.
-/// </summary>
+/// <summary>Debug Console Strategy with finalized data and explicit inputs.</summary>
 public class DebugConsoleStrategy : Strategy
 {
-	private readonly StrategyParam<int> _fastEmaPeriod;
-	private readonly StrategyParam<int> _slowEmaPeriod;
 	private readonly StrategyParam<DataType> _candleType;
+	private readonly StrategyParam<int> _maxMessages;
+	private readonly StrategyParam<bool> _isIntrabarEnabled;
+	private readonly List<string> _messages = [];
+	private DateTime _lastFinished;
 
-	private decimal _prevFastEma;
-	private decimal _prevSlowEma;
-
-	public int FastEmaPeriod { get => _fastEmaPeriod.Value; set => _fastEmaPeriod.Value = value; }
-	public int SlowEmaPeriod { get => _slowEmaPeriod.Value; set => _slowEmaPeriod.Value = value; }
-	public DataType CandleType { get => _candleType.Value; set => _candleType.Value = value; }
-
+	/// <summary>Initializes the strategy parameters.</summary>
 	public DebugConsoleStrategy()
 	{
-		_fastEmaPeriod = Param(nameof(FastEmaPeriod), 120)
-			.SetGreaterThanZero()
-			.SetDisplay("Fast EMA", "Fast EMA period", "Indicators");
+		_candleType = Param<DataType>(nameof(CandleType), TimeSpan.FromMinutes(1).TimeFrame()).SetDisplay(nameof(CandleType), "Finished source candle interval.", "Parameters");
+		_maxMessages = Param<int>(nameof(MaxMessages), 100).SetDisplay(nameof(MaxMessages), "MaxMessages calculation length.", "Parameters");
+		_isIntrabarEnabled = Param<bool>(nameof(IsIntrabarEnabled), false).SetDisplay(nameof(IsIntrabarEnabled), "IsIntrabarEnabled switch.", "Parameters");
 
-		_slowEmaPeriod = Param(nameof(SlowEmaPeriod), 450)
-			.SetGreaterThanZero()
-			.SetDisplay("Slow EMA", "Slow EMA period", "Indicators");
+	}
 
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(1).TimeFrame())
-			.SetDisplay("Candle Type", "Type of candles to use", "General");
+	/// <summary>Finished source candle interval.</summary>
+	public DataType CandleType
+	{
+		get => _candleType.Value;
+		set => _candleType.Value = value;
+	}
+
+	/// <summary>MaxMessages calculation length.</summary>
+	public int MaxMessages
+	{
+		get => _maxMessages.Value;
+		set => _maxMessages.Value = value;
+	}
+
+	/// <summary>IsIntrabarEnabled switch.</summary>
+	public bool IsIntrabarEnabled
+	{
+		get => _isIntrabarEnabled.Value;
+		set => _isIntrabarEnabled.Value = value;
 	}
 
 	/// <inheritdoc />
-	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities() => [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-		_prevFastEma = 0m;
-		_prevSlowEma = 0m;
+		_messages.Clear(); _lastFinished = default;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		ValidateParameters();
 		base.OnStarted2(time);
-
-		var fastEma = new ExponentialMovingAverage { Length = FastEmaPeriod };
-		var slowEma = new ExponentialMovingAverage { Length = SlowEmaPeriod };
-
-		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(fastEma, slowEma, ProcessCandle)
-			.Start();
-
-		var area = CreateChartArea();
-		if (area != null)
-		{
-			DrawCandles(area, subscription);
-			DrawIndicator(area, fastEma);
-			DrawIndicator(area, slowEma);
-			DrawOwnTrades(area);
-		}
+		SubscribeCandles(CandleType).Bind(c => Evaluate(c)).Start();
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal fastEmaValue, decimal slowEmaValue)
+	/// <summary>Retained console history length.</summary>
+	public int MessageCount => _messages.Count;
+
+	/// <summary>Gets a retained console message in chronological order.</summary>
+	public string GetMessage(int index) => _messages[index];
+
+	/// <summary>Appends a message to bounded history and writes it to the strategy log.</summary>
+	public void WriteMessage(string message)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
+		ArgumentNullException.ThrowIfNull(message); ValidateParameters(); _messages.Add(message);
+		while (_messages.Count > MaxMessages) _messages.RemoveAt(0);
+		this.AddInfoLog("{0}", message);
+	}
 
-		if (_prevFastEma == 0m || _prevSlowEma == 0m)
-		{
-			_prevFastEma = fastEmaValue;
-			_prevSlowEma = slowEmaValue;
-			return;
-		}
+	/// <summary>Logs finished candles once; active candle messages require explicit opt-in.</summary>
+	public bool Evaluate(ICandleMessage candle)
+	{
+		ValidateParameters();
+		if (candle.OpenTime <= _lastFinished || candle.State != CandleStates.Finished && !IsIntrabarEnabled) return false;
+		if (candle.State == CandleStates.Finished) _lastFinished = candle.OpenTime;
+		WriteMessage(FormattableString.Invariant($"{candle.OpenTime:O} {candle.State} O={candle.OpenPrice} H={candle.HighPrice} L={candle.LowPrice} C={candle.ClosePrice}"));
+		return true;
+	}
 
-		if (_prevFastEma <= _prevSlowEma && fastEmaValue > slowEmaValue && Position <= 0)
-		{
-			BuyMarket();
-		}
-		else if (_prevFastEma >= _prevSlowEma && fastEmaValue < slowEmaValue && Position >= 0)
-		{
-			SellMarket();
-		}
-
-		_prevFastEma = fastEmaValue;
-		_prevSlowEma = slowEmaValue;
+	private void ValidateParameters()
+	{
+		if (CandleType.Arg is not TimeSpan frame || frame <= TimeSpan.Zero || MaxMessages < 1) throw new InvalidOperationException("A positive candle interval and console capacity are required.");
 	}
 }

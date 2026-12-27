@@ -1,33 +1,36 @@
-# Supertrend 反转策略
+# Supertrend Reversal Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Supertrend 指标结合 ATR 和价格生成跟随式支撑/阻力。当该线从价格上方翻到下方或相反时，可能预示趋势转换。本策略交易这种翻转。
+仅已形成 Supertrend 的方向变化产生信号。CooldownBars=500 在信号订单后禁止随后 500 根已完成蜡烛新开仓，默认周期保留为 15 分钟。暂停期间反向变化仍平掉现有仓位，但不开反向腿；暂停外调整至完整反向 Volume。
 
-测试表明年均收益约为 151%，该策略在股票市场表现最佳。
+## 交易规则
 
-每根K线根据 ATR 计算更新 Supertrend 水平。当指标从价格上方转至下方时做多；从下方转至上方时做空。示例代码未设置明确止损，因此离场需手动或由其他风险模块控制。
+C、O、H、L、V 分别为已完成蜡烛的收盘价、开盘价、最高价、最低价和成交量。L / S 为开多 / 开空；X_L / X_S 为全平对应仓位。E 为实际平均成交入场价。
 
-由于该指标对波动反应较快，交易者常配合其他过滤器减少假信号。
+信号仅使用新的已完成蜡烛，并等待所需指标与历史观测就绪。必须允许交易且前一订单已完成。
 
-## 细节
+```text
+P = SuperTrend(Period,Multiplier)
+u[t] = C[t] > P[t]
 
-- **入场条件**：Supertrend 相对于价格翻转。
-- **多/空**：双向。
-- **退出条件**：手动或外部止损。
-- **止损**：未定义。
-- **默认值**：
-  - `Period` = 10
-  - `Multiplier` = 3.0
-  - `CandleType` = 15 分钟
-- **过滤条件**：
-  - 类别: 趋势跟随
-  - 方向: 双向
-  - 指标: Supertrend
-  - 止损: 可选
-  - 复杂度: 基础
-  - 时间框架: 日内
-  - 季节性: 无
-  - 神经网络: 无
-  - 背离: 无
-  - 风险级别: 中等
+L: ¬u[t−1] ∧ u[t]
+S: u[t−1] ∧ ¬u[t]
+X_L: S ⇒ cooldown ? 0 : -Volume
+X_S: L ⇒ cooldown ? 0 : +Volume
+```
 
+不另设止损或止盈；上述离场信号以市价单全平。
+
+## 默认参数
+
+```text
+Period = 10
+Multiplier = 3.0
+CandleType = 15 min
+CooldownBars = 500
+```
+
+## 源代码
+
+[C#](CS/SupertrendReversalStrategy.cs) | [Python](PY/supertrend_reversal_strategy.py)

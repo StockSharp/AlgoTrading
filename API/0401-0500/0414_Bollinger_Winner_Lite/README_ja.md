@@ -1,34 +1,39 @@
 # Bollinger Winner Lite 戦略
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
 
-Bollinger Winner Lite は、価格がBollinger Bandsを超えて伸びたときに反応する
-シンプルな逆張りシステムです。バンドの外側で終値を付ける大きなローソク足を
-観察し、素早い内側へのスナップバックを期待します。
+## 売買ルール
 
-`CandlePercent` パラメーターは、直近の動きと比べてブレイクアウトのローソク足が
-どれくらいの大きさである必要があるかを定義します。このしきい値を超えるローソク足
-のみが取引を発動し、小さな変動をフィルタリングします。デフォルトでは、この戦略は
-ロングのみ取引しますが、`ShowShort` を有効にすると反転したショートセットアップも
-使用できます。
+```text
+middle = SMA(C, BBLength); lower/upper = middle +/- BBMultiplier * SD_population(C, BBLength)
+body_percent = 100 * abs(C - O) / (H - L); H == L => body_percent = 0
+L: C < lower AND body_percent > CandlePercent; S: ShowShort AND C > upper AND body_percent > CandlePercent
+X_L: C >= middle; X_S: C <= middle
+```
 
-価格が反対側のバンドに触れるか中央ラインに戻ると、ポジションはクローズされます。
-ハードストップは使用しません；システムは平均回帰に依存します。
+指標が完全に形成された後、新しい確定足だけを評価します。SMA と母標準偏差には現在の終値を含め、EMA は SMA で初期化し、ATR/RSI は Wilder 平滑を使います。実際の建玉を +Volume、-Volume、ゼロへ調整し、重複時刻や未完了注文で再発注しません。
 
-## 詳細
-- **データ**: 価格ローソク足。
-- **エントリー条件**:
-  - **ロング**: 終値が下限バンドを下回り、かつローソク足サイズ > `CandlePercent`。
-  - **ショート**: 終値が上限バンドを上回り、かつローソク足サイズ > `CandlePercent`（`ShowShort` が必要）。
-- **エグジット条件**: 中央バンドまたは反対側バンドへのタッチ。
-- **ストップ**: デフォルトではなし。
-- **デフォルト値**:
-  - `BBLength` = 20
-  - `BBMultiplier` = 2.0
-  - `CandlePercent` = 30
-  - `ShowShort` = false
-- **フィルター**:
-  - カテゴリ: 平均回帰
-  - 方向: デフォルトではロングのみ
-  - インジケーター: Bollinger Bands
-  - 複雑さ: シンプル
-  - リスクレベル: 中
+C、O、H、L、V は確定足の終値、始値、高値、安値、出来高です。L / S は買い / 売りの新規建て、X_L / X_S は対応する建玉の全決済です。E は実際の平均約定建値です。
+
+シグナル注文後、CooldownBars の個数だけ後続の形成済み標本で新規建てを停止します。シグナル決済と標準の保護は待機中も有効です。
+
+独立したストップや利食いは設定しません。記載の決済シグナルで成行の全決済を行います。
+
+`C_d[-n]` は C_d より n 個前の観測日次セッションの終値です。順位は過去の日付だけで計算し、`crosses above/below` は現在と前回の形成済み値を比較します。同値だけでは交差としません。
+
+## 既定のパラメーター
+
+| パラメーター | 既定値 |
+|---|---|
+| `CandleType` | `5 min` |
+| `BBLength` | `20` |
+| `BBMultiplier` | `2` |
+| `CandlePercent` | `30` |
+| `ShowShort` | `false` |
+| `CooldownBars` | `10` |
+
+## データと約定
+
+[C#](CS/BollingerWinnerLiteStrategy.cs) · [Python](PY/bollinger_winner_lite_strategy.py)
+
+実行可能な売買ルールであり、収益を保証しません。カレンダーテストは保存済み BTC/TON の足を丸ごと指定日へ移して仕組みを検証し、株式・ファンド・通貨・商品・決算イベントの過去の収益を示しません。

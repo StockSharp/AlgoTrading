@@ -1,242 +1,233 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
-using System.Linq;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Collections;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Bollinger Bands with Kalman Filter Strategy.
-/// Enters positions when price is at Bollinger extremes and confirmed by Kalman Filter trend direction.
-/// </summary>
+/// <summary>Bollinger Kalman Filter strategy.</summary>
 public class BollingerKalmanFilterStrategy : Strategy
 {
-	private readonly StrategyParam<int> _bollingerLength;
-	private readonly StrategyParam<decimal> _bollingerDeviation;
-	private readonly StrategyParam<decimal> _kalmanQ; // Process noise
-	private readonly StrategyParam<decimal> _kalmanR; // Measurement noise
-	private readonly StrategyParam<DataType> _candleType;
-	private readonly StrategyParam<int> _signalCooldownBars;
-	private static readonly object _sync = new();
-	private decimal _upperBand;
-	private decimal _lowerBand;
-	private decimal _midBand;
-	private decimal _kalmanValue;
-	private decimal? _previousKalmanValue;
-	private int _cooldownRemaining;
+	private readonly StrategyParam<int> _pBollingerLength;
+	private readonly StrategyParam<decimal> _pBollingerDeviation;
+	private readonly StrategyParam<decimal> _pKalmanQ;
+	private readonly StrategyParam<decimal> _pKalmanR;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<int> _pSignalCooldownBars;
+	private int _cooldown;
+	private BollingerBands _bands;
+	private KalmanFilter _kalman;
+	private decimal? _previous;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	/// <summary>
-	/// Bollinger Bands length.
-	/// </summary>
-	public int BollingerLength
-	{
-		get => _bollingerLength.Value;
-		set => _bollingerLength.Value = value;
-	}
-
-	/// <summary>
-	/// Bollinger Bands deviation.
-	/// </summary>
-	public decimal BollingerDeviation
-	{
-		get => _bollingerDeviation.Value;
-		set => _bollingerDeviation.Value = value;
-	}
-
-	/// <summary>
-	/// Kalman Filter process noise.
-	/// </summary>
-	public decimal KalmanQ
-	{
-		get => _kalmanQ.Value;
-		set => _kalmanQ.Value = value;
-	}
-
-	/// <summary>
-	/// Kalman Filter measurement noise.
-	/// </summary>
-	public decimal KalmanR
-	{
-		get => _kalmanR.Value;
-		set => _kalmanR.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type for strategy calculation.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Closed candles to wait before taking the next signal.
-	/// </summary>
-	public int SignalCooldownBars
-	{
-		get => _signalCooldownBars.Value;
-		set => _signalCooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Initialize strategy.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public BollingerKalmanFilterStrategy()
 	{
-		_bollingerLength = Param(nameof(BollingerLength), 20)
+		_pBollingerLength = Param(nameof(BollingerLength), 20)
 			.SetGreaterThanZero()
 			.SetDisplay("Bollinger Length", "Length of the Bollinger Bands", "Bollinger Settings")
-			
-			.SetOptimize(10, 30, 5);
 
-		_bollingerDeviation = Param(nameof(BollingerDeviation), 2.0m)
+			.SetOptimize(10, 30, 5);
+		_pBollingerDeviation = Param(nameof(BollingerDeviation), 2.0m)
 			.SetGreaterThanZero()
 			.SetDisplay("Bollinger Deviation", "Standard deviation multiplier for Bollinger Bands", "Bollinger Settings")
-			
-			.SetOptimize(1.5m, 2.5m, 0.5m);
 
-		_kalmanQ = Param(nameof(KalmanQ), 0.01m)
+			.SetOptimize(1.5m, 2.5m, 0.5m);
+		_pKalmanQ = Param(nameof(KalmanQ), 0.01m)
 			.SetGreaterThanZero()
 			.SetDisplay("Kalman Q", "Process noise for Kalman Filter", "Kalman Filter Settings")
-			
-			.SetOptimize(0.001m, 0.1m, 0.01m);
 
-		_kalmanR = Param(nameof(KalmanR), 0.1m)
+			.SetOptimize(0.001m, 0.1m, 0.01m);
+		_pKalmanR = Param(nameof(KalmanR), 0.1m)
 			.SetGreaterThanZero()
 			.SetDisplay("Kalman R", "Measurement noise for Kalman Filter", "Kalman Filter Settings")
-			
+
 			.SetOptimize(0.01m, 1.0m, 0.1m);
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 			.SetDisplay("Candle Type", "Type of candles to use", "General");
-
-		_signalCooldownBars = Param(nameof(SignalCooldownBars), 3)
+		_pSignalCooldownBars = Param(nameof(SignalCooldownBars), 3)
 			.SetNotNegative()
 			.SetDisplay("Signal Cooldown", "Closed candles to wait before the next entry", "General");
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Bollinger Length.</summary>
+	public int BollingerLength
+	{
+		get => _pBollingerLength.Value;
+		set => _pBollingerLength.Value = value;
+	}
+
+	/// <summary>Bollinger Deviation.</summary>
+	public decimal BollingerDeviation
+	{
+		get => _pBollingerDeviation.Value;
+		set => _pBollingerDeviation.Value = value;
+	}
+
+	/// <summary>Kalman Q.</summary>
+	public decimal KalmanQ
+	{
+		get => _pKalmanQ.Value;
+		set => _pKalmanQ.Value = value;
+	}
+
+	/// <summary>Kalman R.</summary>
+	public decimal KalmanR
+	{
+		get => _pKalmanR.Value;
+		set => _pKalmanR.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
+
+	/// <summary>Signal Cooldown Bars.</summary>
+	public int SignalCooldownBars
+	{
+		get => _pSignalCooldownBars.Value;
+		set => _pSignalCooldownBars.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-
-		_upperBand = 0;
-		_lowerBand = 0;
-		_midBand = 0;
-		_kalmanValue = 0;
-		_previousKalmanValue = null;
-		_cooldownRemaining = 0;
+		ResetState();
 	}
 
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_cooldown = 0;
+		_previous = null;
+	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		var bollinger = new BollingerBands
-		{
-			Length = BollingerLength,
-			Width = BollingerDeviation
-		};
-
-		var kalmanFilter = new KalmanFilter
-		{
-			ProcessNoise = KalmanQ,
-			MeasurementNoise = KalmanR
-		};
-
+		ResetState();
+		_bands = new BollingerBands { Length = BollingerLength, Width = BollingerDeviation };
+		_kalman = new KalmanFilter { ProcessNoise = KalmanQ, MeasurementNoise = KalmanR };
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(candle => ProcessCandle(candle, bollinger, kalmanFilter))
-			.Start();
-
-		// Start position protection
-		StartProtection(
-			takeProfit: new Unit(2, UnitTypes.Percent),
-			stopLoss: new Unit(1, UnitTypes.Percent)
-		);
-
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(2m, UnitTypes.Percent), new Unit(1m, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quotes = new Subscription(DataType.Level1, Security);
+			quotes.MarketData.BuildField = field;
+			SubscribeLevel1(quotes).Start();
+		}
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, bollinger);
-			DrawIndicator(area, kalmanFilter);
 			DrawOwnTrades(area);
+			Plot(area, _bands);
+			Plot(area, _kalman);
 		}
 	}
 
-	private void ProcessCandle(ICandleMessage candle, BollingerBands bollinger, KalmanFilter kalmanFilter)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		lock (_sync)
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
 		{
-			var bollingerValue = bollinger.Process(new CandleIndicatorValue(bollinger, candle) { IsFinal = true });
-			var kalmanValue = kalmanFilter.Process(new DecimalIndicatorValue(kalmanFilter, candle.ClosePrice, candle.OpenTime) { IsFinal = true });
-			if (!bollingerValue.IsFinal || !kalmanValue.IsFinal || !bollinger.IsFormed || !kalmanFilter.IsFormed)
-				return;
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
+	}
 
-			if (bollingerValue is not BollingerBandsValue bands ||
-				bands.UpBand is not decimal upperBand ||
-				bands.LowBand is not decimal lowerBand ||
-				bands.MovingAverage is not decimal midBand)
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		var bands = (BollingerBandsValue)_bands.Process(candle);
+		var estimate = CandleValue(_kalman, candle);
+		var previous = _previous;
+		if (_kalman.IsFormed)
+			_previous = estimate;
+		if (!_bands.IsFormed || !_kalman.IsFormed || previous is not decimal prior
+			|| bands.MovingAverage is not decimal middle || bands.UpBand is not decimal high || bands.LowBand is not decimal low)
+			return;
+		TradeSignals(candle.LowPrice <= low && estimate > prior, candle.HighPrice >= high && estimate < prior,
+			candle.ClosePrice >= middle, candle.ClosePrice <= middle);
+	}
+
+	private void TradeSignals(bool buy, bool sell, bool closeLong, bool closeShort)
+	{
+		var cooling = _cooldown > 0;
+		if (cooling)
+			_cooldown--;
+		if (!CanTrade)
+			return;
+		var side = buy ? 1 : sell ? -1 : 0;
+		if (!cooling && side != 0 && Math.Sign(Position) != side)
+		{
+			ApplyTarget(side * Volume);
+			_cooldown = SignalCooldownBars;
+			return;
+		}
+		if (Position != 0m)
+		{
+			if (Position > 0m ? closeLong : closeShort)
 			{
-				return;
+				ApplyTarget(0m);
+				_cooldown = SignalCooldownBars;
 			}
-
-			if (!IsFormedAndOnlineAndAllowTrading())
-				return;
-
-			if (_cooldownRemaining > 0)
-				_cooldownRemaining--;
-
-			var kalmanFilterValue = kalmanValue.ToDecimal();
-			var kalmanTrendUp = _previousKalmanValue is decimal previous && kalmanFilterValue > previous;
-			var kalmanTrendDown = _previousKalmanValue is decimal prior && kalmanFilterValue < prior;
-
-			_upperBand = upperBand;
-			_lowerBand = lowerBand;
-			_midBand = midBand;
-			_kalmanValue = kalmanFilterValue;
-
-			if (_cooldownRemaining == 0 && candle.LowPrice <= lowerBand && kalmanTrendUp && Position <= 0)
-			{
-				BuyMarket(Volume + Math.Abs(Position));
-				_cooldownRemaining = SignalCooldownBars;
-			}
-			else if (_cooldownRemaining == 0 && candle.HighPrice >= upperBand && kalmanTrendDown && Position >= 0)
-			{
-				SellMarket(Volume + Math.Abs(Position));
-				_cooldownRemaining = SignalCooldownBars;
-			}
-			else if (Position > 0 && candle.ClosePrice >= midBand)
-			{
-				SellMarket(Position);
-			}
-			else if (Position < 0 && candle.ClosePrice <= midBand)
-			{
-				BuyMarket(-Position);
-			}
-
-			_previousKalmanValue = kalmanFilterValue;
+		}
+		else if (!cooling && side != 0)
+		{
+			ApplyTarget(side * Volume);
+			_cooldown = SignalCooldownBars;
 		}
 	}
+
 }

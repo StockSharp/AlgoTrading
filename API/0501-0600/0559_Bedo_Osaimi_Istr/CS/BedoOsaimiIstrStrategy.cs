@@ -1,144 +1,149 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
-using System.Linq;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Collections;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Bedo Osaimi Istr Strategy based on moving averages of open and close prices.
-/// Buys when the moving average of close crosses above the moving average of open, and sells on opposite cross.
-/// </summary>
+/// <summary>Bedo Osaimi Istr strategy.</summary>
 public class BedoOsaimiIstrStrategy : Strategy
 {
-	private readonly StrategyParam<DataType> _candleType;
-	private readonly StrategyParam<int> _maLength;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<int> _pMaLength;
+	private SimpleMovingAverage _open, _close;
+	private decimal? _previousDifference;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	private SMA _closeMa;
-	private SMA _openMa;
-	private decimal? _prevClose;
-	private decimal? _prevOpen;
-
-	/// <summary>
-	/// Candle type for strategy calculation.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Moving average length for both open and close series.
-	/// </summary>
-	public int MaLength
-	{
-		get => _maLength.Value;
-		set => _maLength.Value = value;
-	}
-
-	/// <summary>
-	/// Constructor.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public BedoOsaimiIstrStrategy()
 	{
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
-			.SetDisplay("Candle Type", "Type of candles to use", "General");
-
-		_maLength = Param(nameof(MaLength), 20)
-			.SetGreaterThanZero()
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame()).SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pMaLength = Param(nameof(MaLength), 20).SetGreaterThanZero()
 			.SetDisplay("MA Length", "Moving average length", "Parameters")
 
 			.SetOptimize(3, 50, 3);
+		OrderRegistering += order => _pendingOrder = order;
 	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
+
+	/// <summary>Ma Length.</summary>
+	public int MaLength
+	{
+		get => _pMaLength.Value;
+		set => _pMaLength.Value = value;
+	}
+
+	/// <inheritdoc />
+	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-		_prevClose = null;
-		_prevOpen = null;
+		ResetState();
 	}
 
-	/// <inheritdoc />
-	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
+	private void ResetState()
 	{
-		return [(Security, CandleType)];
+		_lastTime = default;
+		_pendingOrder = null;
+		_previousDifference = null;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		_closeMa = new SMA { Length = MaLength };
-		_openMa = new SMA { Length = MaLength };
-
+		ResetState();
+		_open = new SimpleMovingAverage { Length = MaLength };
+		_close = new SimpleMovingAverage { Length = MaLength };
 		var subscription = SubscribeCandles(CandleType);
-		subscription.Bind(_closeMa, ProcessCandle).Start();
-
-		StartProtection(
-			takeProfit: new Unit(2, UnitTypes.Percent),
-			stopLoss: new Unit(1, UnitTypes.Percent)
-		);
-
+		subscription.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _closeMa);
-			DrawIndicator(area, _openMa);
 			DrawOwnTrades(area);
+			Plot(area, _open);
+			Plot(area, _close);
 		}
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal closeMaValue)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		var openMaResult = _openMa.Process(new DecimalIndicatorValue(_openMa, candle.OpenPrice, candle.ServerTime) { IsFinal = true });
-		if (!openMaResult.IsFormed)
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
 		{
-			_prevClose = closeMaValue;
-			_prevOpen = null;
-			return;
-		}
-		var openMaValue = openMaResult.GetValue<decimal>();
-
-		if (_prevClose is null || _prevOpen is null)
-		{
-			_prevClose = closeMaValue;
-			_prevOpen = openMaValue;
-			// Force first trade to verify framework works
-			if (Position == 0)
-				BuyMarket();
-			return;
-		}
-
-		var prevClose = _prevClose.Value;
-		var prevOpen = _prevOpen.Value;
-
-		// Buy when close MA crosses above open MA
-		if (closeMaValue > openMaValue && prevClose <= prevOpen && Position == 0)
-		{
-			BuyMarket();
-		}
-		// Sell when close MA crosses below open MA
-		else if (closeMaValue < openMaValue && prevClose >= prevOpen && Position == 0)
-		{
-			SellMarket();
-		}
-
-		_prevClose = closeMaValue;
-		_prevOpen = openMaValue;
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
 	}
+
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		var close = CandleValue(_close, candle);
+		var open = NumberValue(_open, candle.OpenPrice, candle.OpenTime);
+		if (!_close.IsFormed)
+			return;
+		var previous = _previousDifference;
+		var difference = close - open;
+		_previousDifference = difference;
+		if (previous is null)
+			return;
+		var isBuy = previous <= 0m && difference > 0m;
+		var isSell = previous >= 0m && difference < 0m;
+		if (!CanTrade)
+			return;
+		if (isBuy && Position <= 0m)
+			ApplyTarget(Volume);
+		else if (isSell && Position >= 0m)
+			ApplyTarget(-Volume);
+	}
+
 }

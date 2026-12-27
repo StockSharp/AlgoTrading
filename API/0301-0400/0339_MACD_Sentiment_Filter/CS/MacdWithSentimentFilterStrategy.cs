@@ -12,6 +12,7 @@ using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
 /// <summary>MACD Sentiment Filter strategy.</summary>
@@ -182,7 +183,19 @@ public class MacdWithSentimentFilterStrategy : Strategy
 		{
 			DrawCandles(area, subscription);
 			DrawOwnTrades(area);
+			Plot(CreateChartArea(), _macd);
 		}
+	}
+
+	private void Plot(IChartArea area, IIndicator indicator)
+	{
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
+		{
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
 	}
 
 	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()

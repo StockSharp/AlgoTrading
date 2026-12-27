@@ -1,31 +1,50 @@
-# Estrategia de Divergencia CCI Put Call Ratio
+# CCI Put Call Ratio Divergence
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-La estrategia **CCI Put Call Ratio Divergence** se basa en la Divergencia del CCI Put Call Ratio.
+La estrategia aplica las siguientes reglas de velas terminadas tanto en C# como en Python.
 
-Las pruebas indican un rendimiento anual promedio de aproximadamente 133%. Funciona mejor en el mercado de criptomonedas.
+## Reglas de negociación
 
-Las señales se activan cuando la Divergencia confirma configuraciones de divergencia en datos intradía (5m). Esto hace que el método sea adecuado para traders activos.
+C, O, H, L y V son el cierre, apertura, máximo, mínimo y volumen de la vela terminada. L_entry / S_entry abren largos / cortos; X_L / X_S cierran toda la posición correspondiente. E es el precio medio real de entrada.
 
-Los stops se basan en múltiplos de ATR y factores como CciPeriod, AtrMultiplier. Ajuste estos valores predeterminados para equilibrar el riesgo y la recompensa.
+Solo se procesan velas nuevas terminadas. Deben formarse todos los indicadores y ventanas estadísticas secundarias. SMA y SD incluyen la muestra actual; SD es la desviación estándar poblacional. Se ignoran velas repetidas o antiguas.
 
-## Detalles
-- **Criterios de entrada**: ver implementación para las condiciones del indicador.
-- **Largo/Corto**: Ambos direcciones.
-- **Criterios de salida**: señal opuesta o lógica de stop.
-- **Stops**: Sí, utilizando cálculos basados en indicadores.
-- **Valores predeterminados**:
-  - `CciPeriod = 20`
-  - `AtrMultiplier = 2m`
-  - `CandleType = TimeSpan.FromMinutes(5).TimeFrame()`
-- **Filtros**:
-  - Categoría: Seguimiento de tendencia
-  - Dirección: Ambos
-  - Indicadores: Divergence
-  - Stops: Sí
-  - Complejidad: Intermedio
-  - Marco temporal: Intradía (5m)
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: Sí
-  - Nivel de riesgo: Medio
+```text
+c=CCI(CciPeriod); p=published PutCallRatio
+distance=AtrMultiplier*ATR(14)[entry]
+
+L_entry: C < C[t-1] AND p > p[t-1] AND c[t-1] >= -100 AND c < -100
+S_entry: C > C[t-1] AND p < p[t-1] AND c[t-1] <= 100 AND c > 100
+X_L: c >= 20 OR C <= E-distance
+X_S: c <= -20 OR C >= E+distance
+```
+
+Proporcione SignalHistoryFile con la cabecera CSV indicada. PublishedAt usa UTC en formato .NET O, con siete dígitos fraccionarios y Z. Solo se admite la última publicación no posterior a OpenTime y con antigüedad máxima SignalMaxAge. Sentiment pertenece a [-1,1], IV es positiva y OI y ratios put/call no son negativos. Filas inválidas y pares instrumento/publicación repetidos impiden iniciar. Datos ausentes o caducados bloquean entradas y cierran posiciones; no se simulan factores a partir de OHLC.
+
+```csv
+PublishedAt,SecurityId,PutCallRatio
+```
+
+Una entrada contraria válida revierte toda la posición ejecutada al objetivo Volume opuesto con una sola orden de mercado. En otro caso, las reglas indicadas la cierran por completo. Las órdenes pendientes bloquean nuevos envíos y se exige permiso de negociación.
+
+Tras una orden de señal, CooldownBars bloquea nuevas entradas durante ese número de muestras formadas posteriores. Las salidas por señal y la protección nativa siguen activas.
+
+`CooldownBars`
+
+La distancia ATR queda fijada en la señal de entrada. El stop se mide desde el precio medio real ejecutado, se comprueba al cierre de las velas y se ejecuta a mercado; no es móvil. No hay objetivo de beneficio.
+
+## Parámetros predeterminados
+
+| Parámetro | Valor |
+|---|---|
+| `CciPeriod` | `20` |
+| `AtrMultiplier` | `2m` |
+| `CooldownBars` | `24` |
+| `CandleType` | `TimeSpan.FromMinutes(5).TimeFrame()` |
+| `SignalHistoryFile` | `(string)null` |
+| `SignalMaxAge` | `TimeSpan.FromDays(1)` |
+
+## Código fuente
+
+[C#](CS/CciPutCallRatioDivergenceStrategy.cs) | [Python](PY/cci_put_call_ratio_divergence_strategy.py)

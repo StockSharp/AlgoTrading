@@ -1,9 +1,41 @@
 # Aftershock Playbook 戦略
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
 
-**Aftershock Playbook** 戦略は、1 本のローソク足における異常に大きな価格変動を決算サプライズの代理シグナルとみなし、その後のドリフトを追います。市場のローソク足だけを使用し、外部の決算データフィードは必要ありません。
+以下の式が新規建て、決済、建玉管理の規則を定義します。パラメーター名は両実装の公開設定に対応します。
 
-- **シグナル**: 完了した各 `CandleType` ローソク足で、終値間の変化を `AtrLength` 期間で計算した ATR と比較します。
-- **エントリーまたは反転**: `ATR × SurpriseThreshold` を超える上昇でロングを開始またはロングへ反転し、同等の下落でショートを開始またはショートへ反転します。
-- **エグジット**: `ATR × AtrMultiplier` を超える不利な動きで現在のポジションを閉じます。同じ動きがエントリー閾値にも達した場合は、ポジション反転が優先されます。
-- **クールダウン**: エントリー、反転、またはエグジット後、完了した `CooldownBars` 本のローソク足にわたり、すべてのシグナルを無視します。
+## 売買ルール
+
+以下の式が新規建て、決済、建玉管理の規則を定義します。パラメーター名は両実装の公開設定に対応します。
+
+C、O、H、L、V は確定足の終値、始値、高値、安値、出来高です。L / S は買い / 売りの新規建て、X_L / X_S は対応する建玉の全決済です。E は実際の平均約定建値です。
+
+```text
+jump := C-C[-1]
+L := jump>ATR(AtrLength)*SurpriseThreshold
+S := jump<-ATR(AtrLength)*SurpriseThreshold
+X_L := jump<-ATR*AtrMultiplier
+X_S := jump>ATR*AtrMultiplier
+cooldown_scope := entries_and_signal_exits
+```
+
+## データと約定
+
+シグナルは確定足と形成済み履歴を使用します。注文数量は実際の約定建玉から求め、全反転には既存建玉の決済を含めます。銘柄の数量制限と数量刻みを守ります。
+
+価格跳躍は決算サプライズの公開された代理モデルであり、外部の決算日程は読み込みません。
+
+## 既定のパラメーター
+
+| パラメーター | 既定値 |
+|---|---|
+| AtrMultiplier | 1.0 |
+| AtrLength | 14 |
+| SurpriseThreshold | 1.0 |
+| CandleType | 30 min |
+| CooldownBars | 10 |
+
+## ソースコード
+
+- [C#](CS/AftershockPlaybookStrategy.cs)
+- [Python](PY/aftershock_playbook_stock_earnings_drift_engine_strategy.py)

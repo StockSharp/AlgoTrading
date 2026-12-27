@@ -1,37 +1,54 @@
 # Stochastic Slope Breakout
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
- 
-The Stochastic Slope Breakout strategy tracks the rate of change of the Stochastic. An unusually steep slope hints that a new trend is forming.
 
-Testing indicates an average annual return of about 91%. It performs best in the stocks market.
+Trades statistical breakouts of Stochastic; the formulas specify the direction and exits.
 
-Entries occur when slope exceeds its typical level by a multiple of standard deviation, taking trades in the direction of acceleration with a protective stop.
+## Trading rules
 
-It appeals to active traders eager for early trend exposure. Positions exit when the slope drifts back toward normal readings. Default `StochPeriod` = 14.
+C, O, H, L and V denote the finished candle's close, open, high, low and volume. L / S are long / short entries; X_L / X_S close the entire corresponding position. E is the actual average entry price.
 
-## Details
+Only new finished candles are processed. Indicators and the whole statistical window must be formed; entries require nonzero deviation. Statistics include the current sample and use population standard deviation.
 
-- **Entry Criteria**: Indicator exceeds average by deviation multiplier.
-- **Long/Short**: Both directions.
-- **Exit Criteria**: Indicator reverts to average.
-- **Stops**: Yes.
-- **Default Values**:
-  - `StochPeriod` = 14
-  - `KPeriod` = 3
-  - `DPeriod` = 3
-  - `LookbackPeriod` = 20
-  - `DeviationMultiplier` = 2m
-  - `StopLossPercent` = 2m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **Filters**:
-  - Category: Breakout
-  - Direction: Both
-  - Indicators: Stochastic
-  - Stops: Yes
-  - Complexity: Intermediate
-  - Timeframe: Short-term
-  - Seasonality: No
-  - Neural Networks: No
-  - Divergence: No
-  - Risk Level: Medium
+```text
+n = LookbackPeriod
+k = DeviationMultiplier
+I[t] = SMA(StochasticK(StochPeriod), KPeriod)
+x[t] = I[t] - I[t−1]
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
 
+L: x > 0 ∧ x > B+
+S: x < 0 ∧ x < B−
+X_L: x ≤ μ
+X_S: x ≥ μ
+```
+
+n and k are the window and multiplier parameters below.
+
+The raw %K uses StochPeriod, slow %K uses KPeriod, and %D uses DPeriod. Trading starts only after both smoothing stages form; the measured slope belongs to slow %K.
+
+Entries require a flat position and trading permission. Each market order targets +Volume, -Volume or zero from the actual filled position; a pending order prevents another submission.
+
+After a signal order, CooldownBars blocks new entries for that many subsequent formed samples. Signal exits and native protection remain active during the pause.
+
+A local native stop uses the actual filled entry price and the percentage parameter below. It monitors bid/ask and closes the full position with a market order; execution price can differ from the trigger. There is no take profit. `StopLossPercent`.
+
+## Default parameters
+
+```text
+StochPeriod = 14
+KPeriod = 3
+DPeriod = 3
+LookbackPeriod = 20
+DeviationMultiplier = 2
+StopLossPercent = 2
+CooldownBars = 2400
+CandleType = 5 min
+```
+
+## Source
+
+[C#](CS/StochasticSlopeBreakoutStrategy.cs) | [Python](PY/stochastic_slope_breakout_strategy.py)

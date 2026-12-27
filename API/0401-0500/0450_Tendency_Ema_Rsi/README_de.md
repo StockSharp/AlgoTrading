@@ -1,40 +1,43 @@
 # Tendency EMA + RSI-Strategie
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Diese Strategie legt einen schnellen/mittleren EMA-Crossover über einen langsameren
-Trend-EMA und einen RSI-Filter. Long-Trades erfordern, dass die schnelle EMA die
-mittlere EMA von unten kreuzt, während beide über der langsamen Trendlinie bleiben und
-die Kerze bullisch schließt. Short-Trades spiegeln diese Regeln. RSI-Extreme schließen
-Positionen, und eine optionale "Schließen nach X Bars"-Funktion sichert Gewinne, wenn
-der Kurs sich schnell in die erwartete Richtung bewegt.
+## Handelsregeln
 
-Der Ansatz zielt darauf ab, nur an Pullback-Einstiegen teilzunehmen, die mit dem
-vorherrschenden Trend übereinstimmen, und nutzt den RSI zum Ausstieg, wenn das Momentum
-überdehnt wird. Er funktioniert am besten auf Intraday-Charts, wo EMA-Crossover zeitnahe
-Signale liefern und mehrere Setups pro Sitzung auftreten.
+```text
+A/B/Cema = EMA(C, EmaALength/EmaBLength/EmaCLength); rsi = RSI(C, RsiLength)
+L: IsLongEnabled AND A crosses above B AND A > Cema AND B > Cema AND C > O
+S: IsShortEnabled AND A crosses below B AND A < Cema AND B < Cema AND C < O
+X_L: rsi > 70; X_S: rsi < 30; exits take priority
+ProfitBars > 0 AND held_bars >= ProfitBars AND (C - actual_average_entry) * position_sign > 0 => X
+```
 
-## Details
+Neue abgeschlossene Kerzen werden nach vollständigem Aufwärmen ausgewertet. SMA und Populationsstandardabweichung enthalten den aktuellen Schluss; EMA beginnt mit SMA, ATR/RSI nutzen Wilder. Orders bringen die tatsächliche Position auf +Volume, -Volume oder null. Doppelte Zeitstempel und offene Orders erzeugen keine Doppelaufträge.
 
-- **Einstiegskriterien**:
-  - Schnelle EMA kreuzt mittlere EMA von unten, beide über langsamer EMA, bullische Kerze.
-  - Schnelle EMA kreuzt mittlere EMA von oben, beide unter langsamer EMA, bearische Kerze.
-- **Long/Short**: Long aktiviert, Short optional.
-- **Ausstiegskriterien**:
-  - RSI > 70 schließt Long; RSI < 30 schließt Short.
-  - Optional: Schließen nach X Bars, wenn Trade profitabel ist.
-- **Stops**: Keine integriert.
-- **Standardwerte**:
-  - RSI-Länge = 14.
-  - EMA A/B/C-Längen = 9/21/50.
-  - Schließen nach X Bars = aus, X = 5.
-- **Filter**:
-  - Kategorie: Trend + Momentum
-  - Richtung: Beide (Long Standard)
-  - Indikatoren: EMA, RSI
-  - Stops: Nein
-  - Komplexität: Moderat
-  - Zeitrahmen: Kurz
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L / S eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
+
+Nach einer Signalorder blockiert CooldownBars neue Einstiege für diese Anzahl nachfolgender ausgebildeter Werte. Signalausstiege und nativer Schutz bleiben während der Pause aktiv.
+
+Ein separater Stopp oder ein Gewinnziel ist nicht eingerichtet; die angegebenen Ausstiegssignale schließen die Position vollständig am Markt.
+
+`C_d[-n]` ist der Schluss n beobachtete Tagessitzungen vor C_d. Rangfolgen nutzen nur frühere Tage. `crosses above/below` vergleicht aktuelle und vorherige ausgebildete Werte; Gleichheit allein ist keine Kreuzung.
+
+## Standardparameter
+
+| Parameter | Standard |
+|---|---|
+| `CandleType` | `30 min` |
+| `RsiLength` | `14` |
+| `EmaALength` | `10` |
+| `EmaBLength` | `20` |
+| `EmaCLength` | `100` |
+| `CooldownBars` | `10` |
+| `IsLongEnabled` | `true` |
+| `IsShortEnabled` | `false` |
+| `ProfitBars` | `0` |
+
+## Daten und Ausführung
+
+[C#](CS/TendencyEmaRsiStrategy.cs) · [Python](PY/tendency_ema_rsi_strategy.py)
+
+Dies sind ausführbare Regeln, keine Renditezusage. Kalendertests datieren vollständige archivierte BTC/TON-Kerzen um und prüfen Mechanik; sie belegen keine historischen Aktien-, Fonds-, Währungs-, Rohstoff- oder Ereignisrenditen.

@@ -1,212 +1,169 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
+
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
-
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Exceeded Candle Strategy - trades on candle engulfing patterns with BB filter.
-/// Buys when a bullish candle surpasses the previous bearish candle and price is below BB middle.
-/// Exits when price reaches the upper BB.
-/// </summary>
+/// <summary>Exceeded Candle strategy.</summary>
 public class ExceededCandleStrategy : Strategy
 {
-	private readonly StrategyParam<DataType> _candleTypeParam;
-	private readonly StrategyParam<int> _bbLength;
-	private readonly StrategyParam<decimal> _bbMultiplier;
-	private readonly StrategyParam<int> _cooldownBars;
-
-	private BollingerBands _bollinger;
-	private ICandleMessage _prevCandle;
-	private ICandleMessage _prevPrevCandle;
-	private ICandleMessage _prevPrevPrevCandle;
-	private int _cooldownRemaining;
-
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<int> _pBBLength;
+	private readonly StrategyParam<decimal> _pBBMultiplier;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private SimpleMovingAverage _mean;
+	private StandardDeviation _deviation;
+	private int _cooldown;
+	private readonly Queue<(decimal open, decimal close)> _previous = [];
+	private DateTime _lastTime;
+	private Order _pendingOrder;
+	/// <summary>Initializes the strategy parameters.</summary>
 	public ExceededCandleStrategy()
 	{
-		_candleTypeParam = Param(nameof(CandleType), TimeSpan.FromMinutes(15).TimeFrame())
-			.SetDisplay("Candle type", "Candle type for strategy calculation.", "General");
-
-		_bbLength = Param(nameof(BBLength), 20)
-			.SetGreaterThanZero()
-			.SetDisplay("BB Period", "Bollinger Bands period", "Bollinger Bands");
-
-		_bbMultiplier = Param(nameof(BBMultiplier), 2m)
-			.SetDisplay("BB StdDev", "Bollinger Bands standard deviation multiplier", "Bollinger Bands");
-
-		_cooldownBars = Param(nameof(CooldownBars), 10)
-			.SetDisplay("Cooldown Bars", "Bars to wait between trades", "Risk");
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(15).TimeFrame()).SetDisplay("Candle type", "Candle type for strategy calculation.", "General");
+		_pBBLength = Param(nameof(BBLength), 20).SetGreaterThanZero().SetDisplay("BB Period", "Bollinger Bands period", "Bollinger Bands");
+		_pBBMultiplier = Param(nameof(BBMultiplier), 2m).SetDisplay("BB StdDev", "Bollinger Bands standard deviation multiplier", "Bollinger Bands");
+		_pCooldownBars = Param(nameof(CooldownBars), 10).SetDisplay("Cooldown Bars", "Bars to wait between trades", "Risk");
+		OrderRegistering += order => _pendingOrder = order;
 	}
 
-	public DataType CandleType
-	{
-		get => _candleTypeParam.Value;
-		set => _candleTypeParam.Value = value;
-	}
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType { get => _pCandleType.Value; set => _pCandleType.Value = value; }
+	/// <summary>BBLength.</summary>
+	public int BBLength { get => _pBBLength.Value; set => _pBBLength.Value = value; }
+	/// <summary>BBMultiplier.</summary>
+	public decimal BBMultiplier { get => _pBBMultiplier.Value; set => _pBBMultiplier.Value = value; }
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars { get => _pCooldownBars.Value; set => _pCooldownBars.Value = value; }
 
-	public int BBLength
-	{
-		get => _bbLength.Value;
-		set => _bbLength.Value = value;
-	}
-
-	public decimal BBMultiplier
-	{
-		get => _bbMultiplier.Value;
-		set => _bbMultiplier.Value = value;
-	}
-
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <inheritdoc />
-	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-		=> [(Security, CandleType)];
-
-	/// <inheritdoc />
+	/// <inheritdoc/>
+	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities() => Security is null ? [] : [(Security, CandleType)];
+	/// <inheritdoc/>
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-
-		_bollinger = null;
-		_prevCandle = null;
-		_prevPrevCandle = null;
-		_prevPrevPrevCandle = null;
-		_cooldownRemaining = 0;
+		ResetState();
 	}
 
-	/// <inheritdoc />
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_mean = null;
+		_deviation = null;
+		_cooldown = 0;
+		_previous.Clear();
+	}
+
+	/// <inheritdoc/>
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		_bollinger = new BollingerBands
+		ResetState();
+		_mean = new SimpleMovingAverage
 		{
-			Length = BBLength,
-			Width = BBMultiplier
+			Length = BBLength
 		};
-
+		_deviation = new StandardDeviation
+		{
+			Length = BBLength
+		};
+		if (BBLength < 2 || BBMultiplier <= 0m)
+			throw new InvalidOperationException("Positive band parameters are required.");
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.BindEx(_bollinger, OnProcess)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _bollinger);
 			DrawOwnTrades(area);
+			Plot(area, _mean);
 		}
 	}
 
-	private void OnProcess(ICandleMessage candle, IIndicatorValue bollingerValue)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		if (!_bollinger.IsFormed)
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
 		{
-			UpdateCandleHistory(candle);
-			return;
-		}
-
-		var bb = (BollingerBandsValue)bollingerValue;
-		if (bb.UpBand is not decimal upperBand ||
-			bb.LowBand is not decimal lowerBand ||
-			bb.MovingAverage is not decimal middleBand)
-		{
-			UpdateCandleHistory(candle);
-			return;
-		}
-
-		if (!IsFormedAndOnlineAndAllowTrading())
-		{
-			UpdateCandleHistory(candle);
-			return;
-		}
-
-		if (_cooldownRemaining > 0)
-		{
-			_cooldownRemaining--;
-			UpdateCandleHistory(candle);
-			return;
-		}
-
-		var close = candle.ClosePrice;
-		var open = candle.OpenPrice;
-
-		// Check for engulfing patterns
-		var greenExceeded = false;
-		var redExceeded = false;
-
-		if (_prevCandle != null)
-		{
-			// Bullish engulfing: previous was bearish, current is bullish and closes above previous open
-			greenExceeded = _prevCandle.ClosePrice < _prevCandle.OpenPrice &&
-							close > open &&
-							close > _prevCandle.OpenPrice;
-
-			// Bearish engulfing: previous was bullish, current is bearish and closes below previous open
-			redExceeded = _prevCandle.ClosePrice > _prevCandle.OpenPrice &&
-						  close < open &&
-						  close < _prevCandle.OpenPrice;
-		}
-
-		// Check for 3 consecutive bearish candles (avoid buying into strong downtrend)
-		var last3Red = false;
-		if (_prevCandle != null && _prevPrevCandle != null && _prevPrevPrevCandle != null)
-		{
-			last3Red = _prevCandle.ClosePrice < _prevCandle.OpenPrice &&
-					   _prevPrevCandle.ClosePrice < _prevPrevCandle.OpenPrice &&
-					   _prevPrevPrevCandle.ClosePrice < _prevPrevPrevCandle.OpenPrice;
-		}
-
-		// Buy: bullish engulfing below middle band, not in strong downtrend
-		if (greenExceeded && close < middleBand && !last3Red && Position <= 0)
-		{
-			if (Position < 0)
-				BuyMarket(Math.Abs(Position));
-			BuyMarket(Volume);
-			_cooldownRemaining = CooldownBars;
-		}
-		// Sell: bearish engulfing above middle band
-		else if (redExceeded && close > middleBand && Position >= 0)
-		{
-			if (Position > 0)
-				SellMarket(Math.Abs(Position));
-			SellMarket(Volume);
-			_cooldownRemaining = CooldownBars;
-		}
-		// Exit long at upper band
-		else if (Position > 0 && close >= upperBand)
-		{
-			SellMarket(Math.Abs(Position));
-			_cooldownRemaining = CooldownBars;
-		}
-		// Exit short at lower band
-		else if (Position < 0 && close <= lowerBand)
-		{
-			BuyMarket(Math.Abs(Position));
-			_cooldownRemaining = CooldownBars;
-		}
-
-		UpdateCandleHistory(candle);
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
 	}
 
-	private void UpdateCandleHistory(ICandleMessage candle)
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading() && (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
 	{
-		_prevPrevPrevCandle = _prevPrevCandle;
-		_prevPrevCandle = _prevCandle;
-		_prevCandle = candle;
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		var mean = CandleValue(_mean, candle);
+		var deviation = CandleValue(_deviation, candle);
+		var history = _previous.ToArray();
+		_previous.Enqueue((candle.OpenPrice, candle.ClosePrice));
+		if (_previous.Count > 3)
+			_previous.Dequeue();
+		if (!_mean.IsFormed || !_deviation.IsFormed || history.Length < 3)
+			return;
+		var prior = history[^1];
+		var buy = prior.close < prior.open && candle.ClosePrice > candle.OpenPrice && candle.ClosePrice > prior.open && candle.ClosePrice < mean && !history.All(b => b.close < b.open);
+		TradeSignals(buy, false, candle.ClosePrice > mean + BBMultiplier * deviation, false);
+	}
+
+	private void TradeSignals(bool buy, bool sell, bool closeLong, bool closeShort)
+	{
+		var cooling = _cooldown > 0;
+		if (cooling)
+			_cooldown--;
+		if (!CanTrade)
+			return;
+		if (Position > 0m && closeLong || Position < 0m && closeShort)
+		{
+			ApplyTarget(0m);
+			_cooldown = CooldownBars;
+			return;
+		}
+
+		var direction = buy ? 1 : sell ? -1 : 0;
+		if (!cooling && direction != 0 && Position == 0m)
+		{
+			ApplyTarget(direction * Volume);
+			_cooldown = CooldownBars;
+			return;
+		}
 	}
 }

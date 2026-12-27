@@ -1,35 +1,47 @@
-# EMA 傾斜ブレイクアウト戦略
+# EMA Slope Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
- 
-EMA 傾斜ブレイクアウト戦略は、EMA の変化率を観察します。異常に急な傾斜は、新しいトレンドが形成されつつあることを示唆します。
 
-テストでは年平均リターン約127%を示しています。株式市場で最もよく機能します。
+EMA の統計的なブレイクアウトを売買します。方向と決済条件は数式に示します。
 
-傾斜が標準偏差の倍数によって典型的なレベルを超えると、加速の方向にトレードが行われ、保護ストップが付きます。
+## 売買ルール
 
-早期のトレンド参入を望む積極的なトレーダーに向いています。傾斜が正常な値に戻るとポジションは終了します。デフォルト `EmaLength` = 20。
+C、O、H、L、V は確定足の終値、始値、高値、安値、出来高です。L / S は買い / 売りの新規建て、X_L / X_S は対応する建玉の全決済です。E は実際の平均約定建値です。
 
-## 詳細
+新しい確定足のみを処理します。指標と統計窓全体の形成を待ち、標準偏差がゼロの場合は新規建てしません。統計には現在の標本を含め、母標準偏差を使います。
 
-- **エントリー条件**: インジケーターが偏差乗数分だけ平均を上回る。
-- **ロング/ショート**: 両方向。
-- **エグジット条件**: インジケーターが平均に戻る。
-- **ストップ**: はい。
-- **デフォルト値**:
-  - `EmaLength` = 20
-  - `LookbackPeriod` = 20
-  - `DeviationMultiplier` = 2m
-  - `StopLossPercent` = 2m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **フィルター**:
-  - カテゴリ: ブレイクアウト
-  - 方向: 両方
-  - インジケーター: EMA
-  - ストップ: はい
-  - 複雑さ: 中級
-  - 時間軸: 短期
-  - 季節性: いいえ
-  - ニューラルネットワーク: いいえ
-  - ダイバージェンス: いいえ
-  - リスクレベル: 中
+```text
+n = LookbackPeriod
+k = DeviationMultiplier
+I[t] = EMA(C, EmaLength)
+x[t] = I[t] - I[t−1]
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
 
+L: x > 0 ∧ x > B+
+S: x < 0 ∧ x < B−
+X_L: x ≤ μ
+X_S: x ≥ μ
+```
+
+n と k は以下の窓幅と倍率のパラメーターです。
+
+建玉がなく、売買が許可された場合だけ新規建てします。成行注文は実際の約定済み建玉を +Volume、-Volume、ゼロへ調整します。未完了の注文がある間は再発注しません。
+
+ローカルの標準ストップは実際の約定建値と以下の百分率を使い、買気配・売気配を監視して成行で全決済します。約定値は発動水準と異なる場合があります。利食いはありません。 `StopLossPercent`.
+
+## 既定のパラメーター
+
+```text
+EmaLength = 20
+LookbackPeriod = 20
+DeviationMultiplier = 2
+StopLossPercent = 2
+CandleType = 5 min
+```
+
+## ソースコード
+
+[C#](CS/EmaSlopeBreakoutStrategy.cs) | [Python](PY/ema_slope_breakout_strategy.py)

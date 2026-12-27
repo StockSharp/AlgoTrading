@@ -1,32 +1,50 @@
-# Estratégia de Reversão à Média por Correlação
+# Correlation Mean Reversion
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-A estratégia de Reversão à Média por Correlação foca em leituras extremas da Correlação para explorar a reversão. Grandes desvios em relação ao nível típico raramente persistem.
+Exige dois instrumentos distintos com o mesmo período de velas. Apenas fechamentos concluídos com OpenTime igual alimentam a correlação de Pearson dos níveis de preço; barras antigas sem par são descartadas após ambos os fluxos ultrapassarem seu horário. A divergência compara retornos relativos de pares coincidentes consecutivos. Negocia apenas o instrumento principal, sem hedge de duas pontas. O segundo fluxo é obrigatório, não um índice externo baixado automaticamente. A estatística usa a janela móvel completa atual e desvio populacional.
 
-As operações são acionadas quando o indicador oscila muito além da sua média e então começa a reverter. Tanto as configurações compradas quanto as vendidas incluem um stop de proteção.
+## Regras de negociação
 
-Adequada para traders de swing que esperam oscilações, a estratégia fecha a posição assim que a Correlação retorna ao equilíbrio. Parâmetro inicial `CorrelationPeriod` = 20.
+C, O, H, L e V são fechamento, abertura, máxima, mínima e volume da vela concluída. L / S abrem compras / vendas; X_L / X_S encerram toda a posição correspondente. E é o preço médio real de entrada.
 
-## Detalhes
+Os sinais usam apenas novas velas concluídas, após a formação dos indicadores e do histórico necessário. Exigem permissão para negociar e conclusão da ordem anterior.
 
-- **Critérios de entrada**: O indicador cruza de volta em direção à média.
-- **Comprado/Vendido**: Ambos.
-- **Critérios de saída**: O indicador reverte para a média.
-- **Stops**: Sim.
-- **Valores padrão**:
-  - `CorrelationPeriod` = 20
-  - `LookbackPeriod` = 20
-  - `DeviationThreshold` = 2.0m
-  - `StopLossPercent` = 2.0m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **Filtros**:
-  - Categoria: Reversão à média
-  - Direção: Ambos
-  - Indicadores: Correlation
-  - Stops: Sim
-  - Complexidade: Intermediário
-  - Período: Curto prazo
-  - Sazonalidade: Não
-  - Redes neurais: Não
-  - Divergência: Não
-  - Nível de risco: Médio
+```text
+a[t],b[t]: equal OpenTime
+q = Pearson(a,b,CorrelationPeriod)
+μ = mean(q,LookbackPeriod)
+σ = SD(q,LookbackPeriod)
+z = σ > 0 ? (q-μ)/σ : 0
+D = a[t]/a[t−1] - b[t]/b[t−1]
+R = z[t−1] < -DeviationThreshold ∧ z[t] ≥ -DeviationThreshold
+
+L: R ∧ D ≤ -DivergenceThreshold
+S: R ∧ D ≥ DivergenceThreshold
+X_L: z ≥ -ExitThreshold ∨ D ≥ -DivergenceThreshold/2
+X_S: z ≥ -ExitThreshold ∨ D ≤ DivergenceThreshold/2
+```
+
+A entrada exige posição zerada e permissão de negociação. Cada ordem a mercado ajusta a posição efetivamente executada para +Volume, -Volume ou zero; uma ordem pendente impede novo envio.
+
+Após uma ordem de sinal, CooldownBars bloqueia novas entradas por esse número de amostras formadas seguintes. As saídas por sinal e a proteção nativa continuam ativas na pausa.
+
+O stop nativo local usa o preço real executado e o percentual indicado abaixo. Monitora bid/ask e encerra toda a posição a mercado; o preço de execução pode diferir do gatilho. Não há alvo de lucro. `StopLossPercent`.
+
+## Parâmetros padrão
+
+```text
+Security2Id = Paths.HistoryDefaultSecurity2
+CorrelationPeriod = 20
+LookbackPeriod = 20
+DeviationThreshold = 2
+ExitThreshold = 0.15
+DivergenceThreshold = 0.003
+StopLossPercent = 2
+CooldownBars = 120
+CandleType = 5 min
+```
+
+## Código-fonte
+
+[C#](CS/CorrelationMeanReversionStrategy.cs) | [Python](PY/correlation_mean_reversion_strategy.py)

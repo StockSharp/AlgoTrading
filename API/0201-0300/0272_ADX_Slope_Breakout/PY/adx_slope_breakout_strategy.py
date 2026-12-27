@@ -1,194 +1,196 @@
 import clr
 
 clr.AddReference("StockSharp.Messages")
+clr.AddReference("StockSharp.BusinessEntities")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
 
-import math
-from System import TimeSpan, Math
-from StockSharp.Messages import DataType, Unit, UnitTypes, CandleStates
+from System import DateTime, DateTimeKind, TimeSpan, Decimal, Math, ValueTuple, InvalidOperationException
+from System.Globalization import CultureInfo
+from StockSharp.Messages import DataType, CandleStates, OrderStates, Unit, UnitTypes, Level1Fields
+from StockSharp.BusinessEntities import Security, Subscription
 from StockSharp.Algo.Indicators import AverageDirectionalIndex
 from StockSharp.Algo.Strategies import Strategy
+from indicator_extensions import process_candle, process_float, to_decimal
+
 
 class adx_slope_breakout_strategy(Strategy):
-    """
-    Strategy based on ADX slope breakout.
-    Opens positions when ADX slope deviates from its recent average and the dominant DI confirms direction.
-    """
-
     def __init__(self):
         super(adx_slope_breakout_strategy, self).__init__()
-
-        self._adx_period = self.Param("AdxPeriod", 14) \
-            .SetGreaterThanZero() \
-            .SetDisplay("ADX Period", "Period for ADX calculation", "Indicator Parameters") \
-            .SetOptimize(10, 20, 2)
-
-        self._slope_period = self.Param("SlopePeriod", 20) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Slope Period", "Period for slope statistics calculation", "Strategy Parameters") \
-            .SetOptimize(10, 50, 5)
-
-        self._breakout_multiplier = self.Param("BreakoutMultiplier", 2.0) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Breakout Multiplier", "Standard deviation multiplier for breakout detection", "Strategy Parameters") \
-            .SetOptimize(1.5, 4.0, 0.5)
-
-        self._stop_loss_percent = self.Param("StopLossPercent", 2.0) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Stop Loss %", "Stop loss percentage", "Risk Management")
-
-        self._cooldown_bars = self.Param("CooldownBars", 1200) \
-            .SetDisplay("Cooldown Bars", "Bars to wait between orders", "Risk Management")
-
-        self._min_adx = self.Param("MinAdx", 25.0) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Min ADX", "Minimum ADX level required for entries", "Signal Filters")
-
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-
-        self._adx = None
-        self._prev_adx = 0.0
-        self._current_slope = 0.0
-        self._avg_slope = 0.0
-        self._std_dev_slope = 0.0
-        self._slopes = None
-        self._current_index = 0
-        self._filled_count = 0
-        self._cooldown = 0
-        self._is_initialized = False
+        self._pAdxPeriod = self.Param("AdxPeriod", 14).SetDisplay("Adx Period", "Adx Period", "Strategy")
+        self._pSlopePeriod = self.Param("SlopePeriod", 20).SetDisplay("Slope Period", "Slope Period", "Strategy")
+        self._pBreakoutMultiplier = self.Param("BreakoutMultiplier", 2.0).SetDisplay("Breakout Multiplier", "Breakout Multiplier", "Strategy")
+        self._pStopLossPercent = self.Param("StopLossPercent", 2.0).SetDisplay("Stop Loss Percent", "Stop Loss Percent", "Strategy")
+        self._pCooldownBars = self.Param("CooldownBars", 1200).SetDisplay("Cooldown Bars", "Cooldown Bars", "Strategy")
+        self._pMinAdx = self.Param("MinAdx", 25.0).SetDisplay("Min Adx", "Min Adx", "Strategy")
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._reset_state()
+        self.OrderRegistering += self._record_pending
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def AdxPeriod(self):
+        return self._pAdxPeriod.Value
+
+    @AdxPeriod.setter
+    def AdxPeriod(self, value):
+        self._pAdxPeriod.Value = value
+
+    @property
+    def SlopePeriod(self):
+        return self._pSlopePeriod.Value
+
+    @SlopePeriod.setter
+    def SlopePeriod(self, value):
+        self._pSlopePeriod.Value = value
+
+    @property
+    def BreakoutMultiplier(self):
+        return float(self._pBreakoutMultiplier.Value)
+
+    @BreakoutMultiplier.setter
+    def BreakoutMultiplier(self, value):
+        self._pBreakoutMultiplier.Value = value
+
+    @property
+    def StopLossPercent(self):
+        return float(self._pStopLossPercent.Value)
+
+    @StopLossPercent.setter
+    def StopLossPercent(self, value):
+        self._pStopLossPercent.Value = value
+
+    @property
+    def CooldownBars(self):
+        return self._pCooldownBars.Value
+
+    @CooldownBars.setter
+    def CooldownBars(self, value):
+        self._pCooldownBars.Value = value
+
+    @property
+    def MinAdx(self):
+        return float(self._pMinAdx.Value)
+
+    @MinAdx.setter
+    def MinAdx(self, value):
+        self._pMinAdx.Value = value
+
+    @property
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    def GetWorkingSecurities(self):
+        return [] if self.Security is None else [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._samples = []
+        self._cooldown = 0
+        self._previous_value = None
 
     def OnReseted(self):
         super(adx_slope_breakout_strategy, self).OnReseted()
-        self._adx = None
-        self._prev_adx = 0.0
-        self._current_slope = 0.0
-        self._avg_slope = 0.0
-        self._std_dev_slope = 0.0
-        sp = int(self._slope_period.Value)
-        self._slopes = [0.0] * sp
-        self._current_index = 0
-        self._filled_count = 0
-        self._cooldown = 0
-        self._is_initialized = False
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(adx_slope_breakout_strategy, self).OnStarted2(time)
-
-        sp = int(self._slope_period.Value)
-        self._slopes = [0.0] * sp
-        self._cooldown = 0
-        self._filled_count = 0
-        self._current_index = 0
-
+        self._reset_state()
         self._adx = AverageDirectionalIndex()
-        self._adx.Length = int(self._adx_period.Value)
-
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.BindEx(self._adx, self._process_candle).Start()
-
+        self._adx.Length = self.AdxPeriod
+        subscription = self.SubscribeCandles(self.CandleType)
+        subscription.Bind(self._process_candle).Start()
+        self.StartProtection(Unit(0, UnitTypes.Absolute), Unit(Decimal(self.StopLossPercent), UnitTypes.Percent), useMarketOrders=True, isLocalStop=True)
+        for field in (Level1Fields.BestBidPrice, Level1Fields.BestAskPrice):
+            quote = Subscription(DataType.Level1, self.Security)
+            quote.MarketData.BuildField = field
+            self.SubscribeLevel1(quote).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, self._adx)
             self.DrawOwnTrades(area)
+            self._plot(self.CreateChartArea(), self._adx)
 
-        self.StartProtection(Unit(), Unit(self._stop_loss_percent.Value, UnitTypes.Percent))
+    def _plot(self, area, indicator):
+        element = self.DrawIndicator(area, indicator)
 
-    def _process_candle(self, candle, adx_value):
-        if candle.State != CandleStates.Finished:
+        def draw(_, value):
+            data = area.Chart.CreateData()
+            data.Group(value.Time).Add(element, value)
+            area.Chart.Draw(data)
+
+        indicator.Changed += draw
+
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _number_value(self, indicator, number, time):
+        value = process_float(indicator, number, time, True)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-
-        if not self._adx.IsFormed:
+        self._last_time = candle.OpenTime
+        adx = process_candle(self._adx, candle)
+        if not self._adx.IsFormed or adx.MovingAverage is None or adx.Dx.Plus is None or adx.Dx.Minus is None:
             return
-
-        adx_ma = adx_value.MovingAverage
-        if adx_ma is None:
+        indicator_value = float(adx.MovingAverage)
+        plus, minus = float(adx.Dx.Plus), float(adx.Dx.Minus)
+        previous = self._previous_value
+        self._previous_value = indicator_value
+        if previous is None:
             return
-
-        dx = adx_value.Dx
-        di_plus = dx.Plus
-        di_minus = dx.Minus
-        if di_plus is None or di_minus is None:
+        value = indicator_value-previous
+        self._samples.append(value)
+        if len(self._samples) > self.SlopePeriod:
+            self._samples.pop(0)
+        if len(self._samples) < self.SlopePeriod:
             return
-
-        adx_val = float(adx_ma)
-        di_plus_val = float(di_plus)
-        di_minus_val = float(di_minus)
-
-        if not self._is_initialized:
-            self._prev_adx = adx_val
-            self._is_initialized = True
-            return
-
-        self._current_slope = adx_val - self._prev_adx
-        self._prev_adx = adx_val
-
-        sp = int(self._slope_period.Value)
-        self._slopes[self._current_index] = self._current_slope
-        self._current_index = (self._current_index + 1) % sp
-
-        if self._filled_count < sp:
-            self._filled_count += 1
-
-        if self._filled_count < sp:
-            return
-
-        self._calculate_statistics()
-
-        if not self.IsFormedAndOnlineAndAllowTrading():
-            return
-
-        if self._std_dev_slope <= 0:
-            return
-
-        if self._cooldown > 0:
+        mean = sum(self._samples)/len(self._samples)
+        sd = Math.Sqrt(sum((v-mean)**2 for v in self._samples)/len(self._samples))
+        lower, upper = mean-self.BreakoutMultiplier*sd, mean+self.BreakoutMultiplier*sd
+        cooling = self._cooldown > 0
+        if cooling:
             self._cooldown -= 1
+        if not self._can_trade:
             return
+        if self.Position != 0:
+            if value <= mean or (plus <= minus if self.Position > 0 else plus >= minus):
+                self._apply_target(0)
+                self._cooldown = self.CooldownBars
+            return
+        if cooling or sd <= 0:
+            return
+        side = (1 if plus > minus else -1 if plus < minus else 0) if value > upper and indicator_value >= self.MinAdx else 0
+        if side == 0:
+            return
+        self._apply_target(self.Volume if side > 0 else Decimal.Negate(self.Volume))
+        self._cooldown = self.CooldownBars
 
-        bm = float(self._breakout_multiplier.Value)
-        upper_threshold = self._avg_slope + bm * self._std_dev_slope
-        is_bullish = di_plus_val > di_minus_val
-        is_bearish = di_minus_val > di_plus_val
-        min_adx = float(self._min_adx.Value)
-
-        if self.Position == 0:
-            if self._current_slope > upper_threshold and adx_val >= min_adx:
-                if is_bullish:
-                    self.BuyMarket()
-                    self._cooldown = int(self._cooldown_bars.Value)
-                elif is_bearish:
-                    self.SellMarket()
-                    self._cooldown = int(self._cooldown_bars.Value)
-        elif self.Position > 0:
-            if self._current_slope <= self._avg_slope or not is_bullish:
-                self.SellMarket(Math.Abs(self.Position))
-                self._cooldown = int(self._cooldown_bars.Value)
-        elif self.Position < 0:
-            if self._current_slope <= self._avg_slope or not is_bearish:
-                self.BuyMarket(Math.Abs(self.Position))
-                self._cooldown = int(self._cooldown_bars.Value)
-
-    def _calculate_statistics(self):
-        sp = int(self._slope_period.Value)
-        self._avg_slope = 0.0
-        sum_sq = 0.0
-
-        for i in range(sp):
-            self._avg_slope += self._slopes[i]
-        self._avg_slope /= float(sp)
-
-        for i in range(sp):
-            diff = self._slopes[i] - self._avg_slope
-            sum_sq += diff * diff
-
-        self._std_dev_slope = math.sqrt(sum_sq / float(sp))
+    def _record_pending(self, order):
+        self._pending_order = order
 
     def CreateClone(self):
         return adx_slope_breakout_strategy()

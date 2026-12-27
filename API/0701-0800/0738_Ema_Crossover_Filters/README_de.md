@@ -1,13 +1,29 @@
-# EMA-Crossover-Strategie mit Filtern
+# Ema Crossover Filters — Strategie
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Diese Strategie verwendet mehrere Exponentiell Gleitende Durchschnitte (EMAs), um Kreuzungen mit zusätzlichen Trendfiltern zu handeln.
+EMA100/200-Kreuzung mit EMA9/50-Filter; Gegenkreuz EMA100/50 schließt zuerst.
 
-Die Strategie kauft, wenn die 100-EMA die 200-EMA nach oben kreuzt, während die 9-EMA über der 50-EMA liegt. Sie verkauft short, wenn die 100-EMA die 200-EMA nach unten kreuzt und die 9-EMA unter der 50-EMA liegt. Long-Positionen werden geschlossen, wenn die 100-EMA die 50-EMA nach unten kreuzt; Short-Positionen werden geschlossen, wenn die 100-EMA die 50-EMA nach oben kreuzt.
+### Regeln und Formeln
 
-## Parameter
-- Kerzentyp
-- EMA-9-Länge
-- EMA-50-Länge
-- EMA-100-Länge
-- EMA-200-Länge
+Die Formeln legen bisher offene Details zu Bestätigung, Filtern, Menge und Ausstiegspriorität fest.
+
+```text
+long = crossUp(EMA100,EMA200) && EMA9>EMA50
+short = crossDown(EMA100,EMA200) && EMA9<EMA50
+exitLong = crossDown(EMA100,EMA50); exitShort = crossUp(EMA100,EMA50)
+```
+
+C# und Python verarbeiten abgeschlossene Kerzen. `C/O/H/L/V` sind Schluss/Eröffnung/Hoch/Tief/Volumen; `A` ist der tatsächliche mittlere Einstiegspreis. Kreuzungen benötigen die vorige Beobachtung. Orders erreichen die volle Zielmenge aus der tatsächlichen Position. Absicherung wird am abgeschlossenen Schluss geprüft und als Marktorder gesendet; der Schwellenpreis ist nicht garantiert. Ausstiege haben Vorrang. Daten und Sitzungen verwenden UTC und OpenTime. Prozentwerte: `1 = 1%`.
+
+Mittelwerte verwenden abgeschlossene Beobachtungen; EMA startet mit SMA. SD ist die Populationsabweichung, Regression verwendet Beobachtungsindizes. Höhere Intervalle benötigen vollständige Basisblöcke und behalten den letzten abgeschlossenen Wert. Pivots warten auf alle rechten Bestätigungsbalken.
+
+### Parameter und Standardwerte
+
+| Parameter | Standardwert |
+|---|---|
+| `CandleType` | `1 min` |
+| `FastEmaLength` | `9` |
+| `FilterEmaLength` | `50` |
+| `MediumEmaLength` | `100` |
+| `SlowEmaLength` | `200` |

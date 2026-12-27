@@ -1,24 +1,47 @@
 # Bollinger Volatility Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Utiliza velas de 5 minutos finalizadas y espera a que los indicadores estén formados y la negociación esté permitida. Todas las estadísticas móviles incluyen la vela de señal. `C` es su cierre, `M = SMA(C, 20)`, `D = desviación estándar poblacional(C, 20)`, `U = M + 2 × D`, `L = M − 2 × D` y `A = ATR(14)` con suavizado de Wilder del rango verdadero.
+La estrategia aplica las siguientes reglas de velas terminadas tanto en C# como en Python.
 
-La condición de alta volatilidad es `A >= SMA(A, 14) + 2 × desviación estándar poblacional(A, 14)`. Los niveles de precio son las bandas superior, central e inferior de Bollinger.
+## Reglas de negociación
 
-Sin posición, compra si se confirma alta volatilidad y `C >= U`; vende si se confirma y `C <= L`. El volumen de entrada es `Volume`. Solo permite una nueva entrada cuando termina la pausa y no hay una orden pendiente. La entrada requiere `A > 0`.
+C, O, H, L y V son el cierre, apertura, máximo, mínimo y volumen de la vela terminada. L_entry / S_entry abren largos / cortos; X_L / X_S cierran toda la posición correspondiente. E es el precio medio real de entrada.
 
-`k = StopLossMultiplier`. Fija el cierre y el ATR de la vela de entrada: el stop largo es `C_entry − k × A_entry` y el corto `C_entry + k × A_entry`. En cada vela finalizada, cierra toda la posición real mediante una orden de mercado si el cierre alcanza el stop fijo, una posición larga cumple `C <= M`, una corta cumple `C >= M` o deja de confirmarse alta volatilidad.
+Solo se procesan velas nuevas terminadas. Deben formarse todos los indicadores y ventanas estadísticas secundarias. SMA y SD incluyen la muestra actual; SD es la desviación estándar poblacional. Se ignoran velas repetidas o antiguas.
 
-La pausa bloquea nuevas entradas durante las siguientes 84 velas finalizadas tras una orden; las salidas siguen activas. El stop se comprueba al cierre de la vela y la orden de mercado se ejecuta al precio disponible. La distancia del stop permanece fija durante la posición. No hay objetivo de beneficio ni stop dinámico.
+```text
+B = Bollinger(C, BollingerPeriod, BollingerDeviation)
+a = ATR(AtrPeriod); mu = SMA(a, AtrPeriod); sigma = SD(a, AtrPeriod)
+active = a >= mu + AtrDeviationMultiplier*sigma; E0 = C at entry signal
+stop = E0 - side*StopLossMultiplier*a[entry signal]
+
+L_entry: active AND a > 0 AND C >= B.upper
+S_entry: active AND a > 0 AND C <= B.lower
+X_L: C <= B.middle OR NOT active OR C <= stop
+X_S: C >= B.middle OR NOT active OR C >= stop
+```
+
+Las nuevas entradas requieren posición nula. Con una posición abierta se prioriza la salida. Una orden de mercado ajusta la posición ejecutada a +Volume, -Volume o cero; una orden pendiente bloquea otra solicitud.
+
+Tras una orden de señal, CooldownBars bloquea nuevas entradas durante ese número de muestras formadas posteriores. Las salidas por señal y la protección nativa siguen activas.
+
+`CooldownBars`
+
+La distancia del stop se fija con el ATR de la señal de entrada y se mide desde el cierre E0 de esa señal mediante StopLossMultiplier. Se comprueba al cierre y sale a mercado; no hay objetivo de beneficio.
 
 ## Parámetros predeterminados
 
-```text
-BollingerPeriod = 20
-BollingerDeviation = 2
-AtrPeriod = 14
-AtrDeviationMultiplier = 2
-StopLossMultiplier = 2
-CooldownBars = 84
-CandleType = TimeSpan.FromMinutes(5).TimeFrame()
-```
+| Parámetro | Valor |
+|---|---|
+| `BollingerPeriod` | `20` |
+| `BollingerDeviation` | `2m` |
+| `AtrPeriod` | `14` |
+| `AtrDeviationMultiplier` | `2m` |
+| `StopLossMultiplier` | `2m` |
+| `CooldownBars` | `84` |
+| `CandleType` | `TimeSpan.FromMinutes(5).TimeFrame()` |
+
+## Código fuente
+
+[C#](CS/BollingerVolatilityBreakoutStrategy.cs) | [Python](PY/bollinger_volatility_breakout_strategy.py)

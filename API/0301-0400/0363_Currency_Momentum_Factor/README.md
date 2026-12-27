@@ -1,21 +1,34 @@
 # Currency Momentum Factor Strategy
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-This factor strategy ranks currencies by medium‑term momentum and builds a long/short portfolio. Currencies with the strongest performance over the lookback window are bought, while the weakest are shorted in equal sizes.
+## Trading rules
 
-Momentum is evaluated using daily candles and the book is rebalanced on the first trading day of each month. Orders smaller than a minimum USD value are ignored to reduce noise.
+Buy the K highest scores and short the K lowest, with Capital/(2K) per leg. The groups are disjoint; if all scores tie, the target is flat. Hold targets until the next scheduled decision; no hidden stop or take profit is added.
 
-## Details
+Monthly; the first synchronized eligible finished candle.
 
-- **Universe**: List of currency pairs or ETFs.
-- **Signal**: Go long the top `K` currencies by momentum and short the bottom `K`.
-- **Lookback**: Return computed over `Lookback` daily candles (default 252).
-- **Rebalance**: Monthly.
-- **Positioning**: Long/short, dollar‑neutral.
-- **Parameters**:
-  - `Universe` – tradable currency symbols.
-  - `Lookback` – number of candles for momentum.
-  - `K` – count of assets to long and short.
-  - `MinTradeUsd` – minimum trade size.
-  - `CandleType` – candle timeframe (default: 1 day).
-- **Note**: The sample lacks real momentum calculation for demonstration purposes.
+```text
+score = C_d / C_d[-Lookback] - 1; L = top(K, score); S = bottom(K, score)
+```
+
+Every distinct input must have a finished candle with the same opening timestamp. C_d denotes the last close of an earlier UTC date; the current date is excluded from price-history scores. Rank ties use security IDs. Capital is a fixed gross budget in the common quote currency; supply prices in USD-compatible units for MinTradeUsd. Targets round down to native volume steps. Small adjustments are skipped, full liquidation is allowed below MinTradeUsd, and sells precede buys. Actual fills and all pending legs are tracked before further submissions.
+
+`C_d[-n]` is the close n observed daily sessions before C_d. Ranking uses only earlier dates. `crosses above/below` compares the current and previous formed values. Equal values alone do not signal a crossover.
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| `Lookback` | `40` |
+| `CandleType` | `4 h` |
+| `Universe` | `[]` |
+| `K` | `1` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Inputs and execution
+
+[C#](CS/CurrencyMomentumFactorStrategy.cs) · [Python](PY/currency_momentum_factor_strategy.py)
+
+These are executable trading rules, not a claim of profitability. Calendar tests move whole packaged BTC/TON candles onto explicit dates to verify mechanics; they do not represent historical stock, fund, currency, commodity or earnings returns.

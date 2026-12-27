@@ -1,36 +1,52 @@
 # ALMA 优化策略
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
 该策略将 ALMA、长期 EMA、ADX、RSI 与布林带结合，并以 ATR 过滤波动性。开仓后根据 ATR 倍数设置止损和止盈，并可选按时间退出。
 
-## 详情
+## 交易规则
 
-- **入场条件**：
-  - **做多**：ATR 高于阈值，收盘价高于 EMA 与 ALMA，RSI > 30，ADX > 30，价格低于布林上轨，且冷却期结束。
-  - **做空**：在同样的波动性过滤下，收盘价向下穿越快速 EMA。
-- **出场条件**：
-  - 基于 ATR 倍数的止损或止盈。
-  - 可选的按条数退出。
-- **默认值**：
-  - 快速 EMA = 20。
-  - ATR 长度 = 14。
-  - EMA 长度 = 72。
-  - ADX 长度 = 10。
-  - RSI 长度 = 14。
-  - 冷却条数 = 7。
-  - 布林倍数 = 3.0。
-  - 止损 ATR 倍数 = 5.0。
-  - 止盈 ATR 倍数 = 4.0。
-  - 时间退出 = 0。
-  - 最小 ATR = 0.005。
-- **过滤器**：
-  - 类别：趋势 + 动量
-  - 方向：双向
-  - 指标：EMA、ALMA、ADX、RSI、ATR、布林带
-  - 止损：基于 ATR
-  - 复杂度：中等
-  - 时间框架：短/中期
-  - 季节性：无
-  - 神经网络：无
-  - 背离：无
-  - 风险级别：中等
+以下公式定义入场、离场和仓位管理规则。参数名称对应两种实现的公共设置。
+
+C、O、H、L、V 分别为已完成蜡烛的收盘价、开盘价、最高价、最低价和成交量。L / S 为开多 / 开空；X_L / X_S 为全平对应仓位。E 为实际平均成交入场价。
+
+```text
+volatility := ATR(AtrLength)/C>MinimumAtr
+ALMA := Gaussian_weighted_average(oldest_to_newest,AlmaLength,offset=0.65,sigma=6)
+L := volatility && C>EMA(EmaLength) && C>ALMA && RSI>30 && ADX>AdxLevel && C<BB.upper
+S := volatility && cross_down(C,EMA(FastEmaLength))
+long_stop/take := E-entry_ATR*StopAtrMultiplier / E+entry_ATR*TakeAtrMultiplier
+short_stop/take := E+entry_ATR*StopAtrMultiplier / E-entry_ATR*TakeAtrMultiplier
+ExitBars>0 && holding_bars>=ExitBars => target=0
+```
+
+## 数据与执行
+
+信号仅使用已完成蜡烛和已形成的历史。订单数量根据实际成交仓位计算；完整反转包含平掉现有仓位。遵守交易品种的数量限制和数量步长。
+
+ALMA 权重按最旧至最新价格排列。MinimumAtr 为 ATR/价格；0.005 表示 0.5%。
+
+## 默认参数
+
+| 参数 | 默认值 |
+|---|---|
+| AlmaLength | 9 |
+| EmaLength | 72 |
+| CooldownBars | 7 |
+| CandleType | 5 min |
+| FastEmaLength | 20 |
+| AtrLength | 14 |
+| AdxLength | 10 |
+| RsiLength | 14 |
+| BbLength | 20 |
+| BbMultiplier | 3 |
+| MinimumAtr | 0.005 |
+| AdxLevel | 30 |
+| StopAtrMultiplier | 5 |
+| TakeAtrMultiplier | 4 |
+| ExitBars | 0 |
+
+## 源代码
+
+- [C#](CS/AlmaOptimizedStrategy.cs)
+- [Python](PY/alma_optimized_strategy.py)

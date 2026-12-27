@@ -1,239 +1,211 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
-using System.Linq;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Collections;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Bollinger Bands and RSI strategy with trailing exit.
-/// </summary>
+/// <summary>BB RSI strategy.</summary>
 public class BbRsiStrategy : Strategy
 {
-	private readonly StrategyParam<DataType> _candleType;
-	private readonly StrategyParam<int> _bbPeriod;
-	private readonly StrategyParam<decimal> _bbDeviation;
-	private readonly StrategyParam<int> _rsiPeriod;
-	private readonly StrategyParam<decimal> _rsiBuyLevel;
-	private readonly StrategyParam<decimal> _rsiExitLevel;
-	private readonly StrategyParam<decimal> _trailingStep;
-
-	private BollingerBands _bollingerBands;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<int> _pBbPeriod;
+	private readonly StrategyParam<decimal> _pBbDeviation;
+	private readonly StrategyParam<int> _pRsiPeriod;
+	private readonly StrategyParam<decimal> _pRsiBuyLevel;
+	private readonly StrategyParam<decimal> _pRsiExitLevel;
+	private readonly StrategyParam<decimal> _pTrailingStep;
+	private SimpleMovingAverage _mean;
+	private StandardDeviation _deviation;
 	private RelativeStrengthIndex _rsi;
+	private decimal _peak;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	private bool _inTrade;
-	private decimal _peakPrice;
-
-	/// <summary>
-	/// Candle type for calculation.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Bollinger Bands period.
-	/// </summary>
-	public int BbPeriod
-	{
-		get => _bbPeriod.Value;
-		set => _bbPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Bollinger Bands deviation.
-	/// </summary>
-	public decimal BbDeviation
-	{
-		get => _bbDeviation.Value;
-		set => _bbDeviation.Value = value;
-	}
-
-	/// <summary>
-	/// RSI period.
-	/// </summary>
-	public int RsiPeriod
-	{
-		get => _rsiPeriod.Value;
-		set => _rsiPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// RSI level to enter long.
-	/// </summary>
-	public decimal RsiBuyLevel
-	{
-		get => _rsiBuyLevel.Value;
-		set => _rsiBuyLevel.Value = value;
-	}
-
-	/// <summary>
-	/// RSI level to exit long.
-	/// </summary>
-	public decimal RsiExitLevel
-	{
-		get => _rsiExitLevel.Value;
-		set => _rsiExitLevel.Value = value;
-	}
-
-	/// <summary>
-	/// Trailing step percentage.
-	/// </summary>
-	public decimal TrailingStep
-	{
-		get => _trailingStep.Value;
-		set => _trailingStep.Value = value;
-	}
-
-	/// <summary>
-	/// Constructor.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public BbRsiStrategy()
 	{
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
-			.SetDisplay("Candle Type", "Type of candles to use", "General");
-
-		_bbPeriod = Param(nameof(BbPeriod), 20)
-			.SetGreaterThanZero()
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame()).SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pBbPeriod = Param(nameof(BbPeriod), 20).SetGreaterThanZero()
 			.SetDisplay("BB Period", "Bollinger Bands period", "Bollinger Bands")
 
 			.SetOptimize(10, 50, 5);
-
-		_bbDeviation = Param(nameof(BbDeviation), 1.5m)
-			.SetRange(0.5m, 5m)
+		_pBbDeviation = Param(nameof(BbDeviation), 1.5m).SetRange(0.5m, 5m)
 			.SetDisplay("BB Deviation", "Bollinger Bands deviation", "Bollinger Bands")
 
 			.SetOptimize(1m, 4m, 0.5m);
-
-		_rsiPeriod = Param(nameof(RsiPeriod), 13)
-			.SetGreaterThanZero()
+		_pRsiPeriod = Param(nameof(RsiPeriod), 13).SetGreaterThanZero()
 			.SetDisplay("RSI Period", "RSI calculation period", "RSI")
-			
-			.SetOptimize(7, 21, 2);
 
-		_rsiBuyLevel = Param(nameof(RsiBuyLevel), 48m)
-			.SetRange(0m, 100m)
+			.SetOptimize(7, 21, 2);
+		_pRsiBuyLevel = Param(nameof(RsiBuyLevel), 48m).SetRange(0m, 100m)
 			.SetDisplay("RSI Buy Level", "RSI threshold to enter long", "RSI")
 
 			.SetOptimize(20m, 40m, 5m);
-
-		_rsiExitLevel = Param(nameof(RsiExitLevel), 52m)
-			.SetRange(0m, 100m)
+		_pRsiExitLevel = Param(nameof(RsiExitLevel), 52m).SetRange(0m, 100m)
 			.SetDisplay("RSI Exit Level", "RSI threshold to exit long", "RSI")
 
 			.SetOptimize(60m, 80m, 5m);
-
-		_trailingStep = Param(nameof(TrailingStep), 2m)
-			.SetRange(0.1m, 20m)
+		_pTrailingStep = Param(nameof(TrailingStep), 2m).SetRange(0.1m, 20m)
 			.SetDisplay("Trailing Step %", "Trailing stop step percent", "Risk")
-			
+
 			.SetOptimize(0.5m, 5m, 0.5m);
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
+
+	/// <summary>Bb Period.</summary>
+	public int BbPeriod
+	{
+		get => _pBbPeriod.Value;
+		set => _pBbPeriod.Value = value;
+	}
+
+	/// <summary>Bb Deviation.</summary>
+	public decimal BbDeviation
+	{
+		get => _pBbDeviation.Value;
+		set => _pBbDeviation.Value = value;
+	}
+
+	/// <summary>Rsi Period.</summary>
+	public int RsiPeriod
+	{
+		get => _pRsiPeriod.Value;
+		set => _pRsiPeriod.Value = value;
+	}
+
+	/// <summary>Rsi Buy Level.</summary>
+	public decimal RsiBuyLevel
+	{
+		get => _pRsiBuyLevel.Value;
+		set => _pRsiBuyLevel.Value = value;
+	}
+
+	/// <summary>Rsi Exit Level.</summary>
+	public decimal RsiExitLevel
+	{
+		get => _pRsiExitLevel.Value;
+		set => _pRsiExitLevel.Value = value;
+	}
+
+	/// <summary>Trailing Step.</summary>
+	public decimal TrailingStep
+	{
+		get => _pTrailingStep.Value;
+		set => _pTrailingStep.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
+		ResetState();
+	}
 
-		_inTrade = default;
-		_peakPrice = default;
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_peak = 0m;
+
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		_bollingerBands = new BollingerBands { Length = BbPeriod, Width = BbDeviation };
+		ResetState();
+		_mean = new SimpleMovingAverage { Length = BbPeriod };
+		_deviation = new StandardDeviation { Length = BbPeriod };
 		_rsi = new RelativeStrengthIndex { Length = RsiPeriod };
-
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.BindEx([_bollingerBands, _rsi], ProcessCandle)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _bollingerBands);
-			DrawIndicator(area, _rsi);
 			DrawOwnTrades(area);
+			Plot(area, _mean);
+			Plot(CreateChartArea(), _rsi);
 		}
 	}
 
-	private void ProcessCandle(ICandleMessage candle, IIndicatorValue[] values)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		if (candle.State != CandleStates.Finished)
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
+		{
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
+	}
+
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
-
-		if (values[0] is not BollingerBandsValue bbValue ||
-			bbValue.UpBand is not decimal upperBand ||
-			bbValue.LowBand is not decimal lowerBand ||
-			!values[1].IsFormed)
+		_lastTime = candle.OpenTime;
+		var mean = CandleValue(_mean, candle);
+		var width = CandleValue(_deviation, candle) * BbDeviation;
+		var rsi = CandleValue(_rsi, candle);
+		if (!_mean.IsFormed || !_rsi.IsFormed)
 			return;
-
-		var rsiValue = values[1].GetValue<decimal>();
-		var closePrice = candle.ClosePrice;
-
-		if (Position == 0)
+		var isBuy = candle.ClosePrice < mean - width && rsi < RsiBuyLevel;
+		if (!CanTrade)
+			return;
+		if (Position > 0m)
+			_peak = Math.Max(_peak, candle.ClosePrice);
+		decimal? target = null;
+		if (Position > 0m && (rsi > RsiExitLevel || candle.ClosePrice <= _peak * (1m - TrailingStep / 100m)))
+			target = 0m;
+		if (isBuy && Position <= 0m)
+			target = Volume;
+		if (target is decimal next && next != Position)
 		{
-			// Long entry: close below lower BB and RSI oversold
-			if (closePrice < lowerBand && rsiValue < RsiBuyLevel)
-			{
-				BuyMarket();
-				_peakPrice = closePrice;
-				_inTrade = true;
-			}
-			// Short entry: close above upper BB and RSI overbought
-			else if (closePrice > upperBand && rsiValue > RsiExitLevel)
-			{
-				SellMarket();
-				_peakPrice = closePrice;
-				_inTrade = true;
-			}
-		}
-		else if (Position > 0 && _inTrade)
-		{
-			if (closePrice > _peakPrice)
-				_peakPrice = closePrice;
-
-			var trailingDrop = _peakPrice * (1m - TrailingStep / 100m);
-
-			if (closePrice <= trailingDrop || rsiValue > RsiExitLevel)
-			{
-				SellMarket();
-				_inTrade = false;
-			}
-		}
-		else if (Position < 0 && _inTrade)
-		{
-			if (closePrice < _peakPrice)
-				_peakPrice = closePrice;
-
-			var trailingRise = _peakPrice * (1m + TrailingStep / 100m);
-
-			if (closePrice >= trailingRise || rsiValue < RsiBuyLevel)
-			{
-				BuyMarket();
-				_inTrade = false;
-			}
+			ApplyTarget(next);
+			if (next != 0m)
+				_peak = candle.ClosePrice;
 		}
 	}
+
 }

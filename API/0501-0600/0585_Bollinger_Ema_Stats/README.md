@@ -1,26 +1,19 @@
 # Bollinger EMA Stats Strategy
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-This strategy uses two Bollinger Band sets to define entry and stop zones and an EMA as the exit target.
+Two Bollinger sets use the same current-inclusive close SMA and population deviation over `BollingerLength`. From flat, buy below `mean − EntryMultiplier × sd` or sell above `mean + EntryMultiplier × sd`. The wider `StopMultiplier` must exceed the entry multiplier. Skip an entry whose close has already passed its wider stop band.
 
-## Details
-- **Entry Criteria**:
-  - **Long**: Close < lower Bollinger Band (entry multiplier).
-  - **Short**: Close > upper Bollinger Band (entry multiplier).
-- **Long/Short**: Both.
-- **Exit Criteria**:
-  - Profit target at EMA.
-  - Stop loss at the wider Bollinger Band.
-- **Stops**: Yes.
-- **Default Values**:
-  - `BB Length` = 20
-  - `Entry StdDev Mult` = 2.0
-  - `Stop StdDev Mult` = 3.0
-  - `EMA Exit Period` = 20
-- **Filters**:
-  - Category: Volatility
-  - Direction: Both
-  - Indicators: Bollinger Bands, EMA
-  - Stops: Yes
-  - Complexity: Low
-  - Timeframe: Medium-term
+Freeze the appropriate outer stop price at the entry signal. For subsequent completed candles, a long closes fully if its low reaches that stop or its close reaches the current `EmaPeriod` EMA; a short uses the high and the opposite EMA inequality. The stop does not widen with later bands. Stop tests use the completed candle's extremes, with a market exit after that candle finishes; the EMA target follows completed closes.
+
+Indicators advance only on finished candles. Signal orders use the full difference between the target quantity and the actually filled position, and wait for the previous order to finish. C# and Python implement the same rules.
+
+## Parameters and defaults
+
+| Parameter | Default |
+|---|---|
+| `BollingerLength` | `20` |
+| `EntryMultiplier` | `2` |
+| `StopMultiplier` | `3` |
+| `EmaPeriod` | `20` |
+| `CandleType` | `00:01:00` |

@@ -2,14 +2,32 @@
 
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-This Python strategy rotates among a set of factor exchange​-traded funds (ETFs) and a broad market ETF. At the end of each month the ETFs are ranked by their trailing three-month total return. The portfolio then invests entirely in the top ranked fund for the following month to harvest medium-term momentum.
+## Trading rules
 
-The approach always holds a single ETF and re-evaluates monthly. Daily candles are used for calculations and all rebalancing trades are executed at the market price.
+Allocate equal shares of Capital to the selected leaders and set every other holding to zero. Only long positions are allowed; the ranking and scheduled decision replace the prior holdings. No separate stop or take profit is configured.
 
-## Details
+Monthly; the first synchronized eligible finished candle.
 
-- **Universe**: list of factor ETFs and a benchmark ETF.
-- **Signal**: compute 63-day (three-month) total return and select the strongest instrument.
-- **Rebalance**: first trading day of each month.
-- **Positioning**: fully long the selected ETF, all others flat.
-- **Risk control**: orders skipped when the required trade value falls below `MinTradeUsd`.
+```text
+score = C_d / C_d[-LookbackPeriod] - 1; selected = top(1, score)
+```
+
+Every distinct input must have a finished candle with the same opening timestamp. C_d denotes the last close of an earlier UTC date; the current date is excluded from price-history scores. Rank ties use security IDs. Capital is a fixed gross budget in the common quote currency; supply prices in USD-compatible units for MinTradeUsd. Targets round down to native volume steps. Small adjustments are skipped, full liquidation is allowed below MinTradeUsd, and sells precede buys. Actual fills and all pending legs are tracked before further submissions.
+
+`C_d[-n]` is the close n observed daily sessions before C_d. Ranking uses only earlier dates. `crosses above/below` compares the current and previous formed values. Equal values alone do not signal a crossover.
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| `LookbackPeriod` | `24` |
+| `CandleType` | `4 h` |
+| `Universe` | `[]` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Inputs and execution
+
+[C#](CS/MomentumStyleRotationStrategy.cs) · [Python](PY/momentum_style_rotation_strategy.py)
+
+These are executable trading rules, not a claim of profitability. Calendar tests move whole packaged BTC/TON candles onto explicit dates to verify mechanics; they do not represent historical stock, fund, currency, commodity or earnings returns.

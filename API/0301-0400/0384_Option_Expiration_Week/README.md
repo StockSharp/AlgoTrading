@@ -2,14 +2,30 @@
 
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-This Python strategy buys and holds an equity ETF only during option-expiration week. Starting on the Monday prior to the third Friday of each month the ETF is bought, and the position is closed at Friday's close. The idea exploits short-term strength often observed during expiration week.
+## Trading rules
 
-Outside of this window the portfolio remains in cash. Daily candles are used and trades are sent as market orders once per day.
+```text
+F = third_Friday_of_month
+L: Monday(F-4 days) <= date < F; X_L: date >= F
+target_on_entry = floor(Capital / price / VolumeStep) * VolumeStep
+```
 
-## Details
+Every distinct input must have a finished candle with the same opening timestamp. C_d denotes the last close of an earlier UTC date; the current date is excluded from price-history scores. Rank ties use security IDs. Capital is a fixed gross budget in the common quote currency; supply prices in USD-compatible units for MinTradeUsd. Targets round down to native volume steps. Small adjustments are skipped, full liquidation is allowed below MinTradeUsd, and sells precede buys. Actual fills and all pending legs are tracked before further submissions.
 
-- **Instrument**: single equity ETF.
-- **Signal**: calendar rule for the week ending on the third Friday.
-- **Holding period**: Monday open to Friday close of expiration week.
-- **Positioning**: fully invested during the window, flat otherwise.
-- **Risk control**: trade skipped when order value below `MinTradeUsd`.
+UTC dates use a Monday–Friday calendar without an exchange-holiday feed. Decisions execute on the first available finished candle in the scheduled interval; a daily candle cannot execute retroactively at its open. Hold the entry quantity within the interval and close the whole actual position outside it. Entry sizing uses Capital and native lot steps; there is no separate stop or take profit.
+
+`C_d[-n]` is the close n observed daily sessions before C_d. Ranking uses only earlier dates. `crosses above/below` compares the current and previous formed values. Equal values alone do not signal a crossover.
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| `CandleType` | `1 d` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Inputs and execution
+
+[C#](CS/OptionExpirationWeekStrategy.cs) · [Python](PY/option_expiration_week_strategy.py)
+
+These are executable trading rules, not a claim of profitability. Calendar tests move whole packaged BTC/TON candles onto explicit dates to verify mechanics; they do not represent historical stock, fund, currency, commodity or earnings returns.

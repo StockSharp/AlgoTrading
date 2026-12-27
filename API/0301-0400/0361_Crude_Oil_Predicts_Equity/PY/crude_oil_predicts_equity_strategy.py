@@ -1,171 +1,205 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
+clr.AddReference("StockSharp.Charting.Interfaces")
+import StockSharp.Charting
+clr.ImportExtensions(StockSharp.Charting)
 clr.AddReference("StockSharp.Algo")
-clr.AddReference("StockSharp.BusinessEntities")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
+clr.AddReference("StockSharp.Configuration")
 
-from System import TimeSpan, Math
-from StockSharp.Messages import DataType, CandleStates, Unit, UnitTypes
-from StockSharp.Algo.Indicators import RateOfChange, SimpleMovingAverage, CandleIndicatorValue
+from System import Array, String, Int32, DateTimeKind, DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from System.Globalization import CultureInfo, DateTimeStyles, NumberStyles
+from System.IO import File
+from StockSharp.Configuration import Paths
+from StockSharp.Algo.Indicators import *
+from StockSharp.Algo import ProcessStates
 from StockSharp.Algo.Strategies import Strategy
-from StockSharp.BusinessEntities import Security
+from StockSharp.BusinessEntities import EntitiesExtensions, Order, Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, OrderTypes, Sides, Unit, UnitTypes
+from indicator_extensions import process_candle, process_float, to_decimal
 
 
 class crude_oil_predicts_equity_strategy(Strategy):
-    """Strategy that holds equity when oil momentum is positive and equity is above trend."""
-
     def __init__(self):
         super(crude_oil_predicts_equity_strategy, self).__init__()
-
-        self._oil_security_id = self.Param("OilSecurityId", "TONUSDT@BNBFT") \
-            .SetDisplay("Oil Security Id", "Identifier of the crude-oil benchmark security", "General")
-
-        self._lookback = self.Param("Lookback", 20) \
-            .SetRange(5, 120) \
-            .SetDisplay("Lookback", "Number of candles used to compute oil momentum", "Indicators")
-
-        self._trend_length = self.Param("TrendLength", 20) \
-            .SetRange(5, 120) \
-            .SetDisplay("Trend Length", "Equity trend filter length", "Indicators")
-
-        self._oil_threshold = self.Param("OilThreshold", 0.0) \
-            .SetRange(-20.0, 20.0) \
-            .SetDisplay("Oil Threshold", "Minimum oil momentum required to hold equity exposure", "Signals")
-
-        self._cooldown_bars = self.Param("CooldownBars", 8) \
-            .SetRange(0, 100) \
-            .SetDisplay("Cooldown Bars", "Closed candles to wait before another position change", "Risk")
-
-        self._stop_loss = self.Param("StopLoss", 2.5) \
-            .SetRange(0.5, 10.0) \
-            .SetDisplay("Stop Loss %", "Stop loss percentage", "Risk")
-
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromHours(4))) \
-            .SetDisplay("Candle Type", "Candle series for both instruments", "General")
-
-        self._oil_security = None
-        self._oil_momentum = None
-        self._equity_trend = None
-        self._latest_equity_price = 0.0
-        self._latest_equity_trend = 0.0
-        self._latest_oil_momentum = 0.0
-        self._equity_updated = False
-        self._oil_updated = False
-        self._cooldown_remaining = 0
+        self._pOilSecurityId = self.Param("OilSecurityId", Paths.HistoryDefaultSecurity2).SetDisplay("Oil Security Id", "Oil Security Id", "Strategy")
+        self._pCashEtfSecurityId = self.Param("CashEtfSecurityId", Paths.HistoryDefaultSecurity2).SetDisplay("Cash Etf Security Id", "Cash Etf Security Id", "Strategy")
+        self._pLookback = self.Param("Lookback", 20).SetDisplay("Lookback", "Lookback", "Strategy")
+        self._pMinTradeUsd = self.Param("MinTradeUsd", 200.0).SetDisplay("Min Trade Usd", "Min Trade Usd", "Strategy")
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromDays(1))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self.OwnTradeReceived += self._on_fill
+        self._reset_state()
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def OilSecurityId(self):
+        return self._pOilSecurityId.Value
+
+    @OilSecurityId.setter
+    def OilSecurityId(self, value):
+        self._pOilSecurityId.Value = value
+
+    @property
+    def CashEtfSecurityId(self):
+        return self._pCashEtfSecurityId.Value
+
+    @CashEtfSecurityId.setter
+    def CashEtfSecurityId(self, value):
+        self._pCashEtfSecurityId.Value = value
+
+    @property
+    def Lookback(self):
+        return int(self._pLookback.Value)
+
+    @Lookback.setter
+    def Lookback(self, value):
+        self._pLookback.Value = value
+
+    @property
+    def MinTradeUsd(self):
+        return float(self._pMinTradeUsd.Value)
+
+    @MinTradeUsd.setter
+    def MinTradeUsd(self, value):
+        self._pMinTradeUsd.Value = value
+
+    @property
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
 
     def GetWorkingSecurities(self):
-        result = []
-        if self.Security is not None:
-            result.append((self.Security, self.candle_type))
-        sec2_id = str(self._oil_security_id.Value)
-        if sec2_id:
-            s = Security()
-            s.Id = sec2_id
-            result.append((s, self.candle_type))
-        return result
+        return [ValueTuple[Security, DataType](security,self.CandleType) for security in self._resolve_inputs()]
+
+    def _reset_state(self):
+        self._trade_layers = {}
+
+        self._basket = []
+        self._latest = {}
+        self._targets = {}
+        self._pending = []
+        self._last_basket_time = DateTime.MinValue
+        self._last_month = 0
+        self._oil_closes = []
 
     def OnReseted(self):
         super(crude_oil_predicts_equity_strategy, self).OnReseted()
-        self._oil_security = None
-        self._oil_momentum = None
-        self._equity_trend = None
-        self._latest_equity_price = 0.0
-        self._latest_equity_trend = 0.0
-        self._latest_oil_momentum = 0.0
-        self._equity_updated = False
-        self._oil_updated = False
-        self._cooldown_remaining = 0
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(crude_oil_predicts_equity_strategy, self).OnStarted2(time)
+        self._reset_state()
 
-        sec2_id = str(self._oil_security_id.Value)
-        if not sec2_id:
-            raise Exception("Oil security identifier is not specified.")
+        self._basket = list(self._resolve_inputs())
+        if not self._basket or any(s.VolumeStep is None or s.VolumeStep <= 0 or s.MinVolume is None or s.MinVolume <= 0 or s.MaxVolume is None or s.MaxVolume <= 0 for s in self._basket):
+            raise InvalidOperationException("Configured instruments need positive native volume metadata.")
 
-        s = Security()
-        s.Id = sec2_id
-        self._oil_security = s
+        if not self.OilSecurityId or not self.CashEtfSecurityId or self.Lookback < 1:
+            raise InvalidOperationException("OilSecurityId, CashEtfSecurityId and a positive Lookback are required.")
+        for security in self._basket:
+            candles = self.SubscribeCandles(self.CandleType, security=security)
+            area = self.CreateChartArea()
+            if area is not None:
+                area.Title = security.Id
+                self.DrawCandles(area, candles)
+                self._trade_layers[security.Id] = area.AddTrades()
+            candles.Bind(lambda candle, security=security: self._process_basket_candle(security, candle)).Start()
 
-        self._oil_momentum = RateOfChange()
-        self._oil_momentum.Length = int(self._lookback.Value)
-        self._equity_trend = SimpleMovingAverage()
-        self._equity_trend.Length = int(self._trend_length.Value)
-
-        equity_subscription = self.SubscribeCandles(self.candle_type, True, self.Security)
-        oil_subscription = self.SubscribeCandles(self.candle_type, True, self._oil_security)
-
-        equity_subscription.Bind(self.ProcessEquityCandle).Start()
-        oil_subscription.Bind(self.ProcessOilCandle).Start()
-
-        area = self.CreateChartArea()
-        if area is not None:
-            self.DrawCandles(area, equity_subscription)
-            self.DrawCandles(area, oil_subscription)
-            self.DrawOwnTrades(area)
-
-        self.StartProtection(
-            Unit(2, UnitTypes.Percent),
-            Unit(float(self._stop_loss.Value), UnitTypes.Percent)
-        )
-
-    def ProcessEquityCandle(self, candle):
-        if candle.State != CandleStates.Finished:
+    def _process_basket_candle(self,security,candle):
+        if candle.State != CandleStates.Finished or candle.ClosePrice <= 0:
             return
-
-        self._latest_equity_price = float(candle.ClosePrice)
-
-        civ = CandleIndicatorValue(self._equity_trend, candle)
-        civ.IsFinal = True
-        trend_result = self._equity_trend.Process(civ)
-        self._latest_equity_trend = float(trend_result)
-        self._equity_updated = self._equity_trend.IsFormed
-        self.TryProcessSignal()
-
-    def ProcessOilCandle(self, candle):
-        if candle.State != CandleStates.Finished:
+        identifier = security.Id
+        if identifier in self._latest and self._latest[identifier][0] >= candle.OpenTime:
             return
-
-        civ = CandleIndicatorValue(self._oil_momentum, candle)
-        civ.IsFinal = True
-        oil_result = self._oil_momentum.Process(civ)
-
-        if not oil_result.IsEmpty and self._oil_momentum.IsFormed:
-            self._latest_oil_momentum = float(oil_result)
-            self._oil_updated = True
-            self.TryProcessSignal()
-
-    def TryProcessSignal(self):
-        if not self._equity_updated or not self._oil_updated:
+        self._latest[identifier] = (candle.OpenTime,candle.ClosePrice)
+        if identifier.upper() == self.OilSecurityId.upper():
+            self._oil_closes.append(candle.ClosePrice)
+            self._oil_closes = self._oil_closes[-self.Lookback-1:]
+        if len(self._latest) != len(self._basket) or any(row[0] != candle.OpenTime for row in self._latest.values()) or self._last_basket_time >= candle.OpenTime or not self.IsFormedAndOnlineAndAllowTrading():
             return
+        self._last_basket_time = candle.OpenTime
+        month = candle.OpenTime.Year*100+candle.OpenTime.Month
+        if self._last_month != month and self._select_targets(candle.OpenTime):
+            self._last_month = month
+        self._reconcile()
 
-        self._equity_updated = False
-        self._oil_updated = False
+    def _resolve_inputs(self):
+        result,seen = [],set()
+        for identifier in self._input_ids():
+            if not identifier or identifier.upper() in seen:
+                continue
+            seen.add(identifier.upper())
+            security = self.Security if self.Security is not None and self.Security.Id.upper() == identifier.upper() else (None if self.Connector is None else EntitiesExtensions.LookupById(self,identifier))
+            if security is None:
+                security = Security()
+                security.Id = identifier
+            result.append(security)
+        return result
 
-        if not self.IsFormedAndOnlineAndAllowTrading():
+    def _units(self,security,budget):
+        step = security.VolumeStep
+        return Decimal.Multiply(Decimal.Floor(Decimal.Divide(Decimal.Divide(max(Decimal(0),budget),self._latest[security.Id][1]),step)),step)
+
+    def _on_fill(self, subscription, trade):
+        layer = self._trade_layers.get(trade.Order.Security.Id)
+        if layer is not None:
+            chart = self.GetChart()
+            data = chart.CreateData()
+            data.Group(trade.Trade.ServerTime).Add(layer, trade)
+            chart.Draw(data)
+        self._reconcile()
+
+    def _reconcile(self):
+        if self.ProcessState != ProcessStates.Started or not self.IsFormedAndOnlineAndAllowTrading() or any(order.State not in (OrderStates.Done,OrderStates.Failed) for order in self._pending):
             return
+        self._pending = []
+        changes = []
+        for security in self._basket:
+            identifier = security.Id
+            if identifier not in self._targets or identifier not in self._latest:
+                continue
+            target = self._targets[identifier]
+            position = self.GetPositionValue(security,self.Portfolio) or Decimal(0)
+            delta = Decimal.Subtract(target,position)
+            if delta == 0 or target != 0 and Decimal.Multiply(Decimal.Abs(delta),self._latest[identifier][1]) < Decimal(self.MinTradeUsd):
+                continue
+            if Decimal.Abs(delta) >= security.MinVolume:
+                changes.append((security,delta))
+        selling = any(delta < 0 for security,delta in changes)
+        submissions = []
+        for security,delta in changes:
+            if selling and delta >= 0:
+                continue
+            step = security.VolumeStep
+            quantity = Decimal.Multiply(Decimal.Floor(Decimal.Divide(min(Decimal.Abs(delta),security.MaxVolume),step)),step)
+            if quantity < security.MinVolume:
+                continue
+            order = Order()
+            order.Security,order.Portfolio,order.Type = security,self.Portfolio,OrderTypes.Market
+            order.Side = Sides.Buy if delta > 0 else Sides.Sell
+            order.Volume = quantity
+            submissions.append(order)
+        self._pending.extend(submissions)
+        for order in submissions:
+            self.RegisterOrder(order)
 
-        if self._cooldown_remaining > 0:
-            self._cooldown_remaining -= 1
+    def _input_ids(self):
+        return [] if self.Security is None else [self.Security.Id,self.OilSecurityId,self.CashEtfSecurityId]
 
-        oil_threshold = float(self._oil_threshold.Value)
-        cooldown = int(self._cooldown_bars.Value)
-
-        bullish_signal = self._latest_oil_momentum > oil_threshold and self._latest_equity_price >= self._latest_equity_trend
-        exit_signal = self._latest_oil_momentum <= oil_threshold or self._latest_equity_price < self._latest_equity_trend
-
-        if self._cooldown_remaining == 0 and self.Position == 0 and bullish_signal:
-            self.BuyMarket()
-            self._cooldown_remaining = cooldown
-        elif self.Position > 0 and exit_signal:
-            self.SellMarket(self.Position)
-            self._cooldown_remaining = cooldown
+    def _select_targets(self,time):
+        if len(self._oil_closes) < self.Lookback+1:
+            return False
+        winner = self.Security.Id if self._oil_closes[-1] > self._oil_closes[0] else self.CashEtfSecurityId
+        budget = max(self.Portfolio.CurrentValue or Decimal(0),Decimal(0))
+        for security in self._basket:
+            self._targets[security.Id] = self._units(security,budget) if security.Id.upper() == winner.upper() else Decimal(0)
+        return True
 
     def CreateClone(self):
         return crude_oil_predicts_equity_strategy()

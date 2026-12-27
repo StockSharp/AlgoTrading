@@ -2,14 +2,35 @@
 
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-该 Python 策略利用“12个月周期”异常。根据一年前同月的收益率对股票排序，每月买入前10%并卖空后10%，构建基于滞后年度表现的市场中性组合。
+## 交易规则
 
-系统使用日线数据类模月末收益价，并在每月初进行再平衡。夹头按 `Leverage` 参数加权，使多空两侧的美元曝口保持平衡。
+买入分数最高的 K 个，做空最低的 K 个，每个仓位预算为 (Capital × Leverage)/(2K)。两组不重叠；全部同分时目标为空仓。目标保持到下次计划决策，不添加隐含止损或止盈。
 
-## 细节
+按月在首次满足条件的同步确定足上调仓。
 
-- **标的范围**：用户自定义的证券列表。
-- **信号**：比较与去年同月的百分比变化。
-- **组合**：买入前十分之一，卖空后十分之一；每步踏动均依 `Leverage` 加权。
-- **调仓**：每月一次。
-- **数据**：日线聚合为月度收益价。
+```text
+m = current_calendar_month - 12 months
+score = month_close[m] / month_close[m-1] - 1
+K = max(1, floor(count(Universe) / Quantiles)); gross_budget = Capital * Leverage
+```
+
+所有不同输入证券必须具备相同开盘时刻的确定足。C_d 表示更早 UTC 日期的最后收盘，价格评分排除当天。分数相同时按证券 ID 排序。Capital 是共同计价货币的固定总预算，MinTradeUsd 要求美元兼容价格。目标数量向下取整到原生步长；小额调整跳过，全平不受最小金额限制。先卖后买，并在后续下单前跟踪实际成交及全部待处理交易腿。
+
+`C_d[-n]` 是 C_d 之前 n 个已观测日线交易时段的终值。排名仅用较早日期；`crosses above/below` 比较当前与前一已形成值，单纯相等不构成交叉。
+
+## 默认参数
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `4 h` |
+| `Universe` | `[]` |
+| `Quantiles` | `10` |
+| `Leverage` | `1` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## 数据与执行
+
+[C#](CS/Month12CycleStrategy.cs) · [Python](PY/month12_cycle_strategy.py)
+
+这些是可执行的交易规则，并非盈利声明。日历测试把完整 BTC/TON 存档足放到指定日期验证机制，不代表股票、基金、外汇、商品或决算的历史收益。

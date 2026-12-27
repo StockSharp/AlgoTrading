@@ -1,14 +1,43 @@
 # Estratégia de Gastos em R&D
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-Esta estratégia de corte transversal classifica as ações pela relação entre despesas de pesquisa e desenvolvimento (R&D) e valor de mercado. No início de cada mês, o quintil superior das empresas com maior intensidade de R&D é comprado, enquanto o quintil inferior é vendido a descoberto, apostando que os gastos intensivos em R&D preveem desempenho superior futuro.
+## Regras de negociação
 
-Os pesos são atribuídos igualmente em cada lado e rebalanceados mensalmente usando dados de preço diários.
+Compram-se as K maiores pontuações e vendem-se as K menores, com Capital/(2K) por posição. Os grupos não se sobrepõem; empate total implica alvo zerado. Os alvos são mantidos até a próxima decisão programada, sem stops ou alvos ocultos.
 
-## Detalhes
+Mensal, na primeira vela concluída sincronizada elegível.
 
-- **Universo**: lista de ações com dados de R&D.
-- **Sinal**: gastos em R&D divididos pela capitalização de mercado.
-- **Carteira**: comprado no quintil mais alto, vendido no quintil mais baixo.
-- **Rebalanceamento**: mensal.
-- **Controle de risco**: negociações ignoradas quando o valor da ordem estiver abaixo de `MinTradeUsd`.
+```text
+score = ResearchExpense / MarketCapitalization; L = top(K, score); S = bottom(K, score)
+```
+
+Todos os instrumentos distintos precisam de velas concluídas com a mesma abertura. C_d é o último fechamento de data UTC anterior; o dia atual é excluído das pontuações históricas. Empates usam o ID. Capital é um orçamento bruto fixo na moeda comum; MinTradeUsd exige preços compatíveis com USD. Quantidades são arredondadas ao passo nativo; pequenos ajustes são omitidos, a liquidação total ignora o mínimo e vendas precedem compras. São acompanhadas execuções reais e todas as ordens pendentes.
+
+`C_d[-n]` é o fechamento n sessões diárias observadas antes de C_d. A classificação usa apenas datas anteriores. `crosses above/below` compara valores formados atuais e anteriores; igualdade isolada não é cruzamento.
+
+## Parâmetros padrão
+
+| Parâmetro | Padrão |
+|---|---|
+| `CandleType` | `4 h` |
+| `Universe` | `[]` |
+| `K` | `1` |
+| `FactorHistoryFile` | `null` — Caminho obrigatório |
+| `MaxAge` | `120 d` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Dados e execução
+
+`FactorHistoryFile`
+
+O CSV usa o cabeçalho abaixo, horários UTC .NET O, fatores positivos e pares publicação/instrumento únicos. ResearchExpense pode ser zero. Lê-se a última publicação até o fechamento sincronizado real, com idade máxima MaxAge. Dados ausentes adiam a nova alocação e zeram alvos antigos no rebalanceamento. O arquivo é validado; fatores não são inferidos de OHLC.
+
+```csv
+PublishedAt,SecurityId,ResearchExpense,MarketCapitalization
+```
+
+[C#](CS/RDExpendituresStrategy.cs) · [Python](PY/rd_expenditures_strategy.py)
+
+São regras executáveis, não promessa de rentabilidade. Os testes de calendário atribuem datas explícitas a velas completas do arquivo BTC/TON para validar a mecânica; não representam retornos históricos de ações, fundos, moedas, commodities ou resultados.

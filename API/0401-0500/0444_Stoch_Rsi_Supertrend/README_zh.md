@@ -1,32 +1,45 @@
 # 随机RSI SuperTrend 策略
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-该策略将随机RSI的快速震荡与趋势过滤和简化的SuperTrend模型结合。随机RSI指出短期动量极值，而移动平均线和基于ATR的带状区间定义主要趋势。只有当%K在相应区域内上穿或下穿%D且大趋势一致时，才会开仓，从而减少震荡行情中的假信号。
+## 交易规则
 
-默认配置侧重于做多，但也可以选择开启做空。适用于日内或波段级别时间框架，此时随机RSI信号频繁出现，而ATR带能够根据波动性调整偏向。退出在相反交叉处执行，让市场在动量减弱前保持持仓。
+```text
+rsi = RSI(C, RsiLength); raw = 100 * (rsi - min(rsi, StochLength)) / (max(rsi, StochLength) - min(rsi, StochLength)); flat_range => raw = 50
+K = SMA(raw, KLength); D = SMA(K, DLength); ema = EMA(C, EmaLength); ST = SuperTrend(SupertrendLength, SupertrendMultiplier)
+L: IsLongEnabled AND C > ema AND ST.up AND K < 20 AND K crosses above D
+S: IsShortEnabled AND C < ema AND NOT ST.up AND K > 80 AND K crosses below D
+X_L: K > 80 AND K crosses below D; X_S: K < 20 AND K crosses above D; exits take priority
+```
 
-## 细节
+仅在指标完整形成后计算新的确定足。SMA 与总体标准差包含当前收盘；EMA 以 SMA 初始化，ATR/RSI 使用 Wilder 平滑。订单按实际仓位调整到 +Volume、-Volume 或零。重复时间及未完成订单不会产生重复下单。
 
-- **入场条件**：
-  - **多头**：收盘价高于趋势MA，%K < 20，%K上穿%D，SuperTrend显示上升趋势。
-  - **空头**：收盘价低于趋势MA，%K > 80，%K下穿%D，SuperTrend显示下降趋势。
-- **多/空**：默认多头，可选空头。
-- **出场条件**：
-  - **多头**：%K > 80 且下穿%D。
-  - **空头**：%K < 20 且上穿%D。
-- **止损**：默认无，可外部添加。
-- **默认参数**：
-  - RSI周期 = 14，随机长度 = 14。
-  - MA类型 = EMA，MA长度 = 100。
-  - ATR周期 = 10，ATR系数 = 3.0。
-- **过滤器**：
-  - 类别：动量 + 趋势
-  - 方向：主要做多
-  - 指标：RSI、ATR、移动平均
-  - 止损：无
-  - 复杂度：中等
-  - 周期：短/中期
-  - 季节性：无
-  - 神经网络：无
-  - 背离：无
-  - 风险等级：中等
+C、O、H、L、V 分别为已完成蜡烛的收盘价、开盘价、最高价、最低价和成交量。L / S 为开多 / 开空；X_L / X_S 为全平对应仓位。E 为实际平均成交入场价。
+
+信号订单后，CooldownBars 在指定数量的后续已形成样本内禁止新入场；信号离场和原生保护在暂停期间继续生效。
+
+不另设止损或止盈；上述离场信号以市价单全平。
+
+`C_d[-n]` 是 C_d 之前 n 个已观测日线交易时段的终值。排名仅用较早日期；`crosses above/below` 比较当前与前一已形成值，单纯相等不构成交叉。
+
+## 默认参数
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `30 min` |
+| `RsiLength` | `14` |
+| `EmaLength` | `50` |
+| `SupertrendLength` | `11` |
+| `SupertrendMultiplier` | `2.0` |
+| `CooldownBars` | `10` |
+| `StochLength` | `14` |
+| `KLength` | `3` |
+| `DLength` | `3` |
+| `IsLongEnabled` | `true` |
+| `IsShortEnabled` | `false` |
+
+## 数据与执行
+
+[C#](CS/StochRsiSupertrendStrategy.cs) · [Python](PY/stoch_rsi_supertrend_strategy.py)
+
+这些是可执行的交易规则，并非盈利声明。日历测试把完整 BTC/TON 存档足放到指定日期验证机制，不代表股票、基金、外汇、商品或决算的历史收益。

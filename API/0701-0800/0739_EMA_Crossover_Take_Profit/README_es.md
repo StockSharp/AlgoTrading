@@ -1,17 +1,36 @@
-# Estrategia de Cruce EMA con Take Profit
+# EMA Crossover Take Profit — Estrategia
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Esta estrategia opera basándose en el cruce de las medias móviles exponenciales (EMA) de 20 y 50 períodos. Se abre una posición larga cuando la EMA rápida cruza por encima de la EMA lenta, y una posición corta en el cruce opuesto.
+Cruces EMA20/50, EMA200 de referencia; cuatro objetivos del rango señal desde ejecución real y stop del 3%. Cierre completo.
 
-Tras una entrada, se calculan cuatro niveles de take profit a partir del rango de la vela de señal. La posición se cierra cuando el precio alcanza cualquiera de estos niveles o cuando se activa el stop loss. Las velas se resaltan en verde cuando la EMA rápida está por encima de la EMA lenta y en rojo cuando está por debajo.
+### Reglas y fórmulas
 
-## Detalles
+Las fórmulas concretan ambigüedades de confirmación, filtros, tamaño y prioridad de salida.
 
-- **Criterios de entrada**:
-  - **Largo**: EMA20 cruza por encima de EMA50.
-  - **Corto**: EMA20 cruza por debajo de EMA50.
-- **Take Profit**: Cuatro objetivos basados en multiplicadores del rango anterior.
-- **Stops**: Stop loss del 3% desde el precio de entrada.
-- **Indicadores**: EMA20, EMA50, EMA200.
-- **Marco temporal**: Configurable mediante parámetro.
-- **Dirección**: Largo y Corto.
+```text
+entry = EMA20/EMA50 crossover; reference = EMA(C,ReferenceEmaLength)
+range = signalHigh-signalLow; target_i = A+sign(position)*range*TargetMultiplier_i
+exit = any target reached || adverse A*StopLossPercent/100
+CandleDirection = sign(EMA20-EMA50)
+```
+
+C# y Python procesan velas terminadas. `C/O/H/L/V` son cierre/apertura/máximo/mínimo/volumen; `A` es el precio medio real de entrada. Los cruces requieren la observación anterior. Las órdenes alcanzan el objetivo completo desde la posición real. La protección se comprueba al cierre y envía una orden de mercado, sin garantizar el precio del umbral. Las salidas tienen prioridad. Fechas y sesiones usan UTC y OpenTime. Los porcentajes usan `1 = 1%`.
+
+Las medias usan observaciones terminadas; EMA comienza con SMA. SD es desviación poblacional; la regresión usa índices de observación. Los marcos superiores exigen bloques completos y conservan el último valor terminado. Los pivotes esperan todas las barras derechas de confirmación.
+
+Las velas terminadas se dibujan verdes con EMA rápida ≥ lenta y rojas en caso contrario.
+
+### Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `CandleType` | `1 min` |
+| `FastEmaLength` | `20` |
+| `SlowEmaLength` | `50` |
+| `ReferenceEmaLength` | `200` |
+| `TargetMultiplier1` | `1` |
+| `TargetMultiplier2` | `2` |
+| `TargetMultiplier3` | `3` |
+| `TargetMultiplier4` | `4` |
+| `StopLossPercent` | `3` |

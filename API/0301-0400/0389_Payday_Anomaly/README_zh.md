@@ -2,14 +2,29 @@
 
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-该策略利用“发薪日”效应，在常见的工资支付日附近持有市场 ETF。从月底前两个交易日开始持有，直至新月的第三个交易日，捕捉薪资投入带来的资金流入。
+## 交易规则
 
-其他时间组合保持现金。使用日线确定窗口，并通过市价单调整仓位。
+```text
+L: remaining_weekdays_in_month <= 2 OR weekday_number_in_month <= 3
+X_L: outside_window; no_weekend_orders
+```
 
-## 细节
+所有不同输入证券必须具备相同开盘时刻的确定足。C_d 表示更早 UTC 日期的最后收盘，价格评分排除当天。分数相同时按证券 ID 排序。Capital 是共同计价货币的固定总预算，MinTradeUsd 要求美元兼容价格。目标数量向下取整到原生步长；小额调整跳过，全平不受最小金额限制。先卖后买，并在后续下单前跟踪实际成交及全部待处理交易腿。
 
-- **标的**：广义市场 ETF。
-- **窗口**：月底前两天至下一月第三个交易日。
-- **仓位**：窗口期做多，其他时间空仓。
-- **数据**：日线。
-- **风险控制**：如果交易金额低于 `MinTradeUsd` 则不下单。
+UTC 日期使用周一至周五日历，不连接交易所假日数据。计划区间内首根可用确定足触发交易，日线不能追溯至开盘成交。区间内维持入场数量，区间外全平实际仓位。按 Capital 与原生数量步长建仓，不另设止损或止盈。
+
+`C_d[-n]` 是 C_d 之前 n 个已观测日线交易时段的终值。排名仅用较早日期；`crosses above/below` 比较当前与前一已形成值，单纯相等不构成交叉。
+
+## 默认参数
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `1 d` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## 数据与执行
+
+[C#](CS/PaydayAnomalyStrategy.cs) · [Python](PY/payday_anomaly_strategy.py)
+
+这些是可执行的交易规则，并非盈利声明。日历测试把完整 BTC/TON 存档足放到指定日期验证机制，不代表股票、基金、外汇、商品或决算的历史收益。

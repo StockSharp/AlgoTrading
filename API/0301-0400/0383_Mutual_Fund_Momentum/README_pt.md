@@ -1,14 +1,33 @@
 # Estratégia de Momentum de Fundos Mútuos
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-Esta estratégia rotaciona trimestralmente entre um conjunto de fundos mútuos. No final de cada trimestre, os fundos são classificados pelo desempenho dos últimos seis meses. O capital é alocado no fundo líder para o próximo trimestre, permitindo que investidores de longo prazo sigam o momentum persistente em produtos de gestão ativa.
+## Regras de negociação
 
-Apenas um fundo é mantido de cada vez. São utilizados dados de preço diários e o rebalanceamento ocorre durante os primeiros três dias de negociação de janeiro, abril, julho e outubro.
+Capital é dividido igualmente entre os líderes selecionados, e as outras posições ficam zeradas. Apenas compras; a classificação programada substitui a carteira anterior, sem stop ou alvo separado.
 
-## Detalhes
+Trimestral: primeira decisão válida em janeiro–março, abril–junho, julho–setembro ou outubro–dezembro.
 
-- **Universo**: lista de fundos mútuos.
-- **Sinal**: classificação pelo retorno total de 126 dias (seis meses).
-- **Rebalanceamento**: trimestral nos primeiros dias de negociação do novo trimestre.
-- **Posicionamento**: totalmente comprado no fundo de maior classificação.
-- **Controle de risco**: ignorar negociação quando o valor da ordem estiver abaixo de `MinTradeUsd`.
+```text
+score = C_d / C_d[-MomentumPeriod] - 1; selected = top(1, score)
+```
+
+Todos os instrumentos distintos precisam de velas concluídas com a mesma abertura. C_d é o último fechamento de data UTC anterior; o dia atual é excluído das pontuações históricas. Empates usam o ID. Capital é um orçamento bruto fixo na moeda comum; MinTradeUsd exige preços compatíveis com USD. Quantidades são arredondadas ao passo nativo; pequenos ajustes são omitidos, a liquidação total ignora o mínimo e vendas precedem compras. São acompanhadas execuções reais e todas as ordens pendentes.
+
+`C_d[-n]` é o fechamento n sessões diárias observadas antes de C_d. A classificação usa apenas datas anteriores. `crosses above/below` compara valores formados atuais e anteriores; igualdade isolada não é cruzamento.
+
+## Parâmetros padrão
+
+| Parâmetro | Padrão |
+|---|---|
+| `MomentumPeriod` | `32` |
+| `CandleType` | `4 h` |
+| `Universe` | `[]` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Dados e execução
+
+[C#](CS/MutualFundMomentumStrategy.cs) · [Python](PY/mutual_fund_momentum_strategy.py)
+
+São regras executáveis, não promessa de rentabilidade. Os testes de calendário atribuem datas explícitas a velas completas do arquivo BTC/TON para validar a mecânica; não representam retornos históricos de ações, fundos, moedas, commodities ou resultados.

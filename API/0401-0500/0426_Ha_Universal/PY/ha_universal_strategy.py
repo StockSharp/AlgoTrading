@@ -1,113 +1,120 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan, Math
-from StockSharp.Messages import DataType, CandleStates
-from StockSharp.Algo.Indicators import ExponentialMovingAverage
+from System import DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from StockSharp.Algo.Indicators import *
 from StockSharp.Algo.Strategies import Strategy
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, Sides, Unit, UnitTypes
+from indicator_extensions import process_candle, process_float, to_decimal
 
 
 class ha_universal_strategy(Strategy):
-    """Heikin Ashi Universal Strategy. Fast/slow EMA crossover."""
-
     def __init__(self):
         super(ha_universal_strategy, self).__init__()
-
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(30))) \
-            .SetDisplay("Candle type", "Candle type for strategy calculation.", "General")
-        self._fast_length = self.Param("FastLength", 5) \
-            .SetDisplay("Fast EMA", "Fast EMA period", "Strategy")
-        self._slow_length = self.Param("SlowLength", 20) \
-            .SetDisplay("Slow EMA", "Slow EMA period", "Strategy")
-        self._cooldown_bars = self.Param("CooldownBars", 15) \
-            .SetDisplay("Cooldown Bars", "Bars to wait between trades", "Risk")
-
-        self._fast_ema = None
-        self._slow_ema = None
-        self._prev_fast = 0.0
-        self._prev_slow = 0.0
-        self._cooldown_remaining = 0
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(30))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._pCooldownBars = self.Param("CooldownBars", 15).SetDisplay("Cooldown Bars", "Cooldown Bars", "Strategy")
+        self.OrderRegistering += self._record_pending
+        self._reset_state()
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    @property
+    def CooldownBars(self):
+        return int(self._pCooldownBars.Value)
+
+    @CooldownBars.setter
+    def CooldownBars(self, value):
+        self._pCooldownBars.Value = value
+
+    def GetWorkingSecurities(self):
+        if self.Security is None:
+            return []
+        return [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._cooldown = 0
+        self._ha_open = None
+        self._ha_close = 0.0
 
     def OnReseted(self):
         super(ha_universal_strategy, self).OnReseted()
-        self._fast_ema = None
-        self._slow_ema = None
-        self._prev_fast = 0.0
-        self._prev_slow = 0.0
-        self._cooldown_remaining = 0
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(ha_universal_strategy, self).OnStarted2(time)
+        self._reset_state()
 
-        self._fast_ema = ExponentialMovingAverage()
-        self._fast_ema.Length = int(self._fast_length.Value)
-
-        self._slow_ema = ExponentialMovingAverage()
-        self._slow_ema.Length = int(self._slow_length.Value)
-
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.Bind(self._fast_ema, self._slow_ema, self._on_process).Start()
-
+        subscription = self.SubscribeCandles(self.CandleType)
+        subscription.Bind(self._process_candle).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, self._fast_ema)
-            self.DrawIndicator(area, self._slow_ema)
             self.DrawOwnTrades(area)
 
-    def _on_process(self, candle, fast, slow):
-        if candle.State != CandleStates.Finished:
+    def _record_pending(self, order):
+        self._pending_order = order
+
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _number_value(self, indicator, number, time):
+        value = process_float(indicator, number, time, True)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
+        self._last_time = candle.OpenTime
 
-        if not self._fast_ema.IsFormed or not self._slow_ema.IsFormed:
-            self._prev_fast = float(fast)
-            self._prev_slow = float(slow)
+        self._ha_open = (self._ha_open+self._ha_close)/2.0 if self._ha_open is not None else (float(candle.OpenPrice)+float(candle.ClosePrice))/2.0
+        self._ha_close = sum(map(float,(candle.OpenPrice,candle.HighPrice,candle.LowPrice,candle.ClosePrice)))/4.0
+        self._trade_signals(self._ha_close > self._ha_open,self._ha_close < self._ha_open,self._ha_close < self._ha_open,self._ha_close > self._ha_open)
+
+    def _trade_signals(self,buy,sell,close_long,close_short):
+        cooling = self._cooldown > 0
+        if cooling:
+            self._cooldown -= 1
+        if not self._can_trade:
             return
-
-        if not self.IsFormedAndOnlineAndAllowTrading():
-            self._prev_fast = float(fast)
-            self._prev_slow = float(slow)
+        position = float(self.Position)
+        direction = 1 if buy else -1 if sell else 0
+        if not cooling and direction != 0 and (position > 0)-(position < 0) != direction:
+            self._apply_target(self.Volume if direction > 0 else Decimal.Negate(self.Volume))
+            self._cooldown = self.CooldownBars
             return
+        if position > 0 and close_long or position < 0 and close_short:
+            self._apply_target(0)
+            self._cooldown = self.CooldownBars
 
-        if self._cooldown_remaining > 0:
-            self._cooldown_remaining -= 1
-            self._prev_fast = float(fast)
-            self._prev_slow = float(slow)
-            return
-
-        f = float(fast)
-        s = float(slow)
-        cooldown = int(self._cooldown_bars.Value)
-
-        if self._prev_fast == 0.0:
-            self._prev_fast = f
-            self._prev_slow = s
-            return
-
-        bullish_cross = f > s and self._prev_fast <= self._prev_slow
-        bearish_cross = f < s and self._prev_fast >= self._prev_slow
-
-        if bullish_cross and self.Position <= 0:
-            if self.Position < 0:
-                self.BuyMarket(Math.Abs(self.Position))
-            self.BuyMarket(self.Volume)
-            self._cooldown_remaining = cooldown
-        elif bearish_cross and self.Position >= 0:
-            if self.Position > 0:
-                self.SellMarket(Math.Abs(self.Position))
-            self.SellMarket(self.Volume)
-            self._cooldown_remaining = cooldown
-
-        self._prev_fast = f
-        self._prev_slow = s
 
     def CreateClone(self):
         return ha_universal_strategy()

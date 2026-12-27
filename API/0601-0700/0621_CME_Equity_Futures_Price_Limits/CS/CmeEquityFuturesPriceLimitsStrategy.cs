@@ -1,105 +1,122 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
+using Ecng.Logging;
 
-using StockSharp.Algo.Indicators;
+using StockSharp.Algo;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// CmeEquityFuturesPriceLimitsStrategy using EMA crossover for trend timing.
-/// Enters long on golden cross, short on death cross.
-/// </summary>
+/// <summary>CME Equity Futures Price Limits</summary>
 public class CmeEquityFuturesPriceLimitsStrategy : Strategy
 {
-	private readonly StrategyParam<int> _fastEmaPeriod;
-	private readonly StrategyParam<int> _slowEmaPeriod;
+	private readonly StrategyParam<decimal> _manualReference;
+	private readonly StrategyParam<bool> _showLimitDownLevels;
+	private readonly StrategyParam<int> _offsetHour;
 	private readonly StrategyParam<DataType> _candleType;
+	private DateTime _lastTime, _date;
 
-	private decimal _prevFastEma;
-	private decimal _prevSlowEma;
+	/// <summary>Frozen daily reference, unavailable before the configured UTC hour.</summary>
+	public decimal? ReferencePrice { get; private set; }
 
-	public int FastEmaPeriod { get => _fastEmaPeriod.Value; set => _fastEmaPeriod.Value = value; }
-	public int SlowEmaPeriod { get => _slowEmaPeriod.Value; set => _slowEmaPeriod.Value = value; }
-	public DataType CandleType { get => _candleType.Value; set => _candleType.Value = value; }
+	/// <summary>Timestamp of the candle establishing the current reference.</summary>
+	public DateTime? ReferenceTime { get; private set; }
 
+	/// <summary>Reference plus five percent.</summary>
+	public decimal? LimitUp5 => ReferencePrice * 1.05m;
+
+	/// <summary>Reference minus five percent.</summary>
+	public decimal? LimitDown5 => ReferencePrice * 0.95m;
+
+	/// <summary>Optional seven-percent downside reference.</summary>
+	public decimal? LimitDown7 => IsLimitDownLevelsShown ? ReferencePrice * 0.93m : null;
+
+	/// <summary>Optional thirteen-percent downside reference.</summary>
+	public decimal? LimitDown13 => IsLimitDownLevelsShown ? ReferencePrice * 0.87m : null;
+
+	/// <summary>Optional twenty-percent downside reference.</summary>
+	public decimal? LimitDown20 => IsLimitDownLevelsShown ? ReferencePrice * 0.80m : null;
+
+	/// <summary>Initializes the strategy parameters.</summary>
 	public CmeEquityFuturesPriceLimitsStrategy()
 	{
-		_fastEmaPeriod = Param(nameof(FastEmaPeriod), 120)
-			.SetGreaterThanZero()
-			.SetDisplay("Fast EMA", "Fast EMA period", "Indicators");
+		_manualReference = Param<decimal>(nameof(ManualReference), 0m).SetDisplay(nameof(ManualReference), "Manual reference price; zero enables daily capture.", "Parameters");
+		_showLimitDownLevels = Param<bool>("ShowLimitDownLevels", true).SetDisplay("ShowLimitDownLevels", "Publish the additional downside levels.", "Parameters");
+		_offsetHour = Param<int>(nameof(OffsetHour), 0).SetDisplay(nameof(OffsetHour), "UTC hour of the first eligible daily reference candle.", "Parameters");
+		_candleType = Param<DataType>(nameof(CandleType), TimeSpan.FromMinutes(1).TimeFrame()).SetDisplay(nameof(CandleType), "Finished source candle interval.", "Parameters");
 
-		_slowEmaPeriod = Param(nameof(SlowEmaPeriod), 450)
-			.SetGreaterThanZero()
-			.SetDisplay("Slow EMA", "Slow EMA period", "Indicators");
+	}
 
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(1).TimeFrame())
-			.SetDisplay("Candle Type", "Type of candles to use", "General");
+	/// <summary>Manual reference price; zero enables daily capture.</summary>
+	public decimal ManualReference
+	{
+		get => _manualReference.Value;
+		set => _manualReference.Value = value;
+	}
+
+	/// <summary>Publish the additional downside levels.</summary>
+	public bool IsLimitDownLevelsShown
+	{
+		get => _showLimitDownLevels.Value;
+		set => _showLimitDownLevels.Value = value;
+	}
+
+	/// <summary>UTC hour of the first eligible daily reference candle.</summary>
+	public int OffsetHour
+	{
+		get => _offsetHour.Value;
+		set => _offsetHour.Value = value;
+	}
+
+	/// <summary>Finished source candle interval.</summary>
+	public DataType CandleType
+	{
+		get => _candleType.Value;
+		set => _candleType.Value = value;
 	}
 
 	/// <inheritdoc />
-	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities() => [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
-		base.OnReseted();
-		_prevFastEma = 0m;
-		_prevSlowEma = 0m;
+		base.OnReseted(); _lastTime = _date = default; ReferencePrice = null; ReferenceTime = null;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
-		base.OnStarted2(time);
-
-		var fastEma = new ExponentialMovingAverage { Length = FastEmaPeriod };
-		var slowEma = new ExponentialMovingAverage { Length = SlowEmaPeriod };
-
-		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(fastEma, slowEma, ProcessCandle)
-			.Start();
-
-		var area = CreateChartArea();
-		if (area != null)
-		{
-			DrawCandles(area, subscription);
-			DrawIndicator(area, fastEma);
-			DrawIndicator(area, slowEma);
-			DrawOwnTrades(area);
-		}
+		ValidateParameters(); base.OnStarted2(time);
+		SubscribeCandles(CandleType).Bind(c => Evaluate(c)).Start();
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal fastEmaValue, decimal slowEmaValue)
+	/// <summary>Updates daily reference levels from a new finished candle; never registers orders.</summary>
+	public decimal? Evaluate(ICandleMessage candle)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		if (_prevFastEma == 0m || _prevSlowEma == 0m)
+		ValidateParameters();
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime) return null;
+		_lastTime = candle.OpenTime;
+		if (_date != candle.OpenTime.Date) { _date = candle.OpenTime.Date; ReferencePrice = null; ReferenceTime = null; }
+		if (ManualReference > 0m && ReferencePrice != ManualReference
+			|| ReferencePrice is null && candle.OpenTime.Hour >= OffsetHour)
 		{
-			_prevFastEma = fastEmaValue;
-			_prevSlowEma = slowEmaValue;
-			return;
+			ReferencePrice = ManualReference > 0m ? ManualReference : candle.ClosePrice;
+			ReferenceTime = candle.OpenTime;
+			this.AddInfoLog("UTC reference {0:O}: {1}; +5%={2}; -5%={3}", ReferenceTime, ReferencePrice, LimitUp5, LimitDown5);
+			if (IsLimitDownLevelsShown) this.AddInfoLog("Downside levels: -7%={0}; -13%={1}; -20%={2}", LimitDown7, LimitDown13, LimitDown20);
 		}
+		return ReferencePrice;
+	}
 
-		if (_prevFastEma <= _prevSlowEma && fastEmaValue > slowEmaValue && Position <= 0)
-		{
-			BuyMarket();
-		}
-		else if (_prevFastEma >= _prevSlowEma && fastEmaValue < slowEmaValue && Position >= 0)
-		{
-			SellMarket();
-		}
-
-		_prevFastEma = fastEmaValue;
-		_prevSlowEma = slowEmaValue;
+	private void ValidateParameters()
+	{
+		if (CandleType.Arg is not TimeSpan frame || frame <= TimeSpan.Zero || ManualReference < 0m || OffsetHour < 0 || OffsetHour > 23)
+			throw new InvalidOperationException("A positive candle interval, nonnegative manual reference and UTC hour in [0,23] are required.");
 	}
 }

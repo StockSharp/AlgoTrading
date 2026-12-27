@@ -3,30 +3,46 @@
 
 该策略模拟定投，并带有可选的安全单和移动止盈。策略先建立基础仓位，然后可以定期追加资金或在价格下跌后摊低成本。
 
-## 细节
+此表是 C# 与 Python 共用的可执行参数契约。保留已公布的数值默认值；原说明未给出的值是明确的实现选择。以下规则明确有歧义的计算和执行时机。
 
-- **入场条件**：
-  - 在无持仓且日期处于设定范围时买入基础金额。
-  - 可选的定投订单，每 N 根K线执行一次。
-  - 可选的安全单，当价格从近期高点下跌指定百分比时买入。
-- **多空方向**：仅做多。
-- **出场条件**：
-  - 达到目标盈利百分比时止盈，可选使用追踪止盈。
-- **止损**：止盈 / 追踪止盈。
-- **默认值**：
-  - 基础订单 = 100 USD。
-  - 定投金额 = 10 USD，每 30 根K线。
-  - 安全单 = 100 USD，价格回撤 15%。
-  - 止盈 = 1000%，追踪 = 25%。
-  - 起始日期 = 2021-11-01，结束日期 = 9999-01-01。
-- **过滤器**：
-  - 类型：积累。
-  - 方向：多头。
-  - 指标：无。
-  - 止损：有。
-  - 复杂度：中等。
-  - 时间框架：任意。
-  - 季节性：无。
-  - 神经网络：无。
-  - 背离：无。
-  - 风险水平：中等。
+## 计算与执行规则
+
+指标仅在 K 线完成后更新。信号订单数量为目标数量与实际成交仓位的完整差额，并等待上一订单结束。C# 与 Python 实现相同规则。
+
+预算假定证券以预算货币报价。数量按证券步长向下取整并检查限额。市价成交可能改变实际金额。短期历史或不可达到的获利阈值不能证明默认退出行为。
+
+```text
+eligible dates: StartDate.Date <= candle.OpenTime.Date < EndDate.Date
+flat and eligible => buy BaseAmount in quote currency
+average entry uses actual fills, not signal closes
+held long: safetyPeak = max(safetyPeak,Close)
+if IsSafetyEnabled and Close <= safetyPeak*(1-SafetyDeviationPercent/100):
+    buy SafetyAmount; reset safetyPeak to this Close
+else if IsDcaEnabled and elapsed finished bars since base entry % DcaEveryCandles == 0:
+    buy DcaAmount
+Close >= averageFilledEntry*(1+TakeProfitPercent/100) arms profit exit
+armed and trailing disabled => full market close
+armed and trailing enabled => track qualifying peak; Close <= peak*(1-TrailPercent/100) closes
+profit exit has priority over additions; safety has priority over a simultaneous periodic buy
+at/after EndDate, liquidate the actual long and stop buying
+quantity = floored quote budget / signal Close within instrument bounds
+exits use finished closes, not intrabar high/low; a market fill may differ
+```
+
+## 参数及默认值
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `1 Minutes` |
+| `BaseAmount` | `100` |
+| `DcaAmount` | `10` |
+| `DcaEveryCandles` | `30` |
+| `IsDcaEnabled` | `true` |
+| `SafetyAmount` | `100` |
+| `SafetyDeviationPercent` | `15` |
+| `IsSafetyEnabled` | `true` |
+| `TakeProfitPercent` | `1000` |
+| `TrailPercent` | `25` |
+| `IsTrailingEnabled` | `true` |
+| `StartDate` | `2021-11-01T00:00:00Z` |
+| `EndDate` | `9999-01-01T00:00:00Z` |

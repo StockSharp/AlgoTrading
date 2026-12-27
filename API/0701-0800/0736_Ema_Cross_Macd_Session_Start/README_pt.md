@@ -1,15 +1,32 @@
-# Estratégia de Cruzamento EMA MACD no Início de Sessão
+# Ema Cross Macd Session Start — Estratégia
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-Esta estratégia entra comprado quando uma EMA rápida cruza acima de uma EMA lenta e o histograma do MACD é positivo. Entra vendido no cruzamento oposto com histograma negativo. Se essas condições já forem verdadeiras na primeira barra de uma sessão de trading, uma posição é aberta imediatamente. As posições são fechadas em um cruzamento oposto ou quando a sessão termina.
+Cruzamentos EMA com MACD; primeira vela UTC pode entrar já alinhada. Reversão ou fim da sessão encerra, inclusive noturna.
 
-## Detalhes
+### Regras e fórmulas
 
-- **Critérios de entrada**:
-  - EMA rápida cruza acima da EMA lenta com histograma MACD positivo.
-  - Ou na primeira barra de sessão quando a EMA rápida está acima da EMA lenta e o histograma MACD é positivo.
-- **Critérios de saída**:
-  - Cruzamento EMA oposto ou fim de sessão.
-- **Indicadores**: EMA, MACD.
-- **Tipo**: Seguidor de tendência.
-- **Período**: 5 minutos (padrão).
+As fórmulas definem detalhes antes ambíguos de confirmação, filtros, volume e prioridade de saída.
+
+```text
+MACDHistogram = EMA(C,MacdFastPeriod)-EMA(C,MacdSlowPeriod)-EMA(MACD,MacdSignalPeriod)
+long = UTC session && (fast/slow EMA up-cross || first session candle already bullish) && histogram>0
+short = mirrored; exit = adverse fast/slow EMA cross || outside session
+```
+
+C# e Python processam velas concluídas. `C/O/H/L/V` são fechamento/abertura/máxima/mínima/volume; `A` é o preço médio real de entrada. Cruzamentos exigem a observação anterior. Ordens alcançam o alvo completo desde a posição real. A proteção é verificada no fechamento e envia ordem a mercado, sem garantir o preço do limite. Saídas têm prioridade. Datas e sessões usam UTC e OpenTime. Percentuais: `1 = 1%`.
+
+Médias usam observações concluídas; EMA inicia pela SMA. SD é o desvio populacional e regressões usam índices das observações. Períodos superiores exigem blocos completos e mantêm o último valor concluído. Pivôs aguardam todas as barras de confirmação à direita.
+
+### Parâmetros e valores padrão
+
+| Parâmetro | Valor padrão |
+|---|---|
+| `CandleType` | `5 min` |
+| `FastEmaLength` | `9` |
+| `SlowEmaLength` | `21` |
+| `MacdFastPeriod` | `12` |
+| `MacdSlowPeriod` | `26` |
+| `MacdSignalPeriod` | `9` |
+| `SessionStartHour` | `9` |
+| `SessionEndHour` | `18` |

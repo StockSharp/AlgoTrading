@@ -1,34 +1,24 @@
-# Bollinger Band-Berührung mit SMI- und MACD-Winkel-Strategie
+# Bollinger Band Touch with SMI and MACD Angle Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Die Strategie kauft, wenn der Preis das untere Bollinger Band berührt und sowohl SMI- als auch MACD-Winkel nach oben zeigen. Die Position wird geschlossen, sobald der Preis das obere Bollinger Band erreicht.
+Die Strategie handelt nur Long mit Bollinger-Bändern einschließlich aktueller Kerze sowie Winkeln von echtem SMI und MACD-Histogramm. Über `SmiLength` gilt `D = close − (höchstes High + tiefstes Low) / 2`, `R = höchstes High − tiefstes Low`. Beide Reihen werden zweimal mit EMA über `SmiSignalLength` geglättet; SMI ist `200 × geglättetes D / geglättetes R`, bei Spanne null ebenfalls null. MACD-Histogramm ist `EMA(MacdFast) − EMA(MacdSlow)` abzüglich seiner `EMA(MacdSignal)`.
 
-## Details
+Jeder Winkel ist `atan(aktuell − vorher) × 180 / pi`. Ohne Position eröffnen Schluss höchstens am Unterband, `0 < SMI-Winkel < SmiAngleThreshold` und `0 < Histogramm-Winkel < MacdAngleThreshold` Long. Schluss mindestens am Oberband schließt vollständig. Alle Fenster und Vorwerte müssen bereit sein. Der MACD-Winkel nutzt rohe Preisänderungen und hängt von Preiseinheiten ab. Standardkerzen sind einstündig; es gibt keinen Schutzstopp.
 
-- **Einstiegskriterien**:
-  - **Long**: Der Schlusskurs berührt das untere Bollinger Band oder fällt darunter, und SMI/MACD-Winkel sind positiv, aber unter ihren Schwellenwerten.
-- **Long/Short**: Nur Long.
-- **Ausstiegskriterien**:
-  - **Long**: Der Schlusskurs berührt das obere Bollinger Band oder überschreitet es.
-- **Stops**: Keine.
-- **Standardwerte**:
-  - `BollingerLength` = 20
-  - `BollingerMultiplier` = 2.0
-  - `SmiLength` = 14
-  - `SmiSignalLength` = 3
-  - `MacdFast` = 12
-  - `MacdSlow` = 26
-  - `MacdSignal` = 9
-  - `SmiAngleThreshold` = 60
-  - `MacdAngleThreshold` = 50
-- **Filter**:
-  - Kategorie: Mean Reversion
-  - Richtung: Nur Long
-  - Indikatoren: Bollinger Bands, Stochastic (SMI), MACD
-  - Stops: Keine
-  - Komplexität: Niedrig
-  - Zeitrahmen: 1H
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+Indikatoren werden nur mit abgeschlossenen Kerzen fortgeschrieben. Signalorders handeln die volle Differenz zwischen Zielmenge und tatsächlich ausgeführter Position und warten auf das Ende der vorherigen Order. C# und Python verwenden dieselben Regeln.
+
+## Parameter und Standardwerte
+
+| Parameter | Standardwert |
+|---|---|
+| `BollingerLength` | `20` |
+| `BollingerMultiplier` | `2` |
+| `SmiLength` | `14` |
+| `SmiSignalLength` | `3` |
+| `MacdFast` | `12` |
+| `MacdSlow` | `26` |
+| `MacdSignal` | `9` |
+| `SmiAngleThreshold` | `60` |
+| `MacdAngleThreshold` | `50` |
+| `CandleType` | `01:00:00` |

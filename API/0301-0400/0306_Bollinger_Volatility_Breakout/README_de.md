@@ -1,24 +1,47 @@
 # Bollinger Volatility Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Die Strategie verwendet abgeschlossene 5-Minuten-Kerzen und wartet auf vollständig gebildete Indikatoren und eine Handelsfreigabe. Alle gleitenden Statistiken enthalten die Signalkerze. `C` ist ihr Schlusskurs, `M = SMA(C, 20)`, `D = Populationsstandardabweichung(C, 20)`, `U = M + 2 × D`, `L = M − 2 × D` und `A = ATR(14)` mit Wilder-Glättung der True Range.
+Die Strategie handelt in C# und Python nach den folgenden Regeln abgeschlossener Kerzen.
 
-Hohe Volatilität liegt bei `A >= SMA(A, 14) + 2 × Populationsstandardabweichung(A, 14)` vor. Die Preisniveaus entsprechen dem oberen, mittleren und unteren Bollinger-Band.
+## Handelsregeln
 
-Ohne Position wird bei bestätigter hoher Volatilität und `C >= U` gekauft beziehungsweise bei `C <= L` verkauft. Das Einstiegsvolumen ist `Volume`. Ein neuer Einstieg ist erst nach der Wartefrist und ohne ausstehende Order erlaubt. Für den Einstieg muss `A > 0` gelten.
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L_entry / S_entry eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
 
-`k = StopLossMultiplier`. Schlusskurs und ATR der Einstiegskerze werden festgehalten: Long-Stop `C_entry − k × A_entry`, Short-Stop `C_entry + k × A_entry`. Auf jeder abgeschlossenen Kerze wird die gesamte tatsächliche Position per Market-Order geschlossen, wenn der Schlusskurs den festen Stop erreicht, für Long `C <= M`, für Short `C >= M` gilt oder die hohe Volatilität endet.
+Nur neue abgeschlossene Kerzen werden verarbeitet. Alle benötigten Indikatoren und vollständigen sekundären Statistikfenster müssen ausgebildet sein. SMA und SD enthalten den aktuellen Wert; SD ist die Standardabweichung der Grundgesamtheit. Doppelte und ältere Kerzen werden ignoriert.
 
-Nach einer Order sind neue Einstiege für die folgenden 84 abgeschlossenen Kerzen gesperrt; Ausstiege bleiben aktiv. Die Stop-Prüfung erfolgt zum Kerzenschluss, die Market-Order wird zum verfügbaren Preis ausgeführt. Der Stop-Abstand bleibt während der Position fest. Es gibt weder Take-Profit noch Trailing-Stop.
+```text
+B = Bollinger(C, BollingerPeriod, BollingerDeviation)
+a = ATR(AtrPeriod); mu = SMA(a, AtrPeriod); sigma = SD(a, AtrPeriod)
+active = a >= mu + AtrDeviationMultiplier*sigma; E0 = C at entry signal
+stop = E0 - side*StopLossMultiplier*a[entry signal]
+
+L_entry: active AND a > 0 AND C >= B.upper
+S_entry: active AND a > 0 AND C <= B.lower
+X_L: C <= B.middle OR NOT active OR C <= stop
+X_S: C >= B.middle OR NOT active OR C >= stop
+```
+
+Neue Einstiege erfordern eine leere Position. Bei bestehender Position haben Ausstiege Vorrang. Eine Marktorder passt den tatsächlich ausgeführten Bestand auf +Volume, -Volume oder null an; offene Orders blockieren weitere Aufträge.
+
+Nach einer Signalorder blockiert CooldownBars neue Einstiege für diese Anzahl nachfolgender ausgebildeter Werte. Signalausstiege und nativer Schutz bleiben während der Pause aktiv.
+
+`CooldownBars`
+
+Der Stoppabstand wird aus dem ATR des Einstiegssignals mit StopLossMultiplier fixiert und vom Signalschluss E0 gemessen. Er wird am Kerzenschluss geprüft und am Markt ausgeführt; ein Gewinnziel gibt es nicht.
 
 ## Standardparameter
 
-```text
-BollingerPeriod = 20
-BollingerDeviation = 2
-AtrPeriod = 14
-AtrDeviationMultiplier = 2
-StopLossMultiplier = 2
-CooldownBars = 84
-CandleType = TimeSpan.FromMinutes(5).TimeFrame()
-```
+| Parameter | Standardwert |
+|---|---|
+| `BollingerPeriod` | `20` |
+| `BollingerDeviation` | `2m` |
+| `AtrPeriod` | `14` |
+| `AtrDeviationMultiplier` | `2m` |
+| `StopLossMultiplier` | `2m` |
+| `CooldownBars` | `84` |
+| `CandleType` | `TimeSpan.FromMinutes(5).TimeFrame()` |
+
+## Quellcode
+
+[C#](CS/BollingerVolatilityBreakoutStrategy.cs) | [Python](PY/bollinger_volatility_breakout_strategy.py)

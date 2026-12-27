@@ -1,29 +1,31 @@
-# 经济政策不确定性策略
+# Economic Policy Uncertainty — 策略
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-当经济政策不确定性（EPU）指数的两周期SMA上穿用户设定的阈值时，该策略做多。开仓后持有固定数量的柱，然后退出。
+显式公布的经济政策不确定性指数SMA2上穿187买入，之后十次有效观察关闭实际多仓，交易价格不冒充经济指数。
 
-该方法旨在捕捉经济政策不确定性上升的时期。
+### 规则与公式
 
-## 细节
+公式明确原描述未规定的枢轴确认、过滤组合、数量及退出优先级。
 
-- **入场条件**：SMA上穿阈值。
-- **多/空**：仅多头。
-- **离场条件**：持有指定数量的柱后离场。
-- **止损**：否。
-- **默认值**：
-  - `Threshold` = 187
-  - `SmaLength` = 2
-  - `ExitPeriods` = 10
-  - `CandleType` = TimeSpan.FromDays(1)
-- **过滤器**：
-  - 分类: 突破
-  - 方向: 多头
-  - 指标: SMA
-  - 止损: 否
-  - 复杂度: 基础
-  - 时间框架: 日线
-  - 季节性: 否
-  - 神经网络: 否
-  - 背离: 否
-  - 风险等级: 中等
+```text
+policyMean = SMA(explicit EPU index,SmaLength)
+long = flat && crossUp(policyMean,Threshold)
+exitLong = ExitPeriods subsequent accepted joined observations
+```
+
+C#与Python按下列规则处理已完成K线。`C/O/H/L/V`为收盘/开盘/最高/最低/成交量，`A`为实际平均入场成交价。交叉需前一有效观察。订单将真实仓位调整到完整目标数量。保护在完成收盘时检查并发市场单，不保证在阈值成交；退出优先。日期和时段采用UTC，时段由OpenTime确定。百分比单位为`1 = 1%`。
+
+均线只使用完成的观察，EMA由初始SMA播种。SD为总体标准差，回归横坐标为观察序号。高周期仅由完整基础周期桶组成，保留最近完成值。枢轴信号须等待全部右侧确认柱完成。
+
+外部序列必须显式配置为不同证券，使用规定的含义与单位；缺失值不推进联合信号。BTC/TON机制测试不是真实VIX、EPU、占比或财报历史。
+
+### 参数及默认值
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `1 d` |
+| `SmaLength` | `2` |
+| `Threshold` | `187` |
+| `ExitPeriods` | `10` |
+| `PolicySecurity` | `null` |

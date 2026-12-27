@@ -1,27 +1,39 @@
-# 策略基础模板
+# EMA 交叉策略
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-此文件夹提供构建自定义交易思路的最小框架。策略仅计算一个指数移动平均线，并暴露常见参数：是否启用多头或空头、可选的止盈和止损以及优化区间。开发者可在预留位置插入自己的进出场逻辑，以快速原型化新系统。
+## 交易规则
 
-模板还展示了如何启动内置的保护模块并使用百分比目标，从而方便地试验不同风险设置。由于没有实际信号，脚本本身不适合直接交易，而是作为进一步研究的起点。
+```text
+ema = EMA(C, EmaLength); L: IsLongEnabled AND C crosses above ema; S: IsShortEnabled AND C crosses below ema
+X_L: C crosses below ema; X_S: C crosses above ema; enabled opposite entries reach the full opposite target
+native take profit = TakeProfitPercent%; native stop loss = StopLossPercent%; zero disables each component
+```
 
-## 细节
+仅在指标完整形成后计算新的确定足。SMA 与总体标准差包含当前收盘；EMA 以 SMA 初始化，ATR/RSI 使用 Wilder 平滑。订单按实际仓位调整到 +Volume、-Volume 或零。重复时间及未完成订单不会产生重复下单。
 
-- **入场条件**：未实现——请替换为自定义规则。
-- **多/空**：通过参数配置。
-- **出场条件**：未实现——请替换为自定义规则。
-- **止损**：可选的百分比止盈和止损由保护模块处理。
-- **默认参数**：
-  - EMA 长度 = 10。
-  - 止盈 = 1.2%，止损 = 1.8%（默认关闭）。
-- **过滤器**：
-  - 类别：模板
-  - 方向：可配置
-  - 指标：EMA
-  - 止损：可选
-  - 复杂度：低
-  - 周期：任意
-  - 季节性：无
-  - 神经网络：无
-  - 背离：无
-  - 风险等级：由用户决定
+C、O、H、L、V 分别为已完成蜡烛的收盘价、开盘价、最高价、最低价和成交量。L / S 为开多 / 开空；X_L / X_S 为全平对应仓位。E 为实际平均成交入场价。
+
+信号订单后，CooldownBars 在指定数量的后续已形成样本内禁止新入场；信号离场和原生保护在暂停期间继续生效。
+
+`C_d[-n]` 是 C_d 之前 n 个已观测日线交易时段的终值。排名仅用较早日期；`crosses above/below` 比较当前与前一已形成值，单纯相等不构成交叉。
+
+启用的原生百分比保护以实际平均成交价为基准，监控买卖报价并市价全平已成交仓位。触发价和成交价可能不同。
+
+## 默认参数
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `30 min` |
+| `EmaLength` | `20` |
+| `CooldownBars` | `10` |
+| `IsLongEnabled` | `true` |
+| `IsShortEnabled` | `true` |
+| `TakeProfitPercent` | `0` |
+| `StopLossPercent` | `0` |
+
+## 数据与执行
+
+[C#](CS/StratBaseStrategy.cs) · [Python](PY/strat_base_strategy.py)
+
+这些是可执行的交易规则，并非盈利声明。日历测试把完整 BTC/TON 存档足放到指定日期验证机制，不代表股票、基金、外汇、商品或决算的历史收益。

@@ -1,36 +1,49 @@
-# Bollinger-Bandbreiten-Ausbruch-Strategie
+# Bollinger Band Width Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
- 
-Die Bollinger-Bandbreiten-Ausbruch-Strategie verfolgt den Bollinger auf starke Expansionen. Wenn die Werte über ihren normalen Bereich hinausspringen, beginnt der Kurs oft eine neue Bewegung.
 
-Tests zeigen eine durchschnittliche jährliche Rendite von etwa 109%. Am besten funktioniert sie auf dem Kryptomarkt.
+Handelt statistische Ausbrüche von Bollinger Bands; Richtung und Ausstiege stehen in den Formeln.
 
-Eine Position wird eröffnet, sobald der Indikator ein Band durchbricht, das aus aktuellen Daten und einem Abweichungsmultiplikator abgeleitet wird. Long- und Short-Trades sind mit einem Stop möglich.
+## Handelsregeln
 
-Dieses System eignet sich für Momentum-Trader, die frühe Ausbrüche suchen. Trades werden geschlossen, wenn der Bollinger zur Mitte zurückkehrt. Die Standardwerte beginnen mit `BollingerLength` = 20.
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L / S eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
 
-## Details
+Nur neue abgeschlossene Kerzen werden verarbeitet. Indikatoren und das gesamte Statistikfenster müssen ausgebildet sein; Einstiege erfordern eine Standardabweichung ungleich null. Die Statistik enthält den aktuellen Wert und nutzt die Standardabweichung der Grundgesamtheit.
 
-- **Einstiegskriterien**: Indikator überschreitet den Durchschnitt um den Abweichungsmultiplikator.
-- **Long/Short**: Beide Richtungen.
-- **Ausstiegskriterien**: Indikator kehrt zum Durchschnitt zurück.
-- **Stops**: Ja.
-- **Standardwerte**:
-  - `BollingerLength` = 20
-  - `BollingerDeviation` = 2.0m
-  - `AvgPeriod` = 20
-  - `Multiplier` = 2.0m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-  - `StopMultiplier` = 2
-- **Filter**:
-  - Kategorie: Ausbruch
-  - Richtung: Beide
-  - Indikatoren: Bollinger
-  - Stops: Ja
-  - Komplexität: Mittel
-  - Zeitrahmen: Kurzfristig
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+```text
+n = AvgPeriod
+k = Multiplier
+P = SMA(C, BollingerLength)
+x = 2 × BollingerDeviation × SD(C, BollingerLength)
+ATR₀ = ATR(BollingerLength)[t₀]
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
 
+L: x > B+ ∧ C > P
+S: x > B+ ∧ C < P
+X_L: x ≤ μ ∨ C ≤ E - StopMultiplier × ATR₀
+X_S: x ≤ μ ∨ C ≥ E + StopMultiplier × ATR₀
+```
+
+n und k sind die unten angegebenen Fenster- und Faktorparameter.
+
+Einstiege sind nur ohne bestehende Position und mit Handelserlaubnis möglich. Marktorders bringen die tatsächlich ausgeführte Position auf +Volume, -Volume oder null; eine ausstehende Order verhindert weitere Aufträge.
+
+Der ATR-Abstand wird beim Einstiegssignal fixiert. Der Stopp wird vom tatsächlichen mittleren Ausführungskurs gemessen, am Kerzenschluss geprüft und am Markt ausgeführt; er wird nicht nachgezogen. Es gibt kein Gewinnziel.
+
+## Standardparameter
+
+```text
+BollingerLength = 20
+BollingerDeviation = 2.0
+AvgPeriod = 20
+Multiplier = 2
+CandleType = 5 min
+StopMultiplier = 2
+```
+
+## Quellcode
+
+[C#](CS/BollingerWidthBreakoutStrategy.cs) | [Python](PY/bollinger_band_width_breakout_strategy.py)

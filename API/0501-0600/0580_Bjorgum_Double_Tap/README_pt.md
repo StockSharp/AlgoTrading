@@ -1,25 +1,18 @@
-# Estratégia Bjorgum Double Tap
+# Bjorgum Double Tap
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-A estratégia busca padrões de topo duplo e fundo duplo. Uma operação vendida é aberta quando o preço rompe abaixo da linha de pescoço de um topo duplo, e uma operação comprada quando o preço rompe acima da linha de pescoço de um fundo duplo. Os níveis de alvo e stop são calculados como extensões de Fibonacci da altura do padrão.
+Negocia fundos e topos duplos confirmados. Um pivô estrito exige `PivotLength` velas concluídas de cada lado. Só valem trios alternados confirmados fundo–topo–fundo ou topo–fundo–topo; pivôs consecutivos do mesmo tipo preservam o mais extremo.
 
-## Detalhes
+O pivô central é a linha de pescoço. A borda externa é o menor fundo ou maior topo, e a altura é sua distância ao pescoço. A diferença entre os dois extremos não pode superar `PivotTolerancePercent` por cento da altura. A entrada exige cruzamento estrito do fechamento concluído após confirmar: para cima no fundo e para baixo no topo. Cada padrão entra uma única vez sem posição, com alvo `±Volume`.
 
-- **Critérios de entrada**:
-  - **Comprado**: Rompimento do fundo duplo acima da linha de pescoço.
-  - **Vendido**: Rompimento do topo duplo abaixo da linha de pescoço.
-- **Comprado/Vendido**: Ambos.
-- **Critérios de saída**: Níveis de stop ou alvo.
-- **Stops**: Percentual de Fibonacci via `StopLossFib`.
-- **Valores padrão**:
-  - Comprimento do pivô 50.
-  - Tolerância do pivô 15%.
-  - Fibonacci de alvo 100%.
-  - Fibonacci de stop 0%.
-- **Filtros**:
-  - Categoria: Padrão
-  - Direção: Ambos
-  - Indicadores: Highest/Lowest
-  - Stops: Sim
-  - Complexidade: Moderado
-  - Período: Médio prazo
+Com `direction = +1` para compra e `−1` para venda, fixam-se `stop = edge + direction × height × StopLossFib / 100` e `target = neckline + direction × height × TargetFib / 100`. Retração zero coloca o stop na borda externa. Entradas cujo fechamento já passou alvo ou stop são ignoradas. Um fechamento concluído em qualquer nível encerra todo o saldo real. São níveis fixos por fechamento, não ordens intravela.
+
+## Parâmetros e valores padrão
+
+| Parâmetro | Valor padrão |
+|---|---|
+| `PivotLength` | `50` |
+| `PivotTolerancePercent` | `15` |
+| `TargetFib` | `100` |
+| `StopLossFib` | `0` |
+| `CandleType` | `00:01:00` |

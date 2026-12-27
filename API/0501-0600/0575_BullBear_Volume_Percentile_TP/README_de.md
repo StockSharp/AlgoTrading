@@ -1,27 +1,23 @@
-# BullBear Volumen Perzentil TP-Strategie
+# BullBear Volume Percentile TP
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Diese Strategie verwendet Bull/Bear Power, normiert durch einen Z-Score.
-Long-Positionen werden eröffnet, wenn der Z-Score über den Schwellenwert steigt,
-während Short-Positionen eröffnet werden, wenn er unter den negativen Schwellenwert fällt.
-Take-Profit-Niveaus basieren auf ATR-Multiplikatoren, angepasst durch Volumen- und Preisperzentile.
+Die Bull/Bear-Kraft ist `high + low − 2 × EMA(close)`. Nach Bildung der EMA verwendet ihr Z-Score Mittelwert und Populationsstandardabweichung über `ZLength` Werte einschließlich des aktuellen. Striktes Aufwärtskreuzen von `ZThreshold` setzt `+Volume`, Abwärtskreuzen von `−ZThreshold` setzt `−Volume`. Ein Gegeneinstieg kehrt die gesamte ausgeführte Position um. Long schließt beim Abwärtskreuzen der Null, Short beim Aufwärtskreuzen.
 
-## Details
+Preis- und Volumenperzentile sind inklusive Ränge `count(value ≤ current) / PercentileLength`. Beim Einstieg wird `factor = volume / SMA(volume) × (0.5 + volumeRank) × (0.5 + priceFactor)` festgehalten, mit `priceFactor = 1 − priceRank` für Long und `priceRank` für Short. Drei Abstände `ATR × factor × Target1/2/3` werden ebenfalls fixiert und vom gewichteten tatsächlichen Einstiegskurs abgetragen.
 
-- **Einstiegskriterien:**
-  - **Long**: Z-Score kreuzt `ZThreshold` nach oben.
-  - **Short**: Z-Score kreuzt `-ZThreshold` nach unten.
-- **Long/Short**: Beide.
-- **Ausstiegskriterien**: Z-Score kreuzt zurück durch null oder Take-Profit-Niveaus werden erreicht.
-- **Stops**: Take-Profit über ATR-Multiplikatoren.
-- **Standardwerte:**
-  - EMA-Länge 21, Z-Score-Länge 252, Schwellenwert 1.618.
-  - ATR-Periode 20, Multiplikatoren 1.618 / 2.382 / 3.618.
-  - Volumen-MA-Periode 100, Perzentil-Periode 100.
-- **Filter:**
-  - Kategorie: Momentum
-  - Richtung: Beide
-  - Indikatoren: EMA, ATR
-  - Stops: Ja
-  - Komplexität: Mittel
-  - Zeitrahmen: Mittelfristig
+Die Ziele schließen kumulativ Drittel der Anfangsmenge; das dritte schließt vollständig. Restmengen werden auf den Mengenschritt abgerundet. Alle Fenster müssen vor dem Einstieg vollständig sein; Abweichung null oder unbrauchbares Volumen verhindern neue Einstiege. Bestehende Gewinnziele gelten ohne erneutes Kreuzen weiter. Entscheidungen verwenden abgeschlossene Schlusskurse; es gibt keinen separaten Stop-Loss.
+
+## Parameter und Standardwerte
+
+| Parameter | Standardwert |
+|---|---|
+| `EmaLength` | `21` |
+| `ZLength` | `252` |
+| `ZThreshold` | `1.618` |
+| `AtrLength` | `20` |
+| `VolumeLength` | `100` |
+| `PercentileLength` | `100` |
+| `Target1` | `1.618` |
+| `Target2` | `2.382` |
+| `Target3` | `3.618` |
+| `CandleType` | `00:01:00` |

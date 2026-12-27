@@ -1,32 +1,53 @@
-# Supertrend Distance Mean Reversion 策略
+# Supertrend Distance Mean Reversion
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Supertrend Distance Mean Reversion 策略关注指标的极端读数以捕捉均值回归。远离正常水平的情况通常不会持续太久。
+交易 Supertrend 返回滚动偏差区间的过程；方向与离场条件见公式。
 
-当指标大幅偏离均值后开始反转时产生交易信号，可做多也可做空，并带有保护性止损。
+## 交易规则
 
-适合预期震荡行情的交易者，当指标回归平衡时平仓。初始参数 `AtrPeriod` = 10.
+C、O、H、L、V 分别为已完成蜡烛的收盘价、开盘价、最高价、最低价和成交量。L / S 为开多 / 开空；X_L / X_S 为全平对应仓位。E 为实际平均成交入场价。
 
-## 详细信息
+仅处理新的已完成蜡烛。指标与完整统计窗口均须形成；入场要求标准差非零。统计包含当前样本，采用总体标准差。
 
-- **入场条件**: Indicator crosses back toward mean.
-- **多空**: Both directions.
-- **出场条件**: Indicator reverts to average.
-- **止损**: Yes.
-- **默认值**:
-  - `AtrPeriod` = 10
-  - `Multiplier` = 3.0m
-  - `LookbackPeriod` = 20
-  - `DeviationMultiplier` = 2.0m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **过滤器**:
-  - 分类: Mean Reversion
-  - 方向: Both
-  - 指标: Supertrend
-  - 止损: Yes
-  - 复杂度: Intermediate
-  - 时间框架: Short-term
-  - 季节性: No
-  - 神经网络: No
-  - 背离: No
-  - 风险级别: Medium
+```text
+n = LookbackPeriod
+k = DeviationMultiplier
+P = SuperTrend(AtrPeriod,Multiplier)
+x = |C - P|
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
+R−[t] = (x[t−1] < B−[t−1]) ∧ (x[t] ≥ B−[t])
+R+[t] = (x[t−1] > B+[t−1]) ∧ (x[t] ≤ B+[t])
+
+L: R+ ∧ C < P
+S: R+ ∧ C > P
+X_L: x ≤ μ ∨ C > P
+X_S: x ≤ μ ∨ C < P
+```
+
+n 和 k 分别为下列窗口与倍数参数。R− / R+ 表示从前一根蜡烛的下轨之外 / 上轨之外返回当前区间，而非仍处于极值区时入场。
+
+仅在空仓且允许交易时入场。市价单根据实际成交仓位调整至 +Volume、-Volume 或零；待处理订单阻止再次提交。
+
+信号订单后，CooldownBars 在指定数量的后续已形成样本内禁止新入场；信号离场和原生保护在暂停期间继续生效。
+
+本地原生止损基于实际入场成交价与下列百分比参数，监控买卖报价并以市价单全平。成交价可能偏离触发价。不设止盈。 `StopLossPercent`.
+
+## 默认参数
+
+```text
+AtrPeriod = 10
+Multiplier = 3
+LookbackPeriod = 20
+DeviationMultiplier = 2
+StopLossPercent = 2
+CooldownBars = 1200
+CandleType = 5 min
+```
+
+## 源代码
+
+[C#](CS/SupertrendDistanceMeanReversionStrategy.cs) | [Python](PY/supertrend_distance_mean_reversion_strategy.py)

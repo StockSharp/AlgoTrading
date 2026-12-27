@@ -2,164 +2,175 @@ namespace StockSharp.Samples.Strategies;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-/// <summary>
-/// 200 SMA Buffer Strategy.
-/// Buys when price is above SMA by entry percent.
-/// Sells when price falls below SMA by exit percent.
-/// Also supports short positions.
-/// </summary>
+/// <summary>200 SMA Buffer strategy.</summary>
 public class SmaBufferStrategy : Strategy
 {
-	private readonly StrategyParam<DataType> _candleType;
-	private readonly StrategyParam<int> _smaLength;
-	private readonly StrategyParam<decimal> _entryPercent;
-	private readonly StrategyParam<decimal> _exitPercent;
-	private readonly StrategyParam<int> _cooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<int> _pSmaLength;
+	private readonly StrategyParam<decimal> _pEntryPercent;
+	private readonly StrategyParam<decimal> _pExitPercent;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private SimpleMovingAverage _indicator;
+	private int _cooldown;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	private SimpleMovingAverage _sma;
-	private int _cooldownRemaining;
-
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	public int SmaLength
-	{
-		get => _smaLength.Value;
-		set => _smaLength.Value = value;
-	}
-
-	public decimal EntryPercent
-	{
-		get => _entryPercent.Value;
-		set => _entryPercent.Value = value;
-	}
-
-	public decimal ExitPercent
-	{
-		get => _exitPercent.Value;
-		set => _exitPercent.Value = value;
-	}
-
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
+	/// <summary>Initializes the strategy parameters.</summary>
 	public SmaBufferStrategy()
 	{
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(30).TimeFrame())
-			.SetDisplay("Candle Type", "Type of candles to use", "General");
-
-		_smaLength = Param(nameof(SmaLength), 200)
-			.SetGreaterThanZero()
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(30).TimeFrame()).SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pSmaLength = Param(nameof(SmaLength), 200).SetGreaterThanZero()
 			.SetDisplay("SMA Length", "Period of the moving average", "Parameters");
+		_pEntryPercent = Param(nameof(EntryPercent), 5m).SetDisplay("Entry %", "Percent above/below SMA to enter", "Parameters");
+		_pExitPercent = Param(nameof(ExitPercent), 3m).SetDisplay("Exit %", "Percent toward SMA to exit", "Parameters");
+		_pCooldownBars = Param(nameof(CooldownBars), 10).SetDisplay("Cooldown Bars", "Bars between trades", "Risk");
+		OrderRegistering += order => _pendingOrder = order;
+	}
 
-		_entryPercent = Param(nameof(EntryPercent), 5m)
-			.SetDisplay("Entry %", "Percent above/below SMA to enter", "Parameters");
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
 
-		_exitPercent = Param(nameof(ExitPercent), 3m)
-			.SetDisplay("Exit %", "Percent toward SMA to exit", "Parameters");
+	/// <summary>Sma Length.</summary>
+	public int SmaLength
+	{
+		get => _pSmaLength.Value;
+		set => _pSmaLength.Value = value;
+	}
 
-		_cooldownBars = Param(nameof(CooldownBars), 10)
-			.SetDisplay("Cooldown Bars", "Bars between trades", "Risk");
+	/// <summary>Entry Percent.</summary>
+	public decimal EntryPercent
+	{
+		get => _pEntryPercent.Value;
+		set => _pEntryPercent.Value = value;
+	}
+
+	/// <summary>Exit Percent.</summary>
+	public decimal ExitPercent
+	{
+		get => _pExitPercent.Value;
+		set => _pExitPercent.Value = value;
+	}
+
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-		=> [(Security, CandleType)];
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
+		ResetState();
+	}
 
-		_sma = null;
-		_cooldownRemaining = 0;
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_indicator = null;
+		_cooldown = 0;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		_sma = new SimpleMovingAverage { Length = SmaLength };
-
+		ResetState();
+		if (SmaLength < 1 || CooldownBars < 0 || EntryPercent < 0m || ExitPercent < 0m || ExitPercent >= 100m)
+			throw new InvalidOperationException("Invalid indicator, entry, exit, or cooldown parameters.");
+		_indicator = new SimpleMovingAverage { Length = SmaLength };
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(_sma, OnProcess)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _sma);
 			DrawOwnTrades(area);
+			Plot(area, _indicator);
 		}
 	}
 
-	private void OnProcess(ICandleMessage candle, decimal smaValue)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		if (candle.State != CandleStates.Finished)
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
+		{
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
+	}
+
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
-
-		if (!_sma.IsFormed)
+		_lastTime = candle.OpenTime;
+		var value = CandleValue(_indicator, candle);
+		if (!_indicator.IsFormed)
 			return;
-
-		if (!IsFormedAndOnlineAndAllowTrading())
+		var canEnter = _cooldown == 0;
+		if (_cooldown > 0)
+			_cooldown--;
+		if (!CanTrade)
 			return;
-
-		if (_cooldownRemaining > 0)
+		if (Position > 0m && (candle.ClosePrice < value * (1m - ExitPercent / 100m)))
 		{
-			_cooldownRemaining--;
-			return;
+			ApplyTarget(0m);
+			_cooldown = CooldownBars;
 		}
-
-		var price = candle.ClosePrice;
-		var upperEntry = smaValue * (1m + EntryPercent / 100m);
-		var lowerEntry = smaValue * (1m - EntryPercent / 100m);
-		var upperExit = smaValue * (1m + ExitPercent / 100m);
-		var lowerExit = smaValue * (1m - ExitPercent / 100m);
-
-		// Buy: price above upper entry threshold
-		if (price > upperEntry && Position <= 0)
+		else if (Position == 0m && canEnter && (candle.ClosePrice > value * (1m + EntryPercent / 100m)))
 		{
-			if (Position < 0)
-				BuyMarket(Math.Abs(Position));
-			BuyMarket(Volume);
-			_cooldownRemaining = CooldownBars;
-		}
-		// Sell: price below lower entry threshold
-		else if (price < lowerEntry && Position >= 0)
-		{
-			if (Position > 0)
-				SellMarket(Math.Abs(Position));
-			SellMarket(Volume);
-			_cooldownRemaining = CooldownBars;
-		}
-		// Exit long: price drops below lower exit
-		else if (Position > 0 && price < lowerExit)
-		{
-			SellMarket(Math.Abs(Position));
-			_cooldownRemaining = CooldownBars;
-		}
-		// Exit short: price rises above upper exit
-		else if (Position < 0 && price > upperExit)
-		{
-			BuyMarket(Math.Abs(Position));
-			_cooldownRemaining = CooldownBars;
+			ApplyTarget(Volume);
+			_cooldown = CooldownBars;
 		}
 	}
+
 }

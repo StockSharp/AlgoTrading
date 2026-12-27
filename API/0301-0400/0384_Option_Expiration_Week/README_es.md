@@ -1,14 +1,31 @@
 # Estrategia de la Semana de Expiración de Opciones
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Esta estrategia en Python compra y mantiene un ETF de renta variable solo durante la semana de expiración de opciones. A partir del lunes anterior al tercer viernes de cada mes se compra el ETF y la posición se cierra al cierre del viernes. La idea explota la fortaleza a corto plazo que suele observarse durante la semana de expiración.
+## Reglas de negociación
 
-Fuera de esta ventana, la cartera permanece en efectivo. Se utilizan velas diarias y las operaciones se envían como órdenes de mercado una vez al día.
+```text
+F = third_Friday_of_month
+L: Monday(F-4 days) <= date < F; X_L: date >= F
+target_on_entry = floor(Capital / price / VolumeStep) * VolumeStep
+```
 
-## Detalles
+Todos los instrumentos distintos necesitan velas terminadas con la misma apertura. C_d es el último cierre de una fecha UTC anterior; se excluye el día actual de las puntuaciones históricas. Los empates se resuelven por ID. Capital es un presupuesto bruto fijo en la moneda común; MinTradeUsd requiere precios compatibles con USD. Se redondea al paso nativo; ajustes pequeños se omiten, la liquidación completa evita el mínimo y las ventas preceden a las compras. Se contabilizan ejecuciones reales y todas las órdenes pendientes.
 
-- **Instrumento**: un único ETF de renta variable.
-- **Señal**: regla de calendario para la semana que termina el tercer viernes.
-- **Período de tenencia**: apertura del lunes al cierre del viernes de la semana de expiración.
-- **Posicionamiento**: totalmente invertido durante la ventana, sin posición en otros momentos.
-- **Control de riesgo**: operación omitida cuando el valor de la orden está por debajo de `MinTradeUsd`.
+Las fechas UTC usan lunes–viernes sin fuente de festivos bursátiles. Se ejecuta en la primera vela terminada disponible del intervalo; una vela diaria no permite operar retrospectivamente a su apertura. Se mantiene la cantidad inicial y se liquida toda la posición fuera del intervalo. El tamaño usa Capital y lotes nativos, sin stop ni objetivo separados.
+
+`C_d[-n]` es el cierre n sesiones diarias observadas antes de C_d. El ranking solo usa fechas anteriores. `crosses above/below` compara valores formados actuales y anteriores; la igualdad por sí sola no es un cruce.
+
+## Parámetros predeterminados
+
+| Parámetro | Predeterminado |
+|---|---|
+| `CandleType` | `1 d` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Datos y ejecución
+
+[C#](CS/OptionExpirationWeekStrategy.cs) · [Python](PY/option_expiration_week_strategy.py)
+
+Son reglas ejecutables, no una promesa de rentabilidad. Las pruebas de calendario trasladan velas completas del archivo BTC/TON a fechas explícitas para validar la mecánica; no representan rendimientos históricos de acciones, fondos, divisas, materias primas ni anuncios.

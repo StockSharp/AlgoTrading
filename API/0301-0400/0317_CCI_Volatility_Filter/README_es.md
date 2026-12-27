@@ -1,33 +1,49 @@
-# Estrategia de Filtro de Volatilidad CCI
+# CCI Volatility Filter
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-La estrategia **CCI Volatility Filter** está construida en torno al CCI con filtro de volatilidad.
+La estrategia aplica las siguientes reglas de velas terminadas tanto en C# como en Python.
 
-Las pruebas indican un rendimiento anual promedio de aproximadamente 58%. Funciona mejor en el mercado de acciones.
+## Reglas de negociación
 
-Las señales se activan cuando sus indicadores confirman entradas filtradas en datos intradía (5m). Esto hace que el método sea adecuado para traders activos.
+C, O, H, L y V son el cierre, apertura, máximo, mínimo y volumen de la vela terminada. L_entry / S_entry abren largos / cortos; X_L / X_S cierran toda la posición correspondiente. E es el precio medio real de entrada.
 
-Los stops dependen de múltiplos de ATR y factores como CciPeriod, AtrPeriod. Ajuste estos valores predeterminados para equilibrar el riesgo y la recompensa.
+Solo se procesan velas nuevas terminadas. Deben formarse todos los indicadores y ventanas estadísticas secundarias. SMA y SD incluyen la muestra actual; SD es la desviación estándar poblacional. Se ignoran velas repetidas o antiguas.
 
-## Detalles
-- **Criterios de entrada**: ver implementación para condiciones de indicadores.
-- **Largo/Corto**: Ambos.
-- **Criterios de salida**: señal opuesta o lógica de stops.
-- **Stops**: Sí, usando cálculos basados en indicadores.
-- **Valores predeterminados**:
-  - `CciPeriod = 20`
-  - `AtrPeriod = 14`
-  - `CciOversold = -100m`
-  - `CciOverbought = 100m`
-  - `CandleType = TimeSpan.FromMinutes(5).TimeFrame()`
-- **Filtros**:
-  - Categoría: Seguimiento de tendencia
-  - Dirección: Ambos
-  - Indicadores: Múltiples
-  - Stops: Sí
-  - Complejidad: Intermedio
-  - Marco temporal: Intradía (5m)
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Medio
+```text
+r = CCI(CciPeriod); a = ATR(AtrPeriod); mu = SMA(a,AtrPeriod)
+allowed = mu <= 0 OR a <= 10*mu
+
+L_entry: allowed AND r <= CciOversold
+S_entry: allowed AND r >= CciOverbought
+X_L: native SL/TP
+X_S: native SL/TP
+```
+
+Las nuevas entradas requieren posición nula. Con una posición abierta se prioriza la salida. Una orden de mercado ajusta la posición ejecutada a +Volume, -Volume o cero; una orden pendiente bloquea otra solicitud.
+
+Tras una orden de señal, SignalCooldownBars bloquea nuevas entradas durante ese número de muestras formadas posteriores. Las salidas por señal y la protección nativa siguen activas.
+
+`SignalCooldownBars`
+
+La protección nativa local usa precios reales ejecutados, vigila bid/ask y cierra toda la posición a mercado. SL y TP se expresan abajo en porcentajes; sin TP no hay objetivo de beneficio.
+
+```text
+SL = 1 %
+TP = 2 %
+```
+
+## Parámetros predeterminados
+
+| Parámetro | Valor |
+|---|---|
+| `CciPeriod` | `20` |
+| `AtrPeriod` | `14` |
+| `CciOversold` | `-100m` |
+| `CciOverbought` | `100m` |
+| `SignalCooldownBars` | `24` |
+| `CandleType` | `TimeSpan.FromMinutes(5).TimeFrame()` |
+
+## Código fuente
+
+[C#](CS/CciWithVolatilityFilterStrategy.cs) | [Python](PY/cci_with_volatility_filter_strategy.py)

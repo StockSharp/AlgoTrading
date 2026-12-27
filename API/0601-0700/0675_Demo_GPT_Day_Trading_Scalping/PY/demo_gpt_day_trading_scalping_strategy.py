@@ -1,11 +1,13 @@
 import clr
 
+clr.AddReference("StockSharp.BusinessEntities")
 clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
 
-from System import TimeSpan
+from System import TimeSpan, ValueTuple
+from StockSharp.BusinessEntities import Security
 from StockSharp.Messages import DataType, CandleStates
 from StockSharp.Algo.Indicators import ExponentialMovingAverage
 from StockSharp.Algo.Strategies import Strategy
@@ -45,6 +47,9 @@ class demo_gpt_day_trading_scalping_strategy(Strategy):
     @property
     def candle_type(self):
         return self._candle_type.Value
+
+    def GetWorkingSecurities(self):
+        return [ValueTuple[Security, DataType](self.Security, self.candle_type)]
 
     def OnReseted(self):
         super(demo_gpt_day_trading_scalping_strategy, self).OnReseted()

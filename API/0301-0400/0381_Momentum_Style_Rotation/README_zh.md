@@ -2,14 +2,32 @@
 
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-该 Python 策略在因子 ETF 和广泛市场 ETF 之间轮换。每月末根据过去三个月的总收益率对 ETF 进行排名，下一个月全部资金买入排名最高的 ETF，以捕捉中期动量。
+## 交易规则
 
-策略任何时刻只持有一只 ETF，每月进行一次重评。计算使用日级 K 笔，所有调仓交易都以市价执行。
+Capital 等分给入选领先证券，其余持仓目标为零。只允许多头；按计划的新排名替换旧持仓，不另设止损或止盈。
 
-## 细节
+按月在首次满足条件的同步确定足上调仓。
 
-- **标的范围**: 因子 ETF 及基准 ETF 列表。
-- **信号**: 计算63天收益率并选择表现最强的 ETF。
-- **调仓时间**: 每月第一个交易日。
-- **仓位**: 全部资金投入所选 ETF，其他保持空仓。
-- **风险控制**: 如果交易金额低于 `MinTradeUsd`，则不下单。
+```text
+score = C_d / C_d[-LookbackPeriod] - 1; selected = top(1, score)
+```
+
+所有不同输入证券必须具备相同开盘时刻的确定足。C_d 表示更早 UTC 日期的最后收盘，价格评分排除当天。分数相同时按证券 ID 排序。Capital 是共同计价货币的固定总预算，MinTradeUsd 要求美元兼容价格。目标数量向下取整到原生步长；小额调整跳过，全平不受最小金额限制。先卖后买，并在后续下单前跟踪实际成交及全部待处理交易腿。
+
+`C_d[-n]` 是 C_d 之前 n 个已观测日线交易时段的终值。排名仅用较早日期；`crosses above/below` 比较当前与前一已形成值，单纯相等不构成交叉。
+
+## 默认参数
+
+| 参数 | 默认值 |
+|---|---|
+| `LookbackPeriod` | `24` |
+| `CandleType` | `4 h` |
+| `Universe` | `[]` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## 数据与执行
+
+[C#](CS/MomentumStyleRotationStrategy.cs) · [Python](PY/momentum_style_rotation_strategy.py)
+
+这些是可执行的交易规则，并非盈利声明。日历测试把完整 BTC/TON 存档足放到指定日期验证机制，不代表股票、基金、外汇、商品或决算的历史收益。

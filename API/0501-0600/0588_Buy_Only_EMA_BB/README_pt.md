@@ -1,14 +1,18 @@
-# Estratégia de Somente Compra com EMA e BB
+# Buy Only EMA BB Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-Esta estratégia abre uma posição comprada quando o preço fecha acima da EMA.
-O stop loss inicial é colocado na banda inferior de Bollinger e se move para a EMA se o preço fechar acima da banda superior.
-O take profit é definido usando uma relação recompensa/risco baseada na distância até a banda.
-Após o take profit ser atingido, a estratégia aguarda o preço cruzar abaixo da EMA antes de permitir uma nova entrada.
+Só compra. O centro é `EMA(close, EmaLength)` e a distância `BandDeviation × desvio padrão populacional(close, EmaLength)`, incluindo a vela atual. Sem posição ou bloqueio, fechar estritamente acima da EMA com desvio não zero compra `Volume`. A banda inferior do sinal fixa o stop inicial. Alvo é entrada média real mais `RewardRiskRatio × max(0, entrada real − stop inicial)`.
 
-## Detalhes
-- **Critérios de entrada:** Fechamento acima da EMA sem bloqueio ativo e sem posição aberta.
-- **Comprado/Vendido:** Somente comprado.
-- **Critérios de saída:** O preço cruza abaixo do nível de stop ou atinge o take profit.
-- **Stops:** Stop inicial na banda inferior, deslocando-se para a EMA após um movimento forte.
-- **Valores padrão:** Comprimento EMA = 40, desvio de banda = 0.7, relação recompensa/risco = 3.
+Cada vela posterior concluída verifica primeiro low contra o stop anterior, depois high contra o alvo fixo; stop tem prioridade no toque simultâneo. Fechamento acima da banda superior ativa acompanhamento por EMA após essas verificações; o stop só sobe. Saída por lucro bloqueia entradas até fechamento posterior estritamente abaixo da EMA; saída por stop não bloqueia. As saídas fecham tudo a mercado após a vela, sem ordens protetoras intravela.
+
+Os indicadores avançam apenas com velas concluídas. As ordens cobrem toda a diferença entre o alvo e a posição realmente executada, aguardando o término da ordem anterior. C# e Python usam as mesmas regras.
+
+## Parâmetros e valores padrão
+
+| Parâmetro | Valor padrão |
+|---|---|
+| `EmaLength` | `40` |
+| `BandDeviation` | `0.7` |
+| `RewardRiskRatio` | `3` |
+| `CandleType` | `00:01:00` |

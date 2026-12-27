@@ -1,32 +1,46 @@
-# Estrategia de Supertrend RSI Divergence
+# Supertrend RSI Divergence
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-La estrategia **Supertrend RSI Divergence** utiliza el indicador Supertrend junto con la divergencia RSI para identificar oportunidades de trading.
+La estrategia aplica las siguientes reglas de velas terminadas tanto en C# como en Python.
 
-Las pruebas indican un rendimiento anual promedio de aproximadamente el 67%. Funciona mejor en el mercado de acciones.
+## Reglas de negociación
 
-Las señales se activan cuando Divergence confirma configuraciones de divergencia en datos intradía (15m). Este método es adecuado para operadores activos.
+C, O, H, L y V son el cierre, apertura, máximo, mínimo y volumen de la vela terminada. L_entry / S_entry abren largos / cortos; X_L / X_S cierran toda la posición correspondiente. E es el precio medio real de entrada.
 
-Los stops se basan en múltiplos de ATR y factores como SupertrendPeriod, SupertrendMultiplier. Ajuste estos valores predeterminados para equilibrar el riesgo y la recompensa.
+Solo se procesan velas nuevas terminadas. Deben formarse todos los indicadores y ventanas estadísticas secundarias. SMA y SD incluyen la muestra actual; SD es la desviación estándar poblacional. Se ignoran velas repetidas o antiguas.
 
-## Detalles
-- **Criterios de entrada**: ver implementación para condiciones de indicadores.
-- **Largo/Corto**: Ambos direcciones.
-- **Criterios de salida**: señal opuesta o lógica de stop.
-- **Stops**: Sí, usando cálculos basados en indicadores.
-- **Valores predeterminados**:
-  - `SupertrendPeriod = 10`
-  - `SupertrendMultiplier = 3.0m`
-  - `RsiPeriod = 14`
-  - `CandleType = TimeSpan.FromMinutes(15).TimeFrame()`
-- **Filtros**:
-  - Categoría: Seguimiento de tendencia
-  - Dirección: Ambos
-  - Indicadores: Divergence
-  - Stops: Sí
-  - Complejidad: Intermedio
-  - Marco temporal: Intradía (15m)
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: Sí
-  - Nivel de riesgo: Medio
+```text
+s = Supertrend(SupertrendPeriod,SupertrendMultiplier); r = RSI(RsiPeriod)
+div = divergence(H,L,r,DivergenceLookback)
+
+L_entry: div > 0 AND C > s AND r < 60
+S_entry: div < 0 AND C < s AND r > 40
+X_L: C < s OR r >= 60
+X_S: C > s OR r <= 40
+```
+
+La divergencia compara dos ventanas anteriores disjuntas de DivergenceLookback velas, sin incluir la actual. Un mínimo de precio menor con oscilador mayor en ese mínimo es alcista; un máximo mayor con oscilador menor es bajista. Los empates eligen el extremo anterior y se prioriza la divergencia alcista.
+
+Una entrada contraria válida revierte toda la posición ejecutada al objetivo Volume opuesto con una sola orden de mercado. En otro caso, las reglas indicadas la cierran por completo. Las órdenes pendientes bloquean nuevos envíos y se exige permiso de negociación.
+
+La protección nativa local usa precios reales ejecutados, vigila bid/ask y cierra toda la posición a mercado. SL y TP se expresan abajo en porcentajes; sin TP no hay objetivo de beneficio.
+
+```text
+SL = 1 %
+TP = 2 %
+```
+
+## Parámetros predeterminados
+
+| Parámetro | Valor |
+|---|---|
+| `SupertrendPeriod` | `10` |
+| `SupertrendMultiplier` | `3.0m` |
+| `RsiPeriod` | `14` |
+| `CandleType` | `TimeSpan.FromMinutes(15).TimeFrame()` |
+| `DivergenceLookback` | `5` |
+
+## Código fuente
+
+[C#](CS/SupertrendRsiDivergenceStrategy.cs) | [Python](PY/supertrend_rsi_divergence_strategy.py)

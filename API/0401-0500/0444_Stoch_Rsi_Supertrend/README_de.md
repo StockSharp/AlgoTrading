@@ -1,41 +1,45 @@
 # Stochastic RSI SuperTrend-Strategie
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Dieses System verbindet die schnellen Schwingungen des Stochastic RSI mit einem
-Trendfilter und einem vereinfachten SuperTrend-Modell. Der Oszillator hebt kurzfristige
-Momentum-Extreme hervor, während der gleitende Durchschnitt und die ATR-Bänder den
-dominanten Trend definieren. Trades werden nur eröffnet, wenn die %K-Linie %D innerhalb
-der relevanten Zone kreuzt und der übergeordnete Trend ausgerichtet ist, was Fehlsignale
-in Seitwärtsphasen reduziert.
+## Handelsregeln
 
-Die Standardkonfiguration konzentriert sich auf Long-Trades, kann aber optional
-Short-Einstiege aktivieren. Die Strategie ist für Intraday- bis Swing-Zeitrahmen
-konzipiert, in denen Stochastic RSI-Signale häufig auftreten und die ATR-basierten
-Bänder einen volatilitätsadaptiven Bias liefern. Ausstiege erfolgen bei entgegengesetzten
-Kreuzungen, sodass der Markt laufen kann, bis das Momentum nachlässt.
+```text
+rsi = RSI(C, RsiLength); raw = 100 * (rsi - min(rsi, StochLength)) / (max(rsi, StochLength) - min(rsi, StochLength)); flat_range => raw = 50
+K = SMA(raw, KLength); D = SMA(K, DLength); ema = EMA(C, EmaLength); ST = SuperTrend(SupertrendLength, SupertrendMultiplier)
+L: IsLongEnabled AND C > ema AND ST.up AND K < 20 AND K crosses above D
+S: IsShortEnabled AND C < ema AND NOT ST.up AND K > 80 AND K crosses below D
+X_L: K > 80 AND K crosses below D; X_S: K < 20 AND K crosses above D; exits take priority
+```
 
-## Details
+Neue abgeschlossene Kerzen werden nach vollständigem Aufwärmen ausgewertet. SMA und Populationsstandardabweichung enthalten den aktuellen Schluss; EMA beginnt mit SMA, ATR/RSI nutzen Wilder. Orders bringen die tatsächliche Position auf +Volume, -Volume oder null. Doppelte Zeitstempel und offene Orders erzeugen keine Doppelaufträge.
 
-- **Einstiegskriterien**:
-  - **Long**: Schlusskurs über Trend-MA, %K < 20, %K kreuzt %D von unten, SuperTrend zeigt Aufwärtstrend.
-  - **Short**: Schlusskurs unter Trend-MA, %K > 80, %K kreuzt %D von oben, SuperTrend zeigt Abwärtstrend.
-- **Long/Short**: Long standardmäßig, Short optional.
-- **Ausstiegskriterien**:
-  - **Long**: %K > 80 und kreuzt %D von oben.
-  - **Short**: %K < 20 und kreuzt %D von unten.
-- **Stops**: Standardmäßig keine; können extern hinzugefügt werden.
-- **Standardwerte**:
-  - RSI-Periode = 14, Stochastic-Länge = 14.
-  - MA-Typ = EMA, MA-Länge = 100.
-  - ATR-Periode = 10, ATR-Faktor = 3.0.
-- **Filter**:
-  - Kategorie: Momentum + Trend
-  - Richtung: Überwiegend Long
-  - Indikatoren: RSI, ATR, Gleitender Durchschnitt
-  - Stops: Nein
-  - Komplexität: Moderat
-  - Zeitrahmen: Kurz/mittel
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L / S eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
+
+Nach einer Signalorder blockiert CooldownBars neue Einstiege für diese Anzahl nachfolgender ausgebildeter Werte. Signalausstiege und nativer Schutz bleiben während der Pause aktiv.
+
+Ein separater Stopp oder ein Gewinnziel ist nicht eingerichtet; die angegebenen Ausstiegssignale schließen die Position vollständig am Markt.
+
+`C_d[-n]` ist der Schluss n beobachtete Tagessitzungen vor C_d. Rangfolgen nutzen nur frühere Tage. `crosses above/below` vergleicht aktuelle und vorherige ausgebildete Werte; Gleichheit allein ist keine Kreuzung.
+
+## Standardparameter
+
+| Parameter | Standard |
+|---|---|
+| `CandleType` | `30 min` |
+| `RsiLength` | `14` |
+| `EmaLength` | `50` |
+| `SupertrendLength` | `11` |
+| `SupertrendMultiplier` | `2.0` |
+| `CooldownBars` | `10` |
+| `StochLength` | `14` |
+| `KLength` | `3` |
+| `DLength` | `3` |
+| `IsLongEnabled` | `true` |
+| `IsShortEnabled` | `false` |
+
+## Daten und Ausführung
+
+[C#](CS/StochRsiSupertrendStrategy.cs) · [Python](PY/stoch_rsi_supertrend_strategy.py)
+
+Dies sind ausführbare Regeln, keine Renditezusage. Kalendertests datieren vollständige archivierte BTC/TON-Kerzen um und prüfen Mechanik; sie belegen keine historischen Aktien-, Fonds-, Währungs-, Rohstoff- oder Ereignisrenditen.

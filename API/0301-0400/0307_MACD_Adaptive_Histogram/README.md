@@ -1,10 +1,50 @@
 # MACD Adaptive Histogram
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Trades statistically large MACD histogram values. Use finished 15-minute candles and `H = MACD(12,26) − Signal(9)`. Compute `A = SMA(20)` and `D = StandardDeviation(20)` of H. Wait for all indicators to form and `D > 0`.
+The strategy follows the finished-candle rules below in both C# and Python.
 
-From flat, buy if `H >= A + 2 × D && H > 0`; sell if `H <= A − 2 × D && H < 0`. Close the entire long when `H <= A`, or the entire short when `H >= A`. Every signal order starts a pause of `CooldownBars = 16` finished candles for further signal decisions.
+## Trading rules
 
-Filled positions have local native percentage protection: `StopLossPercent = 2` from the actual entry execution price. It monitors the instrument's bid/ask updates and submits a market exit independently of the signal cooldown; a quote feed is required between candles. No take-profit is configured.
+C, O, H, L and V denote the finished candle's close, open, high, low and volume. L_entry / S_entry are long / short entries; X_L / X_S close the entire corresponding position. E is the actual average entry price.
 
-`FastPeriod = 12; SlowPeriod = 26; SignalPeriod = 9; HistogramAvgPeriod = 20; StdDevMultiplier = 2; StopLossPercent = 2; CooldownBars = 16`.
+Only new finished candles are processed. Every required indicator and complete secondary window must form first. SMA and SD include the current sample; SD is the population standard deviation. Duplicate and older candles are ignored.
+
+```text
+h = MACD(FastPeriod, SlowPeriod) - EMA(MACD, SignalPeriod)
+mu = SMA(h, HistogramAvgPeriod); sigma = SD(h, HistogramAvgPeriod)
+
+L_entry: sigma > 0 AND h > 0 AND h >= mu + StdDevMultiplier*sigma
+S_entry: sigma > 0 AND h < 0 AND h <= mu - StdDevMultiplier*sigma
+X_L: h <= mu
+X_S: h >= mu
+```
+
+New entries require a flat position. Signal exits take priority while a position is held. Orders adjust the actual filled position to +Volume, -Volume or zero with one market order; an unfinished order blocks another submission.
+
+After a signal order, the cooldown blocks both entries and signal exits for the configured number of subsequent formed samples. Native protection remains active.
+
+`CooldownBars`
+
+Local native protection uses actual filled entry prices, monitors bid/ask and exits the complete position at market. SL and TP distances below are percentages; an absent TP means no take profit.
+
+```text
+SL = StopLossPercent %
+```
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| `FastPeriod` | `12` |
+| `SlowPeriod` | `26` |
+| `SignalPeriod` | `9` |
+| `HistogramAvgPeriod` | `20` |
+| `StdDevMultiplier` | `2m` |
+| `StopLossPercent` | `2m` |
+| `CooldownBars` | `16` |
+| `CandleType` | `TimeSpan.FromMinutes(15).TimeFrame()` |
+
+## Source
+
+[C#](CS/MacdAdaptiveHistogramStrategy.cs) | [Python](PY/macd_adaptive_histogram_strategy.py)

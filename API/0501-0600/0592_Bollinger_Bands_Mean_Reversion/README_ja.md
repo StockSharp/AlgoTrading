@@ -1,22 +1,17 @@
-# Bollinger Bands 平均回帰戦略
+# Bollinger Bands Mean Reversion Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
 
-この戦略は、価格がBollinger Bands下限を下回って終値が付いたときに買い、価格が上限を上回って終値が付いたときに決済します。
+平均回帰の下落を買い、ロングだけ保有します。Bollinger バンドは現在足を含む `SMA(close, BollingerLength) ± BollingerMultiplier × 母標準偏差(close, BollingerLength)` です。窓が準備できた後、終値が下限を厳密に下回ると建玉ゼロから `Volume` を買います。
 
-## 詳細
+終値が上限を厳密に超えると、実際に約定したロング全量を閉じます。どちらのバンドも同値はシグナルになりません。EMA 交差、ショート入場、中心線退出、保護ストップはありません。すべての入場と退出は足確定後の成行です。
 
-- **エントリー条件**:
-  - **ロング**: 下限バンドを下回る終値。
-- **ロング/ショート**: ロングのみ。
-- **エグジット条件**: 上限バンドを上回る終値。
-- **ストップ**: なし。
-- **デフォルト値**:
-  - Bollinger Bands 期間 20。
-  - 乗数 2。
-- **フィルター**:
-  - カテゴリ: 平均回帰
-  - 方向: ロング
-  - インジケーター: Bollinger Bands
-  - ストップ: いいえ
-  - 複雑さ: シンプル
-  - 時間軸: 短期
+指標は確定足だけで更新します。シグナル注文は目標数量と実際の約定建玉との差全量を発注し、前の注文が終了するまで待ちます。C# と Python は同じ規則を実装します。
+
+## パラメーターと初期値
+
+| パラメーター | 初期値 |
+|---|---|
+| `BollingerLength` | `20` |
+| `BollingerMultiplier` | `2` |
+| `CandleType` | `00:01:00` |

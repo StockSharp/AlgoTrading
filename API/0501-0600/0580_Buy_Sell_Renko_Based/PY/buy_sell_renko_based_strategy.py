@@ -1,97 +1,109 @@
 import clr
 
-clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
-clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.Algo.Indicators")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan
-from StockSharp.Messages import DataType, CandleStates
-from StockSharp.Algo.Indicators import ExponentialMovingAverage
+from System import DateTime, TimeSpan, Decimal, Convert, Math, InvalidOperationException
+from StockSharp.Messages import DataType, CandleStates, OrderStates
+from StockSharp.BusinessEntities import Security
 from StockSharp.Algo.Strategies import Strategy
+from StockSharp.Algo.Indicators import AverageTrueRange, CandleIndicatorValue
 
 class buy_sell_renko_based_strategy(Strategy):
-    """
-    Strategy that trades on candle direction changes using EMA crossover.
-    Enters long on golden cross, short on death cross.
-    """
+    """Trades completed close-path Renko bricks sized by the preceding formed ATR, with two-brick reversals."""
 
     def __init__(self):
         super(buy_sell_renko_based_strategy, self).__init__()
-
-        self._fast_ema_period = self.Param("FastEmaPeriod", 120) \
-            .SetDisplay("Fast EMA", "Fast EMA period", "Indicators")
-        self._slow_ema_period = self.Param("SlowEmaPeriod", 450) \
-            .SetDisplay("Slow EMA", "Slow EMA period", "Indicators")
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(1))) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-
-        self._prev_fast_ema = 0.0
-        self._prev_slow_ema = 0.0
-
-    @property
-    def fast_ema_period(self):
-        return self._fast_ema_period.Value
-
-    @fast_ema_period.setter
-    def fast_ema_period(self, value):
-        self._fast_ema_period.Value = value
+        self._settings = {}
+        self._settings["AtrLength"] = self.Param("AtrLength", 10).SetDisplay("AtrLength", "Wilder ATR length used to size the next source interval's bricks.", "Parameters")
+        self._settings["CandleType"] = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(1))).SetDisplay("CandleType", "Finished source candles; Renko decisions are independent of their colour.", "Parameters")
+        self._atr = None
+        self._previous_atr = self._anchor = None
+        self._direction = 0
+        self._last_time = DateTime.MinValue
+        self._pending = None
+        self.OrderRegistering += self._remember_order
 
     @property
-    def slow_ema_period(self):
-        return self._slow_ema_period.Value
+    def AtrLength(self):
+        return self._settings["AtrLength"].Value
 
-    @slow_ema_period.setter
-    def slow_ema_period(self, value):
-        self._slow_ema_period.Value = value
+    @AtrLength.setter
+    def AtrLength(self, value):
+        self._settings["AtrLength"].Value = value
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def CandleType(self):
+        return self._settings["CandleType"].Value
 
-    @candle_type.setter
-    def candle_type(self, value):
-        self._candle_type.Value = value
+    @CandleType.setter
+    def CandleType(self, value):
+        self._settings["CandleType"].Value = value
+
+    def _remember_order(self, order):
+        self._pending = order
+
+    def GetWorkingSecurities(self):
+        return [(self.Security, self.CandleType)]
 
     def OnReseted(self):
         super(buy_sell_renko_based_strategy, self).OnReseted()
-        self._prev_fast_ema = 0.0
-        self._prev_slow_ema = 0.0
+        self._atr = None
+        self._previous_atr = self._anchor = None
+        self._direction = 0
+        self._last_time = DateTime.MinValue
+        self._pending = None
 
     def OnStarted2(self, time):
+        if self.AtrLength <= 0 or not isinstance(self.CandleType.Arg, TimeSpan) or self.CandleType.Arg <= TimeSpan.Zero:
+            raise InvalidOperationException("Positive ATR length and a positive source time-frame interval are required.")
+        self._atr = AverageTrueRange()
+        self._atr.Length = self.AtrLength
         super(buy_sell_renko_based_strategy, self).OnStarted2(time)
-
-        fast_ema = ExponentialMovingAverage()
-        fast_ema.Length = self.fast_ema_period
-        slow_ema = ExponentialMovingAverage()
-        slow_ema.Length = self.slow_ema_period
-
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.Bind(fast_ema, slow_ema, self.on_process).Start()
-
+        candles = self.SubscribeCandles(self.CandleType)
+        candles.Bind(self._process).Start()
         area = self.CreateChartArea()
         if area is not None:
-            self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, fast_ema)
-            self.DrawIndicator(area, slow_ema)
+            self.DrawCandles(area, candles)
+            self.DrawIndicator(area, self._atr)
             self.DrawOwnTrades(area)
 
-    def on_process(self, candle, fast_ema_value, slow_ema_value):
-        if candle.State != CandleStates.Finished:
+    def _process(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-
-        if self._prev_fast_ema == 0.0 or self._prev_slow_ema == 0.0:
-            self._prev_fast_ema = fast_ema_value
-            self._prev_slow_ema = slow_ema_value
+        self._last_time = candle.OpenTime
+        before = self._previous_atr
+        value = self._atr.Process(CandleIndicatorValue(self._atr, candle))
+        self._previous_atr = value.GetValue[Decimal](None) if self._atr.IsFormed else None
+        if before is None or before <= 0:
             return
-
-        if self._prev_fast_ema <= self._prev_slow_ema and fast_ema_value > slow_ema_value and self.Position <= 0:
-            self.BuyMarket()
-        elif self._prev_fast_ema >= self._prev_slow_ema and fast_ema_value < slow_ema_value and self.Position >= 0:
-            self.SellMarket()
-
-        self._prev_fast_ema = fast_ema_value
-        self._prev_slow_ema = slow_ema_value
+        size = before
+        if self._anchor is None:
+            self._anchor = candle.ClosePrice
+            return
+        emitted = False
+        if self._direction >= 0 and candle.ClosePrice <= self._anchor - Decimal(2 if self._direction > 0 else 1) * size:
+            self._anchor -= Decimal(2 if self._direction > 0 else 1) * size
+            self._direction = -1
+            emitted = True
+        elif self._direction <= 0 and candle.ClosePrice >= self._anchor + Decimal(2 if self._direction < 0 else 1) * size:
+            self._anchor += Decimal(2 if self._direction < 0 else 1) * size
+            self._direction = 1
+            emitted = True
+        distance = (candle.ClosePrice - self._anchor) * Decimal(self._direction)
+        if self._direction != 0 and distance >= size:
+            self._anchor += Decimal(self._direction) * (distance - Decimal.Remainder(distance, size))
+            emitted = True
+        if not emitted or not self.IsFormedAndOnlineAndAllowTrading() or self._pending is not None and self._pending.State not in (OrderStates.Done, OrderStates.Failed):
+            return
+        change = Decimal(self._direction) * self.Volume - self.Position
+        if change > 0:
+            self.BuyMarket(change)
+        elif change < 0:
+            self.SellMarket(-change)
 
     def CreateClone(self):
         return buy_sell_renko_based_strategy()

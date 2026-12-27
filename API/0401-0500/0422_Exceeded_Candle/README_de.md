@@ -1,29 +1,36 @@
 # Exceeded Candle-Strategie
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Dieser musterbasierte Ansatz sucht nach bullischen Engulfing-Kerzen, die den vorherigen Balken übersteigen, während der Preis noch unterhalb der mittleren Bollinger-Bande liegt. Die Idee ist, dass eine starke Umkehr innerhalb eines Rückgangs den Preis zurück zur oberen Bande treiben kann. Die Strategie handelt nur Long und bricht Einstiege ab, wenn drei aufeinanderfolgende bearishe Kerzen erscheinen.
+## Handelsregeln
 
-Sobald der Preis die obere Bollinger-Bande berührt, wird die Position geschlossen und der schnelle Rückprall erfasst. Die Methode eignet sich für kurze Zeitrahmen, bei denen Volatilitätsbänder Mean-Reversion-Schwingungen erfassen.
+```text
+middle = SMA(C, BBLength); upper = middle + BBMultiplier * SD_population(C, BBLength)
+L: C[t-1] < O[t-1] AND C > O AND C > O[t-1] AND C < middle AND NOT(all three preceding candles are red)
+X_L: C > upper; S = disabled
+```
 
-## Details
+Neue abgeschlossene Kerzen werden nach vollständigem Aufwärmen ausgewertet. SMA und Populationsstandardabweichung enthalten den aktuellen Schluss; EMA beginnt mit SMA, ATR/RSI nutzen Wilder. Orders bringen die tatsächliche Position auf +Volume, -Volume oder null. Doppelte Zeitstempel und offene Orders erzeugen keine Doppelaufträge.
 
-- **Einstiegskriterien**:
-  - **Long**: vorherige Kerze rot, aktuelle Kerze grün und schließt über dem vorherigen Eröffnungskurs, `Close < MiddleBand`, keine drei aufeinanderfolgenden roten Kerzen
-- **Long/Short**: Nur Long
-- **Ausstiegskriterien**:
-  - **Long**: `Close > UpperBand`
-- **Stops**: Keine
-- **Standardwerte**:
-  - `BBLength` = 20
-  - `BBMultiplier` = 2.0
-- **Filter**:
-  - Kategorie: Mean Reversion
-  - Richtung: Nur Long
-  - Indikatoren: Bollinger Bands, price action
-  - Stops: Nein
-  - Komplexität: Niedrig
-  - Zeitrahmen: Kurzfristig
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Ja
-  - Risikolevel: Mittel
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L / S eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
+
+Nach einer Signalorder blockiert CooldownBars neue Einstiege für diese Anzahl nachfolgender ausgebildeter Werte. Signalausstiege und nativer Schutz bleiben während der Pause aktiv.
+
+Ein separater Stopp oder ein Gewinnziel ist nicht eingerichtet; die angegebenen Ausstiegssignale schließen die Position vollständig am Markt.
+
+`C_d[-n]` ist der Schluss n beobachtete Tagessitzungen vor C_d. Rangfolgen nutzen nur frühere Tage. `crosses above/below` vergleicht aktuelle und vorherige ausgebildete Werte; Gleichheit allein ist keine Kreuzung.
+
+## Standardparameter
+
+| Parameter | Standard |
+|---|---|
+| `CandleType` | `15 min` |
+| `BBLength` | `20` |
+| `BBMultiplier` | `2` |
+| `CooldownBars` | `10` |
+
+## Daten und Ausführung
+
+[C#](CS/ExceededCandleStrategy.cs) · [Python](PY/exceeded_candle_strategy.py)
+
+Dies sind ausführbare Regeln, keine Renditezusage. Kalendertests datieren vollständige archivierte BTC/TON-Kerzen um und prüfen Mechanik; sie belegen keine historischen Aktien-, Fonds-, Währungs-, Rohstoff- oder Ereignisrenditen.

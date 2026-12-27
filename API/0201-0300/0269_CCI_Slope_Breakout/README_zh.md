@@ -1,34 +1,51 @@
-# CCI 斜率突破策略
+# CCI Slope Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-本策略监测 CCI 斜率的变化。当斜率异常陡峭时，通常意味着新趋势正在形成。
+交易 CCI 的统计突破；方向与离场条件见公式。
 
-测试表明年均收益约为 94%，该策略在股票市场表现最佳。
+## 交易规则
 
-当斜率超过常态水平若干标准差时顺势进场，并设置保护止损。斜率恢复正常后平仓。默认 `CciPeriod` = 20。
+C、O、H、L、V 分别为已完成蜡烛的收盘价、开盘价、最高价、最低价和成交量。L / S 为开多 / 开空；X_L / X_S 为全平对应仓位。E 为实际平均成交入场价。
 
-适合积极交易者把握趋势起始阶段。
-## 详细信息
+仅处理新的已完成蜡烛。指标与完整统计窗口均须形成；入场要求标准差非零。统计包含当前样本，采用总体标准差。
 
-- **入场条件**: Indicator exceeds average by deviation multiplier.
-- **Long/Short**: 双向 directions.
-- **退出条件**: Indicator reverts to average.
-- **止损**: 是
-- **默认值**:
-  - `CciPeriod` = 20
-  - `SlopePeriod` = 20
-  - `突破Multiplier` = 2.0m
-  - `StopLossPercent` = 2.0m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **筛选条件**:
-  - 类别: 突破
-  - 方向: 双向
-  - 指标: CCI
-  - 止损: 是
-  - 复杂度: 中等
-  - 时间框架: 短期
-  - 季节性: 否
-  - 神经网络: 否
-  - 背离: 否
-  - 风险等级: 中等
+```text
+n = SlopePeriod
+k = BreakoutMultiplier
+I[t] = CCI(CciPeriod)
+x[t] = I[t] - I[t−1]
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
 
+L: x > 0 ∧ x > B+ ∧ I ≥ MinCciMagnitude
+S: x < 0 ∧ x < B− ∧ I ≤ -MinCciMagnitude
+X_L: x ≤ μ
+X_S: x ≥ μ
+```
+
+n 和 k 分别为下列窗口与倍数参数。
+
+仅在空仓且允许交易时入场。市价单根据实际成交仓位调整至 +Volume、-Volume 或零；待处理订单阻止再次提交。
+
+信号订单后，CooldownBars 在指定数量的后续已形成样本内禁止新入场；信号离场和原生保护在暂停期间继续生效。
+
+本地原生止损基于实际入场成交价与下列百分比参数，监控买卖报价并以市价单全平。成交价可能偏离触发价。不设止盈。 `StopLossPercent`.
+
+## 默认参数
+
+```text
+CciPeriod = 20
+SlopePeriod = 20
+BreakoutMultiplier = 2
+StopLossPercent = 2
+CooldownBars = 1200
+MinCciMagnitude = 100
+CandleType = 5 min
+```
+
+## 源代码
+
+[C#](CS/CciSlopeBreakoutStrategy.cs) | [Python](PY/cci_slope_breakout_strategy.py)

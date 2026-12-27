@@ -1,105 +1,129 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// DirectionalIndexKxDMIStrategy using EMA crossover for trend timing.
-/// Enters long on golden cross, short on death cross.
-/// </summary>
+/// <summary>Directional Index K xDMI trading rules.</summary>
 public class DirectionalIndexKxDMIStrategy : Strategy
 {
-	private readonly StrategyParam<int> _fastEmaPeriod;
-	private readonly StrategyParam<int> _slowEmaPeriod;
 	private readonly StrategyParam<DataType> _candleType;
+	private readonly StrategyParam<int> _diLength;
+	private readonly StrategyParam<decimal> _keyLevel;
+	private DateTime _lastTime;
+	private Order _pending;
+	private decimal? _previousDifference;
 
-	private decimal _prevFastEma;
-	private decimal _prevSlowEma;
-
-	public int FastEmaPeriod { get => _fastEmaPeriod.Value; set => _fastEmaPeriod.Value = value; }
-	public int SlowEmaPeriod { get => _slowEmaPeriod.Value; set => _slowEmaPeriod.Value = value; }
-	public DataType CandleType { get => _candleType.Value; set => _candleType.Value = value; }
-
+	/// <summary>Initializes the strategy parameters.</summary>
 	public DirectionalIndexKxDMIStrategy()
 	{
-		_fastEmaPeriod = Param(nameof(FastEmaPeriod), 120)
-			.SetGreaterThanZero()
-			.SetDisplay("Fast EMA", "Fast EMA period", "Indicators");
+		_candleType = Param<DataType>(nameof(CandleType), TimeSpan.FromMinutes(1).TimeFrame()).SetDisplay(nameof(CandleType), "Finished source candle interval.", "Parameters");
+		_diLength = Param<int>(nameof(DiLength), 14).SetDisplay(nameof(DiLength), "DiLength calculation length.", "Parameters");
+		_keyLevel = Param<decimal>(nameof(KeyLevel), 10m).SetDisplay(nameof(KeyLevel), "KeyLevel threshold.", "Parameters");
+		OrderRegistering += order => _pending = order;
 
-		_slowEmaPeriod = Param(nameof(SlowEmaPeriod), 450)
-			.SetGreaterThanZero()
-			.SetDisplay("Slow EMA", "Slow EMA period", "Indicators");
+	}
 
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(1).TimeFrame())
-			.SetDisplay("Candle Type", "Type of candles to use", "General");
+	/// <summary>Finished source candle interval.</summary>
+	public DataType CandleType
+	{
+		get => _candleType.Value;
+		set => _candleType.Value = value;
+	}
+
+	/// <summary>DiLength calculation length.</summary>
+	public int DiLength
+	{
+		get => _diLength.Value;
+		set => _diLength.Value = value;
+	}
+
+	/// <summary>KeyLevel threshold.</summary>
+	public decimal KeyLevel
+	{
+		get => _keyLevel.Value;
+		set => _keyLevel.Value = value;
 	}
 
 	/// <inheritdoc />
-	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities() => [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-		_prevFastEma = 0m;
-		_prevSlowEma = 0m;
+		_lastTime = default;
+		_pending = null;
+		_previousDifference = null;
+		_indicators.Clear();
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (CandleType.Arg is not TimeSpan frame || frame <= TimeSpan.Zero || DiLength < 1 || KeyLevel <= 0m || KeyLevel >= 100m)
+			throw new InvalidOperationException("A positive time-frame interval and valid strategy parameters are required.");
+
 		base.OnStarted2(time);
 
-		var fastEma = new ExponentialMovingAverage { Length = FastEmaPeriod };
-		var slowEma = new ExponentialMovingAverage { Length = SlowEmaPeriod };
-
-		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(fastEma, slowEma, ProcessCandle)
-			.Start();
-
+		var candles = SubscribeCandles(CandleType);
+		candles.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
-			DrawCandles(area, subscription);
-			DrawIndicator(area, fastEma);
-			DrawIndicator(area, slowEma);
+			DrawCandles(area, candles);
 			DrawOwnTrades(area);
 		}
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal fastEmaValue, decimal slowEmaValue)
+	private void ProcessCandle(ICandleMessage candle)
 	{
-		if (candle.State != CandleStates.Finished)
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
 
-		if (_prevFastEma == 0m || _prevSlowEma == 0m)
-		{
-			_prevFastEma = fastEmaValue;
-			_prevSlowEma = slowEmaValue;
-			return;
-		}
-
-		if (_prevFastEma <= _prevSlowEma && fastEmaValue > slowEmaValue && Position <= 0)
-		{
-			BuyMarket();
-		}
-		else if (_prevFastEma >= _prevSlowEma && fastEmaValue < slowEmaValue && Position >= 0)
-		{
-			SellMarket();
-		}
-
-		_prevFastEma = fastEmaValue;
-		_prevSlowEma = slowEmaValue;
+		_lastTime = candle.OpenTime;
+		var plus = Di(true, DiLength, candle); var minus = Di(false, DiLength, candle); if (plus is null || minus is null) return;
+		var difference = plus - minus; var before = _previousDifference; _previousDifference = difference;
+		if (!CanTrade() || before is null) return;
+		if (Position != 0m && Math.Abs(difference.Value) < KeyLevel) MoveTo(0m);
+		else if (before <= KeyLevel && difference > KeyLevel && Position <= 0m) MoveTo(Volume);
+		else if (before >= -KeyLevel && difference < -KeyLevel && Position >= 0m) MoveTo(-Volume);
 	}
+
+	private bool CanTrade()
+		=> IsFormedAndOnlineAndAllowTrading() && (_pending is null || _pending.State is OrderStates.Done or OrderStates.Failed);
+
+	private void MoveTo(decimal target)
+	{
+		var change = target - Position;
+		if (change > 0m)
+			BuyMarket(change);
+		else if (change < 0m)
+			SellMarket(-change);
+	}
+
+	private decimal? Di(bool plus, int length, ICandleMessage candle) => ReadCandle(Indicator(plus ? "di+" : "di-", () => plus ? new DiPlus { Length = length } : new DiMinus { Length = length }), candle);
+
+	private readonly Dictionary<string, IIndicator> _indicators = new();
+
+	private IIndicator Indicator(string key, Func<IIndicator> create)
+	{
+		if (!_indicators.TryGetValue(key, out var indicator)) _indicators.Add(key, indicator = create());
+		return indicator;
+	}
+
+	private static decimal? ReadCandle(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(new CandleIndicatorValue(indicator, candle));
+		return indicator.IsFormed && !value.IsEmpty ? value.GetValue<decimal>() : null;
+	}
+
 }

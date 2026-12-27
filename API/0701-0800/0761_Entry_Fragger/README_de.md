@@ -1,27 +1,42 @@
-# Entry-Fragger-Strategie
+# Entry Fragger Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Diese Strategie verfolgt Sequenzen roter und grüner Kerzen relativ zum 50-Perioden-EMA. Nach einer Reihe roter Kerzen unterhalb des EMA löst eine grüne Kerze, die oberhalb einer Volatilitätswolke schließt, einen Long-Einstieg aus. Ein ähnliches Setup mit grünen Kerzen geht Short-Einstiegen voraus. Optionaler Umkehrhandel ermöglicht das Wenden von Positionen.
+Gezählt werden aufeinanderfolgende Kerzenkörper vor dem Signal. Die Shortregel verlangt gemäß Strategie ausdrücklich einen roten Schluss oberhalb der oberen Wolke. IsReverseEnabled=false schließt eine entgegengesetzte Position ohne Umkehr; ein späterer Einstieg aus null bleibt möglich.
 
-## Details
+## Handelsregeln
 
-- **Einstiegskriterien**:
-  - **Long**: `redCount >= Buy Signal Accuracy` && letzte rote unter EMA50 && grüne Kerze schließt über `EMA50 + stdev/4`.
-  - **Short**: `greenCount >= Sell Signal Accuracy` && vorherige Kerze grün && rote Kerze schließt über `EMA50 + stdev/4`.
-- **Long/Short**: Beide Seiten.
-- **Ausstiegskriterien**: Umgekehrtes Signal.
-- **Indikatoren**: EMA, StandardDeviation.
-- **Standardwerte**:
-  - `Buy Signal Accuracy` = 2
-  - `Sell Signal Accuracy` = 2
-- **Filter**:
-  - Kategorie: Momentum
-  - Richtung: Beide
-  - Indikatoren: Mehrere
-  - Stops: Nein
-  - Komplexität: Moderat
-  - Zeitrahmen: Intraday
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Moderat
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L / S eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
+
+Signale verwenden nur neue abgeschlossene Kerzen bei verfügbaren Indikatoren und Vorwerten. Handelserlaubnis und eine abgeschlossene vorherige Order sind erforderlich.
+
+```text
+F = EMA(C,EmaPeriod)
+U = F + SD(C,DeviationPeriod)/4
+N_red = consecutive(C < O)[t−1]
+N_green = consecutive(C > O)[t−1]
+
+L: N_red ≥ BuySignalAccuracy ∧ C[t−1] < F[t−1] ∧ C > O ∧ C > U
+S: N_green ≥ SellSignalAccuracy ∧ C[t−1] > O[t−1] ∧ C < O ∧ C > U
+X_L: S
+X_S: L
+```
+
+Ein Gegensignal zielt auf das volle entgegengesetzte Volume; der Wechsel von +Volume zu -Volume erfordert 2 × Volume. Gleichgerichtete Signale erhöhen die Position nicht.
+
+Ein separater Stopp oder ein Gewinnziel ist nicht eingerichtet; die angegebenen Ausstiegssignale schließen die Position vollständig am Markt.
+
+## Standardparameter
+
+```text
+BuySignalAccuracy = 2
+SellSignalAccuracy = 2
+EmaPeriod = 50
+DeviationPeriod = 20
+IsReverseEnabled = true
+CandleType = 1 min
+```
+
+## Quellcode
+
+[C#](CS/EntryFraggerStrategy.cs) | [Python](PY/entry_fragger_strategy.py)

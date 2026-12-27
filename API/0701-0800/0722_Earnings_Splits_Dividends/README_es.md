@@ -1,26 +1,28 @@
-# Ganancias, Splits y Dividendos
+# Earnings Splits Dividends — Estrategia
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Demuestra cómo recibir información sobre ganancias, splits y dividendos a través del feed de noticias.
+Suscribe noticias y filtra palabras completas de resultados, splits y dividendos, con categorías independientes, deduplicación y registro. Sin órdenes.
 
-La estrategia se suscribe a las noticias del mercado y registra una entrada en el diario cuando aparece un titular relacionado con ganancias, splits de acciones o dividendos.
-No realiza operaciones de trading, sino que sirve como ejemplo del manejo de datos de acciones corporativas.
+### Reglas y fórmulas
 
-## Detalles
+Las fórmulas concretan ambigüedades de confirmación, filtros, tamaño y prioridad de salida.
 
-- **Criterios de entrada**: Ninguno.
-- **Largo/Corto**: Sin trading.
-- **Criterios de salida**: No aplicable.
-- **Stops**: No.
-- **Filtros**:
-  - Categoría: Data
-  - Dirección: Ninguno
-  - Indicadores: Ninguno
-  - Stops: No
-  - Complejidad: Básico
-  - Marco temporal: Diario
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Bajo
+```text
+categories = earnings/earning | split/splits | dividend/dividends
+tokenization = lowercase ASCII letters, whole words
+accept = enabled category && (market-wide || same Security)
+identity = news.Id ?? (ServerTime,Security,Headline)
+EvaluateNews -> bool; AnnouncementCount; LastHeadline; information log; no orders
+```
+
+C# y Python publican los mismos resultados. Las observaciones terminadas se sincronizan por fecha de publicación. El módulo informa datos sin enviar órdenes.
+
+### Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `IsEarningsEnabled` | `true` |
+| `IsSplitsEnabled` | `true` |
+| `IsDividendsEnabled` | `true` |
 

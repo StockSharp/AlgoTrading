@@ -1,5 +1,8 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
@@ -10,164 +13,131 @@ using StockSharp.BusinessEntities;
 using StockSharp.Configuration;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Mean-reversion strategy that uses rolling inter-market correlation as a regime filter.
-/// Trades the primary security when a low-correlation regime coincides with short-term divergence versus the secondary security.
-/// </summary>
+/// <summary>Correlation Mean Reversion strategy.</summary>
 public class CorrelationMeanReversionStrategy : Strategy
 {
-	private readonly StrategyParam<string> _security2Id;
-	private readonly StrategyParam<int> _correlationPeriod;
-	private readonly StrategyParam<int> _lookbackPeriod;
-	private readonly StrategyParam<decimal> _deviationThreshold;
-	private readonly StrategyParam<decimal> _exitThreshold;
-	private readonly StrategyParam<decimal> _divergenceThreshold;
-	private readonly StrategyParam<decimal> _stopLossPercent;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<DataType> _candleType;
-
-	private Security _security2;
+	private readonly StrategyParam<string> _pSecurity2Id;
+	private readonly StrategyParam<int> _pCorrelationPeriod;
+	private readonly StrategyParam<int> _pLookbackPeriod;
+	private readonly StrategyParam<decimal> _pDeviationThreshold;
+	private readonly StrategyParam<decimal> _pExitThreshold;
+	private readonly StrategyParam<decimal> _pDivergenceThreshold;
+	private readonly StrategyParam<decimal> _pStopLossPercent;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
 	private Correlation _correlation;
-	private SimpleMovingAverage _correlationSma;
-	private StandardDeviation _correlationStdDev;
-	private decimal _latestPrice1;
-	private decimal _latestPrice2;
-	private decimal _previousPrice1;
-	private decimal _previousPrice2;
-	private bool _primaryUpdated;
-	private bool _secondaryUpdated;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
+	private readonly Dictionary<DateTime, ICandleMessage> _primary = [];
+	private readonly Dictionary<DateTime, ICandleMessage> _secondary = [];
+	private readonly Queue<decimal> _correlations = [];
+	private DateTime _secondaryTime;
+	private DateTime _pairTime;
+	private decimal? _previousA;
+	private decimal? _previousB;
+	private bool _wasLow;
 	private int _cooldown;
 
-	/// <summary>
-	/// Secondary security identifier.
-	/// </summary>
-	public string Security2Id
-	{
-		get => _security2Id.Value;
-		set => _security2Id.Value = value;
-	}
-
-	/// <summary>
-	/// Rolling period for the correlation indicator.
-	/// </summary>
-	public int CorrelationPeriod
-	{
-		get => _correlationPeriod.Value;
-		set => _correlationPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Lookback period for correlation mean and deviation.
-	/// </summary>
-	public int LookbackPeriod
-	{
-		get => _lookbackPeriod.Value;
-		set => _lookbackPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Absolute Z-score required to recognize a low-correlation dislocation.
-	/// </summary>
-	public decimal DeviationThreshold
-	{
-		get => _deviationThreshold.Value;
-		set => _deviationThreshold.Value = value;
-	}
-
-	/// <summary>
-	/// Exit Z-score threshold as correlation normalizes.
-	/// </summary>
-	public decimal ExitThreshold
-	{
-		get => _exitThreshold.Value;
-		set => _exitThreshold.Value = value;
-	}
-
-	/// <summary>
-	/// Minimum one-bar relative performance spread required for entry.
-	/// </summary>
-	public decimal DivergenceThreshold
-	{
-		get => _divergenceThreshold.Value;
-		set => _divergenceThreshold.Value = value;
-	}
-
-	/// <summary>
-	/// Stop loss percentage.
-	/// </summary>
-	public decimal StopLossPercent
-	{
-		get => _stopLossPercent.Value;
-		set => _stopLossPercent.Value = value;
-	}
-
-	/// <summary>
-	/// Bars to wait after each order.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type for both instruments.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Initializes strategy parameters.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public CorrelationMeanReversionStrategy()
 	{
-		_security2Id = Param(nameof(Security2Id), Paths.HistoryDefaultSecurity2)
+		_pSecurity2Id = Param(nameof(Security2Id), Paths.HistoryDefaultSecurity2)
 			.SetDisplay("Second Security Id", "Identifier of the secondary security", "General");
-
-		_correlationPeriod = Param(nameof(CorrelationPeriod), 20)
+		_pCorrelationPeriod = Param(nameof(CorrelationPeriod), 20)
 			.SetRange(5, 100)
 			.SetDisplay("Correlation Period", "Rolling period for the correlation indicator", "Indicators");
-
-		_lookbackPeriod = Param(nameof(LookbackPeriod), 20)
+		_pLookbackPeriod = Param(nameof(LookbackPeriod), 20)
 			.SetRange(10, 150)
 			.SetDisplay("Lookback Period", "Lookback period for correlation statistics", "Indicators");
-
-		_deviationThreshold = Param(nameof(DeviationThreshold), 2m)
+		_pDeviationThreshold = Param(nameof(DeviationThreshold), 2m)
 			.SetRange(0.25m, 3m)
 			.SetDisplay("Deviation Threshold", "Absolute Z-score required for entry", "Signals");
-
-		_exitThreshold = Param(nameof(ExitThreshold), 0.15m)
+		_pExitThreshold = Param(nameof(ExitThreshold), 0.15m)
 			.SetRange(0m, 2m)
 			.SetDisplay("Exit Threshold", "Z-score threshold used for exit", "Signals");
-
-		_divergenceThreshold = Param(nameof(DivergenceThreshold), 0.003m)
+		_pDivergenceThreshold = Param(nameof(DivergenceThreshold), 0.003m)
 			.SetRange(0.0005m, 0.05m)
 			.SetDisplay("Divergence Threshold", "Minimum one-bar divergence between the two instruments", "Signals");
-
-		_stopLossPercent = Param(nameof(StopLossPercent), 2m)
+		_pStopLossPercent = Param(nameof(StopLossPercent), 2m)
 			.SetRange(0.5m, 10m)
 			.SetDisplay("Stop Loss %", "Stop loss percentage", "Risk");
-
-		_cooldownBars = Param(nameof(CooldownBars), 120)
+		_pCooldownBars = Param(nameof(CooldownBars), 120)
 			.SetRange(1, 500)
 			.SetDisplay("Cooldown Bars", "Bars to wait after each order", "Risk");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 			.SetDisplay("Candle Type", "Candle series for both instruments", "General");
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Security2Id.</summary>
+	public string Security2Id
+	{
+		get => _pSecurity2Id.Value;
+		set => _pSecurity2Id.Value = value;
+	}
+
+	/// <summary>Correlation Period.</summary>
+	public int CorrelationPeriod
+	{
+		get => _pCorrelationPeriod.Value;
+		set => _pCorrelationPeriod.Value = value;
+	}
+
+	/// <summary>Lookback Period.</summary>
+	public int LookbackPeriod
+	{
+		get => _pLookbackPeriod.Value;
+		set => _pLookbackPeriod.Value = value;
+	}
+
+	/// <summary>Deviation Threshold.</summary>
+	public decimal DeviationThreshold
+	{
+		get => _pDeviationThreshold.Value;
+		set => _pDeviationThreshold.Value = value;
+	}
+
+	/// <summary>Exit Threshold.</summary>
+	public decimal ExitThreshold
+	{
+		get => _pExitThreshold.Value;
+		set => _pExitThreshold.Value = value;
+	}
+
+	/// <summary>Divergence Threshold.</summary>
+	public decimal DivergenceThreshold
+	{
+		get => _pDivergenceThreshold.Value;
+		set => _pDivergenceThreshold.Value = value;
+	}
+
+	/// <summary>Stop Loss Percent.</summary>
+	public decimal StopLossPercent
+	{
+		get => _pStopLossPercent.Value;
+		set => _pStopLossPercent.Value = value;
+	}
+
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
 	{
-		if (Security != null)
+		if (Security is not null)
 			yield return (Security, CandleType);
-
-		if (!Security2Id.IsEmpty())
+		if (!string.IsNullOrWhiteSpace(Security2Id))
 			yield return (new Security { Id = Security2Id }, CandleType);
 	}
 
@@ -175,158 +145,156 @@ public class CorrelationMeanReversionStrategy : Strategy
 	protected override void OnReseted()
 	{
 		base.OnReseted();
+		ResetState();
+	}
 
-		_security2 = null;
-		_correlation = null;
-		_correlationSma = null;
-		_correlationStdDev = null;
-		_latestPrice1 = 0m;
-		_latestPrice2 = 0m;
-		_previousPrice1 = 0m;
-		_previousPrice2 = 0m;
-		_primaryUpdated = false;
-		_secondaryUpdated = false;
-		_cooldown = 0;
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_primary.Clear();
+		_secondary.Clear();
+		_correlations.Clear();
+		_secondaryTime = default;
+		_pairTime = default;
+		_previousA = default;
+		_previousB = default;
+		_wasLow = default;
+		_cooldown = default;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
+		if (string.IsNullOrWhiteSpace(Security2Id) || string.Equals(Security.Id, Security2Id, StringComparison.OrdinalIgnoreCase))
+			throw new InvalidOperationException("Two distinct securities are required.");
 		base.OnStarted2(time);
-
-		if (Security == null)
-			throw new InvalidOperationException("Primary security is not specified.");
-
-		if (Security2Id.IsEmpty())
-			throw new InvalidOperationException("Secondary security identifier is not specified.");
-
-		_security2 = this.LookupById(Security2Id) ?? new Security { Id = Security2Id };
+		ResetState();
 		_correlation = new Correlation { Length = CorrelationPeriod };
-		_correlationSma = new SimpleMovingAverage { Length = LookbackPeriod };
-		_correlationStdDev = new StandardDeviation { Length = LookbackPeriod };
-		_cooldown = 0;
-
-		var primarySubscription = SubscribeCandles(CandleType, security: Security);
-		var secondarySubscription = SubscribeCandles(CandleType, security: _security2);
-
-		primarySubscription
-			.Bind(ProcessPrimaryCandle)
-			.Start();
-
-		secondarySubscription
-			.Bind(ProcessSecondaryCandle)
-			.Start();
-
-		var area = CreateChartArea();
-
-		if (area != null)
+		var subscription = SubscribeCandles(CandleType);
+		subscription.Bind(ProcessCandle).Start();
+		var secondary = SubscribeCandles(CandleType, security: new Security { Id = Security2Id });
+		secondary.Bind(ProcessSecondaryCandle).Start();
+		StartProtection(new Unit(0m, UnitTypes.Absolute), new Unit(StopLossPercent, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
 		{
-			DrawCandles(area, primarySubscription);
-			DrawCandles(area, secondarySubscription);
+			var quotes = new Subscription(DataType.Level1, Security);
+			quotes.MarketData.BuildField = field;
+			SubscribeLevel1(quotes).Start();
+		}
+		var area = CreateChartArea();
+		if (area is not null)
+		{
+			DrawCandles(area, subscription);
 			DrawOwnTrades(area);
 		}
-
-		StartProtection(new Unit(0, UnitTypes.Absolute), new Unit(StopLossPercent, UnitTypes.Percent), false);
 	}
 
-	private void ProcessPrimaryCandle(ICandleMessage candle)
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
 	{
-		if (candle.State != CandleStates.Finished)
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
-
-		_latestPrice1 = candle.ClosePrice;
-		_primaryUpdated = true;
-
+		_lastTime = candle.OpenTime;
+		_primary[candle.OpenTime] = candle;
 		TryProcessPair(candle.OpenTime);
 	}
 
 	private void ProcessSecondaryCandle(ICandleMessage candle)
 	{
-		if (candle.State != CandleStates.Finished)
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _secondaryTime)
 			return;
-
-		_latestPrice2 = candle.ClosePrice;
-		_secondaryUpdated = true;
-
+		_secondaryTime = candle.OpenTime;
+		_secondary[candle.OpenTime] = candle;
 		TryProcessPair(candle.OpenTime);
 	}
 
-	private void TryProcessPair(DateTimeOffset time)
+	private void PruneUnmatched()
 	{
-		if (!_primaryUpdated || !_secondaryUpdated)
-			return;
+		var watermark = _lastTime < _secondaryTime ? _lastTime : _secondaryTime;
+		foreach (var time in _primary.Keys.Where(t => t <= watermark).ToArray())
+			_primary.Remove(time);
+		foreach (var time in _secondary.Keys.Where(t => t <= watermark).ToArray())
+			_secondary.Remove(time);
+	}
 
-		_primaryUpdated = false;
-		_secondaryUpdated = false;
-
-		if (_latestPrice1 <= 0 || _latestPrice2 <= 0)
-			return;
-
-		if (_previousPrice1 <= 0 || _previousPrice2 <= 0)
+	private void TryProcessPair(DateTime time)
+	{
+		if (!_primary.TryGetValue(time, out var a) || !_secondary.TryGetValue(time, out var b) || time <= _pairTime)
 		{
-			_previousPrice1 = _latestPrice1;
-			_previousPrice2 = _latestPrice2;
+			PruneUnmatched();
 			return;
 		}
-
-		var correlationValue = _correlation.Process((_latestPrice1, _latestPrice2), time.UtcDateTime, true).ToDecimal();
-		var averageCorrelation = _correlationSma.Process(correlationValue, time.UtcDateTime, true).ToDecimal();
-		var stdCorrelation = _correlationStdDev.Process(correlationValue, time.UtcDateTime, true).ToDecimal();
-
-		var primaryReturn = (_latestPrice1 - _previousPrice1) / _previousPrice1;
-		var secondaryReturn = (_latestPrice2 - _previousPrice2) / _previousPrice2;
-		var divergence = primaryReturn - secondaryReturn;
-
-		_previousPrice1 = _latestPrice1;
-		_previousPrice2 = _latestPrice2;
-
-		if (!_correlation.IsFormed || !_correlationSma.IsFormed || !_correlationStdDev.IsFormed)
+		_primary.Remove(time);
+		_secondary.Remove(time);
+		PruneUnmatched();
+		_pairTime = time;
+		if (a.ClosePrice <= 0m || b.ClosePrice <= 0m)
+			throw new InvalidOperationException("Paired closing prices must be positive.");
+		var divergence = _previousA is decimal oldA && _previousB is decimal oldB
+			? a.ClosePrice / oldA - b.ClosePrice / oldB : 0m;
+		_previousA = a.ClosePrice;
+		_previousB = b.ClosePrice;
+		var result = _correlation.Process((a.ClosePrice, b.ClosePrice), time, true);
+		if (!_correlation.IsFormed || result.IsEmpty)
 			return;
-
-		if (ProcessState != ProcessStates.Started)
+		var correlation = result.ToDecimal();
+		_correlations.Enqueue(correlation);
+		if (_correlations.Count > LookbackPeriod)
+			_correlations.Dequeue();
+		if (_correlations.Count < LookbackPeriod)
 			return;
-
-		if (_cooldown > 0)
-		{
+		var mean = _correlations.Average();
+		var sd = (decimal)Math.Sqrt((double)_correlations.Average(v => (v - mean) * (v - mean)));
+		var z = sd > 0m ? (correlation - mean) / sd : 0m;
+		var returned = _wasLow && z >= -DeviationThreshold;
+		_wasLow = z < -DeviationThreshold;
+		var cooling = _cooldown > 0;
+		if (cooling)
 			_cooldown--;
+		if (!CanTrade)
 			return;
-		}
-
-		if (stdCorrelation <= 0)
-			return;
-
-		var zScore = (correlationValue - averageCorrelation) / stdCorrelation;
-		var isLowCorrelation = zScore <= -DeviationThreshold;
-
-		if (Position == 0)
+		if (Position != 0m)
 		{
-			if (!isLowCorrelation)
-				return;
-
-			if (divergence <= -DivergenceThreshold)
+			var recovered = z >= -ExitThreshold;
+			if (recovered || (Position > 0m ? divergence >= -DivergenceThreshold / 2m : divergence <= DivergenceThreshold / 2m))
 			{
-				BuyMarket();
+				ApplyTarget(0m);
 				_cooldown = CooldownBars;
 			}
-			else if (divergence >= DivergenceThreshold)
-			{
-				SellMarket();
-				_cooldown = CooldownBars;
-			}
-
 			return;
 		}
-
-		var correlationRecovered = zScore >= -ExitThreshold;
-
-		if (Position > 0 && (correlationRecovered || divergence >= -DivergenceThreshold * 0.5m))
+		if (cooling || !returned || sd <= 0m)
+			return;
+		var side = divergence <= -DivergenceThreshold ? 1 : divergence >= DivergenceThreshold ? -1 : 0;
+		if (side != 0)
 		{
-			SellMarket(Math.Abs(Position));
-			_cooldown = CooldownBars;
-		}
-		else if (Position < 0 && (correlationRecovered || divergence <= DivergenceThreshold * 0.5m))
-		{
-			BuyMarket(Math.Abs(Position));
+			ApplyTarget(side * Volume);
 			_cooldown = CooldownBars;
 		}
 	}

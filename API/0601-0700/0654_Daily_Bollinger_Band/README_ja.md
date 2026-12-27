@@ -3,7 +3,33 @@
 
 トレンドフィルターとATRベースのポジションサイジングを使用して、日足のBollinger Bandブレイクアウトを取引する戦略。
 
-## 詳細
+表は C# と Python 共通の実行可能なパラメーター仕様です。公表済みの数値初期値は維持し、元の説明にない値は実装上の選択として明示します。以下の規則で曖昧な計算と執行時刻を定義します。
 
-- **エントリー条件**: ロングは価格が上部バンドを傾きが正の状態でクロス、ショートは価格が下部バンドを傾きが負の状態でクロス。
-- **エグジット条件**: 価格が中間バンドをクロスした時にポジションをクローズ。
+## 計算と執行の規則
+
+指標は確定足だけで更新します。シグナル注文は目標数量と実際の約定建玉との差全量を発注し、前の注文が終了するまで待ちます。C# と Python は同じ規則を実装します。
+
+```text
+M = SMA(Close,BollingerLength); U/L = M +/- BollingerMultiplier*populationSD(Close)
+A = WilderATR(AtrLength)
+flat: previousClose <= previousU and Close > U AND M,U,L all increase => long
+flat: previousClose >= previousL and Close < L AND M,U,L all decrease => short
+riskBudget = AccountCapital*RiskPercent/100
+quantity = floor(min(riskBudget/(A*AtrRiskMultiplier), Security.MaxVolume)/VolumeStep)*VolumeStep
+skip quantities below Security.MinVolume
+held long: previousClose >= previousM and Close < M => full close
+held short: previousClose <= previousM and Close > M => full close
+ATR controls entry sizing; no independent ATR stop is submitted
+```
+
+## パラメーターと初期値
+
+| パラメーター | 初期値 |
+|---|---|
+| `CandleType` | `1 Days` |
+| `BollingerLength` | `20` |
+| `BollingerMultiplier` | `2` |
+| `AtrLength` | `14` |
+| `AccountCapital` | `100000` |
+| `RiskPercent` | `1` |
+| `AtrRiskMultiplier` | `2` |

@@ -1,35 +1,47 @@
-# Estratégia de Rompimento por Inclinação de EMA
+# EMA Slope Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
- 
-A estratégia de Rompimento por Inclinação de EMA observa a taxa de variação da EMA. Uma inclinação incomumente acentuada indica que uma nova tendência está se formando.
 
-Os testes indicam um retorno anual médio de aproximadamente 127%. Funciona melhor no mercado de ações.
+Negocia rompimentos estatísticos de EMA; as fórmulas definem a direção e as saídas.
 
-As entradas ocorrem quando a inclinação excede seu nível típico em um múltiplo do desvio padrão, realizando operações na direção da aceleração com um stop protetor.
+## Regras de negociação
 
-Atrai traders ativos que buscam exposição antecipada à tendência. As posições são encerradas quando a inclinação retorna às leituras normais. Valor padrão `EmaLength` = 20.
+C, O, H, L e V são fechamento, abertura, máxima, mínima e volume da vela concluída. L / S abrem compras / vendas; X_L / X_S encerram toda a posição correspondente. E é o preço médio real de entrada.
 
-## Detalhes
+Somente novas velas concluídas são processadas. Os indicadores e toda a janela estatística devem estar formados; a entrada exige desvio diferente de zero. A estatística inclui a amostra atual e usa desvio padrão populacional.
 
-- **Critérios de entrada**: O indicador supera a média pelo multiplicador de desvio.
-- **Comprado/Vendido**: Ambos os sentidos.
-- **Critérios de saída**: O indicador reverte para a média.
-- **Stops**: Sim.
-- **Valores padrão**:
-  - `EmaLength` = 20
-  - `LookbackPeriod` = 20
-  - `DeviationMultiplier` = 2m
-  - `StopLossPercent` = 2m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **Filtros**:
-  - Categoria: Rompimento
-  - Direção: Ambos
-  - Indicadores: EMA
-  - Stops: Sim
-  - Complexidade: Intermediário
-  - Período: Curto prazo
-  - Sazonalidade: Não
-  - Redes neurais: Não
-  - Divergência: Não
-  - Nível de risco: Médio
+```text
+n = LookbackPeriod
+k = DeviationMultiplier
+I[t] = EMA(C, EmaLength)
+x[t] = I[t] - I[t−1]
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
 
+L: x > 0 ∧ x > B+
+S: x < 0 ∧ x < B−
+X_L: x ≤ μ
+X_S: x ≥ μ
+```
+
+n e k são os parâmetros de janela e multiplicador abaixo.
+
+A entrada exige posição zerada e permissão de negociação. Cada ordem a mercado ajusta a posição efetivamente executada para +Volume, -Volume ou zero; uma ordem pendente impede novo envio.
+
+O stop nativo local usa o preço real executado e o percentual indicado abaixo. Monitora bid/ask e encerra toda a posição a mercado; o preço de execução pode diferir do gatilho. Não há alvo de lucro. `StopLossPercent`.
+
+## Parâmetros padrão
+
+```text
+EmaLength = 20
+LookbackPeriod = 20
+DeviationMultiplier = 2
+StopLossPercent = 2
+CandleType = 5 min
+```
+
+## Código-fonte
+
+[C#](CS/EmaSlopeBreakoutStrategy.cs) | [Python](PY/ema_slope_breakout_strategy.py)

@@ -1,25 +1,18 @@
-# Bjorgum Double Tap-Strategie
+# Bjorgum Double Tap
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Die Strategie sucht nach Doppel-Top- und Doppel-Boden-Mustern. Ein Short-Trade wird eröffnet, wenn der Kurs unter die Nackenlinie eines Doppel-Tops fällt, und ein Long-Trade, wenn der Kurs über die Nackenlinie eines Doppel-Bodens ausbricht. Ziel- und Stop-Niveaus werden als Fibonacci-Extensionen der Musterhöhe berechnet.
+Handelt bestätigte Doppelböden und Doppeltops. Ein strikter Pivot benötigt beidseits `PivotLength` abgeschlossene Kerzen. Nur bestätigte alternierende Tief–Hoch–Tief- oder Hoch–Tief–Hoch-Dreiergruppen zählen; aufeinanderfolgende gleichartige Pivots behalten den extremeren Wert.
 
-## Details
+Der mittlere Pivot bildet die Nackenlinie. Die Außenkante ist das tiefere Tief oder höhere Hoch; die Musterhöhe ist deren Abstand zur Nackenlinie. Die beiden Böden oder Tops dürfen sich höchstens um `PivotTolerancePercent` Prozent dieser Höhe unterscheiden. Der fertige Schluss muss nach Bestätigung die Nackenlinie strikt aufwärts beim Boden oder abwärts beim Top kreuzen. Jedes Muster erlaubt einen Einstieg ohne Position mit Ziel `±Volume`.
 
-- **Einstiegskriterien**:
-  - **Long**: Doppel-Boden-Ausbruch über die Nackenlinie.
-  - **Short**: Doppel-Top-Ausbruch unter die Nackenlinie.
-- **Long/Short**: Beide.
-- **Ausstiegskriterien**: Stop- oder Zielniveaus.
-- **Stops**: Fibonacci-Prozentsatz über `StopLossFib`.
-- **Standardwerte**:
-  - Pivot-Länge 50.
-  - Pivot-Toleranz 15%.
-  - Ziel-Fib 100%.
-  - Stop-Fib 0%.
-- **Filter**:
-  - Kategorie: Muster
-  - Richtung: Beide
-  - Indikatoren: Highest/Lowest
-  - Stops: Ja
-  - Komplexität: Moderat
-  - Zeitrahmen: Mittelfristig
+Mit `direction = +1` für Long und `−1` für Short werden `stop = edge + direction × height × StopLossFib / 100` und `target = neckline + direction × height × TargetFib / 100` fixiert. Stopp-Retracement null legt den Stopp an die Außenkante. Liegt der Einstiegsschluss bereits jenseits von Ziel oder Stopp, entfällt der Einstieg. Erreicht ein fertiger Schluss einen Wert, schließt die gesamte tatsächliche Restposition. Es sind feste Schlusskurswerte, keine Intrabar-Orders.
+
+## Parameter und Standardwerte
+
+| Parameter | Standardwert |
+|---|---|
+| `PivotLength` | `50` |
+| `PivotTolerancePercent` | `15` |
+| `TargetFib` | `100` |
+| `StopLossFib` | `0` |
+| `CandleType` | `00:01:00` |

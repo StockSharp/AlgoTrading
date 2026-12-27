@@ -1,38 +1,23 @@
-# Estrategia Bober XM
+# Bober XM Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-La estrategia Bober XM utiliza un enfoque de doble canal basado en un cálculo personalizado de Keltner. Las entradas por ruptura son confirmadas por una Media Móvil Ponderada y la fuerza general de la tendencia mediante ADX. Las salidas dependen del On-Balance Volume cruzando su media móvil mientras el ADX permanece fuerte.
+El centro Keltner es `EMA(close, EmaPeriod)` y los límites `center ± KeltnerMultiplier × WilderATR(AtrPeriod)`. Deben estar formadas todas las ventanas, incluido ADX de Wilder de dos etapas. Con ADX estrictamente sobre `AdxThreshold`, un cierre sobre canal superior y `WMA(WmaPeriod)` fija `+Volume`; bajo canal inferior y WMA fija `−Volume`.
 
-Diseñada para traders que buscan confirmación de momentum con salidas basadas en volumen.
+OBV suma volumen al subir el cierre, resta al bajar y se mantiene al empatar. Su SMA de `ObvMaPeriod` incluye el valor actual. Mientras ADX supera el umbral, cierra todo el largo con OBV bajo su media y todo el corto con OBV sobre ella. Estas salidas tienen prioridad sobre otra dirección. `StopLossPercent` nativo usa ejecuciones reales de entrada y salida de mercado; cero desactiva el stop.
 
-## Detalles
+Los indicadores avanzan solo con velas terminadas. Las órdenes cubren toda la diferencia entre el objetivo y la posición realmente ejecutada, esperando a que termine la orden anterior. C# y Python aplican las mismas reglas.
 
-- **Criterios de entrada**:
-  - **Largo**: `Close > UpperBand && Close > WMA && ADX > Threshold`
-  - **Corto**: `Close < LowerBand && Close < WMA && ADX > Threshold`
-- **Largo/Corto**: Ambos
-- **Criterios de salida**:
-  - **Largo**: `OBV < OBV_MA && ADX > Threshold`
-  - **Corto**: `OBV > OBV_MA && ADX > Threshold`
-- **Stops**: Stop-loss porcentual mediante `StopLossPercent`
-- **Valores predeterminados**:
-  - `EmaPeriod` = 20
-  - `AtrPeriod` = 10
-  - `KeltnerMultiplier` = 1.5m
-  - `WmaPeriod` = 15
-  - `ObvMaPeriod` = 22
-  - `AdxPeriod` = 60
-  - `AdxThreshold` = 35m
-  - `StopLossPercent` = 2m
-  - `CandleType` = TimeSpan.FromMinutes(5).TimeFrame()
-- **Filtros**:
-  - Categoría: Seguimiento de tendencia
-  - Dirección: Ambos
-  - Indicadores: Keltner Channel, WMA, OBV, ADX
-  - Stops: Sí
-  - Complejidad: Intermedio
-  - Marco temporal: Medio plazo
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Medio
+## Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `EmaPeriod` | `20` |
+| `AtrPeriod` | `10` |
+| `KeltnerMultiplier` | `1.5` |
+| `WmaPeriod` | `15` |
+| `ObvMaPeriod` | `22` |
+| `AdxPeriod` | `60` |
+| `AdxThreshold` | `35` |
+| `StopLossPercent` | `2` |
+| `CandleType` | `00:05:00` |

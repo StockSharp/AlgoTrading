@@ -12,6 +12,7 @@ using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
 /// <summary>ADX Sentiment Momentum strategy.</summary>
@@ -160,7 +161,19 @@ public class AdxSentimentMomentumStrategy : Strategy
 		{
 			DrawCandles(area, subscription);
 			DrawOwnTrades(area);
+			Plot(CreateChartArea(), _adx);
 		}
+	}
+
+	private void Plot(IChartArea area, IIndicator indicator)
+	{
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
+		{
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
 	}
 
 	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()

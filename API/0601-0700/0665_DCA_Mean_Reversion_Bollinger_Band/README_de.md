@@ -3,20 +3,34 @@
 
 Kauft einen festen Dollarbetrag, wenn der Preis unter das untere Bollinger Band fällt oder am ersten Tag jedes Monats. Alle Positionen werden an einem festgelegten Datum geschlossen.
 
-### Exakte C#/Python-Handelsregeln
+Die Tabelle definiert den gemeinsamen ausführbaren Parametervertrag von C# und Python. Veröffentlichte Zahlenwerte bleiben erhalten; ursprünglich nicht genannte Werte sind ausdrückliche Implementierungsentscheidungen. Die Regeln präzisieren mehrdeutige Berechnungen und Ausführungszeitpunkte.
 
-Standard: `InvestmentAmount=200` Einheiten der **Notierungswährung**, `OpenDate=DateTime.MinValue`, `CloseDate=DateTime.MaxValue`, `StrategyMode=Combined`, `BollingerPeriod=20`, `BollingerMultiplier=2`, `CandleType=5 Minuten`. Auf **abgeschlossenen Kerzen** ist das untere Bollinger-Band SMA20 minus zwei Standardabweichungen. Bollinger-Kauf nur beim Wechsel von `voriger Close >= voriges unteres Band` zu `aktueller Close < aktuelles unteres Band`. Monthly kauft **einmal pro Kalendermonat**, auf der ersten zulässigen abgeschlossenen Kerze nach Indikatoraufwärmung. Modi: `Bollinger` (nur Kreuzen), `Monthly` (monatlich) und `Combined` (beides, nur eine Order bei gleichzeitigem Signal). Für `OpenDate <= Datum < CloseDate` wird `floor((InvestmentAmount / Close) / VolumeStep) × VolumeStep` gekauft, unter Beachtung der Volumengrenzen. Ausschließlich **Long-Aufbau**, keine Shorts. Ab CloseDate wird auf der ersten verfügbaren Kerze die **gesamte tatsächliche Restposition** geschlossen, ohne neue Käufe. Kein Stop, Short- oder EMA-Kreuzsignal; Slippage kann den tatsächlichen Wert verändern. Zahlen-Defaults fehlten im ursprünglichen README und sind hier explizit definiert.
+## Berechnungs- und Ausführungsregeln
 
+Indikatoren werden nur mit abgeschlossenen Kerzen fortgeschrieben. Signalorders handeln die volle Differenz zwischen Zielmenge und tatsächlich ausgeführter Position und warten auf das Ende der vorherigen Order. C# und Python verwenden dieselben Regeln.
 
+Das Budget setzt eine Notierung in derselben Währung voraus. Mengen werden auf den Volumenschritt abgerundet und gegen Instrumentgrenzen geprüft. Marktausführungen können den tatsächlichen Betrag ändern. Ein kurzes Archiv oder unerreichbares Gewinnziel belegt keine Standardausstiege.
 
-## Parameter
-- `InvestmentAmount` - investierter Betrag je Kauf
-- `OpenDate` - Startdatum für Käufe
-- `CloseDate` - Datum zum Schließen aller Positionen
-- `StrategyMode` - BB Mean Reversion, monatliches DCA oder kombiniert
-- `BollingerPeriod` - Bollinger Bands-Periode
-- `BollingerMultiplier` - Standardabweichungsmultiplikator
-- `CandleType` - Zeitrahmen für die Bollinger-Berechnung
+```text
+M = SMA(Close,BollingerPeriod); L = M-BollingerMultiplier*populationSD(Close)
+dates: OpenDate.Date <= candle.OpenTime.Date < CloseDate.Date
+Bollinger signal: previousClose >= previousL and Close < L
+monthly signal: first eligible formed finished candle in each new UTC calendar month
+StrategyMode=Bollinger/Monthly/Combined selects the signals; simultaneous signals make one order
+each signal buys floor(min(InvestmentAmount/Close,MaxVolume)/VolumeStep)*VolumeStep
+quantities below MinVolume are skipped; all purchases add to the actual long
+at/after CloseDate, sell the full remaining long once
+decimal arithmetic preserves exact volume-step multiples in both languages
+```
 
-## Indikatoren
-- Bollinger Bands
+## Parameter und Standardwerte
+
+| Parameter | Standardwert |
+|---|---|
+| `CandleType` | `5 Minutes` |
+| `InvestmentAmount` | `200` |
+| `OpenDate` | `DateTime.MinValue` |
+| `CloseDate` | `DateTime.MaxValue` |
+| `StrategyMode` | `"Combined"` |
+| `BollingerPeriod` | `20` |
+| `BollingerMultiplier` | `2` |

@@ -1,37 +1,42 @@
 # SuperTrend + EMAリバウンド戦略
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
 
-このシステムはSuperTrendの方向に取引し、指数移動平均へのプルバックを探します。
-SuperTrendラインが方向を反転させた時、または支配的なSuperTrendバイアスを維持しながら
-価格がEMAからリバウンドした時にポジションが開かれます。この組み合わせは新しい動きの
-最初の段階と、確立されたトレンド内のその後の押し目を捉えることを試みます。
+## 売買ルール
 
-パーセンテージベースのテイクプロフィットは、テイクプロフィットタイプを「%」に設定する
-ことで組み込み保護モジュールを通じて有効にできます。デフォルトはロングトレードを優先
-しますが、ショートエントリーも有効にできます。この戦略は方向転換に依存しているため、
-SuperTrendがモメンタムの変化に素早く反応するトレンド相場で最も効果的です。
+```text
+ema = EMA(C, EmaLength); ST = SuperTrend(AtrPeriod, AtrFactor)
+L: IsLongEnabled AND (ST flips up OR (ST.up AND C[t-1] < ema[t-1] AND C > ema))
+S: IsShortEnabled AND (ST flips down OR (NOT ST.up AND C[t-1] > ema[t-1] AND C < ema))
+X_L: ST flips down; X_S: ST flips up; exits take priority
+native take profit = TakeProfitPercent%; zero disables it; no separate stop loss
+```
 
-## 詳細
+指標が完全に形成された後、新しい確定足だけを評価します。SMA と母標準偏差には現在の終値を含め、EMA は SMA で初期化し、ATR/RSI は Wilder 平滑を使います。実際の建玉を +Volume、-Volume、ゼロへ調整し、重複時刻や未完了注文で再発注しません。
 
-- **エントリー条件**:
-  - SuperTrendが上昇トレンドに転換、または上昇トレンド中に価格がEMAを上回ってリバウンド。
-  - SuperTrendが下降トレンドに転換、または下降トレンド中に価格がEMAを下回ってリバウンド。
-- **ロング/ショート**: デフォルトはロング有効、ショートはオプション。
-- **エグジット条件**:
-  - 反対のSuperTrendの転換。
-  - 保護モジュールで処理されるオプションのテイクプロフィット。
-- **ストップ**: 保護によるパーセンテージテイクプロフィット。ストップロスは含まれない。
-- **デフォルト値**:
-  - ATR期間 = 10、ATRファクター = 3.0。
-  - EMAの長さ = 20、TP = 1.5%。
-- **フィルター**:
-  - カテゴリ: トレンドフォロー
-  - 方向: 両方（デフォルトはロング）
-  - インジケーター: SuperTrend、EMA
-  - ストップ: オプションのTP
-  - 複雑さ: 中程度
-  - 時間軸: 短期/中期
-  - 季節性: いいえ
-  - ニューラルネットワーク: いいえ
-  - ダイバージェンス: いいえ
-  - リスクレベル: 中
+C、O、H、L、V は確定足の終値、始値、高値、安値、出来高です。L / S は買い / 売りの新規建て、X_L / X_S は対応する建玉の全決済です。E は実際の平均約定建値です。
+
+シグナル注文後、CooldownBars の個数だけ後続の形成済み標本で新規建てを停止します。シグナル決済と標準の保護は待機中も有効です。
+
+`C_d[-n]` は C_d より n 個前の観測日次セッションの終値です。順位は過去の日付だけで計算し、`crosses above/below` は現在と前回の形成済み値を比較します。同値だけでは交差としません。
+
+有効な標準百分率保護は実際の平均約定値を基準に買気配・売気配を監視し、約定済み建玉を成行で全決済します。発動値と約定値は異なる場合があります。
+
+## 既定のパラメーター
+
+| パラメーター | 既定値 |
+|---|---|
+| `CandleType` | `30 min` |
+| `AtrPeriod` | `10` |
+| `AtrFactor` | `3.0` |
+| `EmaLength` | `20` |
+| `CooldownBars` | `10` |
+| `IsLongEnabled` | `true` |
+| `IsShortEnabled` | `false` |
+| `TakeProfitPercent` | `0` |
+
+## データと約定
+
+[C#](CS/SupertrendEmaReboundStrategy.cs) · [Python](PY/supertrend_ema_rebound_strategy.py)
+
+実行可能な売買ルールであり、収益を保証しません。カレンダーテストは保存済み BTC/TON の足を丸ごと指定日へ移して仕組みを検証し、株式・ファンド・通貨・商品・決算イベントの過去の収益を示しません。

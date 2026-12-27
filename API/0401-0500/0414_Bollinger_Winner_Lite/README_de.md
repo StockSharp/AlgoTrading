@@ -1,36 +1,39 @@
 # Bollinger Winner Lite-Strategie
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Bollinger Winner Lite ist ein vereinfachtes Umkehrsystem, das reagiert, wenn der
-Preis über die Bollinger Bands hinaus gedehnt wird. Es beobachtet große Kerzen,
-die außerhalb eines Bandes schließen, und erwartet einen schnellen Rückprall nach
-innen.
+## Handelsregeln
 
-Der `CandlePercent`-Parameter legt fest, wie groß die Ausbruchskerze im Verhältnis
-zu den letzten Bewegungen sein muss. Nur Kerzen, die diesen Schwellenwert überschreiten,
-lösen Trades aus und filtern kleine Schwankungen heraus. Standardmäßig handelt die
-Strategie nur Long, aber die Aktivierung von `ShowShort` erlaubt gespiegelte
-Short-Setups.
+```text
+middle = SMA(C, BBLength); lower/upper = middle +/- BBMultiplier * SD_population(C, BBLength)
+body_percent = 100 * abs(C - O) / (H - L); H == L => body_percent = 0
+L: C < lower AND body_percent > CandlePercent; S: ShowShort AND C > upper AND body_percent > CandlePercent
+X_L: C >= middle; X_S: C <= middle
+```
 
-Ausstiege erfolgen, wenn der Preis das gegenüberliegende Band berührt oder zur
-mittleren Linie zurückkehrt. Es wird kein harter Stop verwendet; das System basiert
-auf Mean Reversion.
+Neue abgeschlossene Kerzen werden nach vollständigem Aufwärmen ausgewertet. SMA und Populationsstandardabweichung enthalten den aktuellen Schluss; EMA beginnt mit SMA, ATR/RSI nutzen Wilder. Orders bringen die tatsächliche Position auf +Volume, -Volume oder null. Doppelte Zeitstempel und offene Orders erzeugen keine Doppelaufträge.
 
-## Details
-- **Daten**: Kurskerzen.
-- **Einstiegskriterien**:
-  - **Long**: Schlusskurs unter unterem Band mit Kerzengröße > `CandlePercent`.
-  - **Short**: Schlusskurs über oberem Band mit Kerzengröße > `CandlePercent` (erfordert `ShowShort`).
-- **Ausstiegskriterien**: Berührung des mittleren Bandes oder des gegenüberliegenden Bandes.
-- **Stops**: Standardmäßig keine.
-- **Standardwerte**:
-  - `BBLength` = 20
-  - `BBMultiplier` = 2.0
-  - `CandlePercent` = 30
-  - `ShowShort` = false
-- **Filter**:
-  - Kategorie: Mean Reversion
-  - Richtung: Standardmäßig nur Long
-  - Indikatoren: Bollinger Bands
-  - Komplexität: Einfach
-  - Risikolevel: Mittel
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L / S eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
+
+Nach einer Signalorder blockiert CooldownBars neue Einstiege für diese Anzahl nachfolgender ausgebildeter Werte. Signalausstiege und nativer Schutz bleiben während der Pause aktiv.
+
+Ein separater Stopp oder ein Gewinnziel ist nicht eingerichtet; die angegebenen Ausstiegssignale schließen die Position vollständig am Markt.
+
+`C_d[-n]` ist der Schluss n beobachtete Tagessitzungen vor C_d. Rangfolgen nutzen nur frühere Tage. `crosses above/below` vergleicht aktuelle und vorherige ausgebildete Werte; Gleichheit allein ist keine Kreuzung.
+
+## Standardparameter
+
+| Parameter | Standard |
+|---|---|
+| `CandleType` | `5 min` |
+| `BBLength` | `20` |
+| `BBMultiplier` | `2` |
+| `CandlePercent` | `30` |
+| `ShowShort` | `false` |
+| `CooldownBars` | `10` |
+
+## Daten und Ausführung
+
+[C#](CS/BollingerWinnerLiteStrategy.cs) · [Python](PY/bollinger_winner_lite_strategy.py)
+
+Dies sind ausführbare Regeln, keine Renditezusage. Kalendertests datieren vollständige archivierte BTC/TON-Kerzen um und prüfen Mechanik; sie belegen keine historischen Aktien-, Fonds-, Währungs-, Rohstoff- oder Ereignisrenditen.

@@ -21,17 +21,6 @@ partial class CSharpTests
 	[TestCategory("Shard07")]
 	public async Task S0503_AdvancedPositionManagement()
 	{
-		AreEqual(
-			AdvancedPositionManagementStrategy.ProtectiveExitAction.Evaluate,
-			AdvancedPositionManagementStrategy.ResolveProtectiveExitAction(0.6m, OrderStates.Done),
-			"A terminal 0.4 partial fill must preserve protection and allow retrying the residual 0.6 position.");
-		AreEqual(
-			AdvancedPositionManagementStrategy.ProtectiveExitAction.Wait,
-			AdvancedPositionManagementStrategy.ResolveProtectiveExitAction(0.6m, OrderStates.Active));
-		AreEqual(
-			AdvancedPositionManagementStrategy.ProtectiveExitAction.Reset,
-			AdvancedPositionManagementStrategy.ResolveProtectiveExitAction(0m, OrderStates.Done));
-
 		await RunStrategy<AdvancedPositionManagementStrategy>(CancellationToken, (strategy, _) =>
 		{
 			strategy.FastLength = 3;

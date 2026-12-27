@@ -1,26 +1,28 @@
-# 収益・株式分割・配当戦略
+# Earnings Splits Dividends — 戦略
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
 
-ニュースフィードから収益、株式分割、配当情報を受信する方法を示します。
+市場ニュースを購読し決算・分割・配当の単語を抽出。個別切替、重複排除、記録を行い、注文は送信しません。
 
-この戦略は市場ニュースを購読し、収益・株式分割・配当に関連する見出しが現れた際にログエントリを記録します。
-取引操作は行わず、コーポレートアクションデータの処理例として機能します。
+### 規則と数式
 
-## 詳細
+数式は元の説明で未確定だった確認方法、フィルター、数量、決済優先順位を定義します。
 
-- **エントリー条件**: なし。
-- **ロング/ショート**: 取引なし。
-- **エグジット条件**: 該当なし。
-- **ストップ**: なし。
-- **フィルター**:
-  - カテゴリ: Data
-  - 方向: なし
-  - インジケーター: なし
-  - ストップ: なし
-  - 複雑さ: 基本
-  - 時間軸: 日足
-  - 季節性: いいえ
-  - ニューラルネットワーク: いいえ
-  - ダイバージェンス: いいえ
-  - リスクレベル: 低
+```text
+categories = earnings/earning | split/splits | dividend/dividends
+tokenization = lowercase ASCII letters, whole words
+accept = enabled category && (market-wide || same Security)
+identity = news.Id ?? (ServerTime,Security,Headline)
+EvaluateNews -> bool; AnnouncementCount; LastHeadline; information log; no orders
+```
+
+C#とPythonは同じ計算結果を公開します。確定観測を公表時刻で同期します。このモジュールは報告用データを生成し、売買注文を送りません。
+
+### パラメーターと初期値
+
+| パラメーター | 初期値 |
+|---|---|
+| `IsEarningsEnabled` | `true` |
+| `IsSplitsEnabled` | `true` |
+| `IsDividendsEnabled` | `true` |
 

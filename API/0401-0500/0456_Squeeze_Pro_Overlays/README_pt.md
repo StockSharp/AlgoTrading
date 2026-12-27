@@ -1,28 +1,42 @@
 # Estratégia de Squeeze Pro Overlays
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-A estratégia de Squeeze Pro Overlays detecta a contração de volatilidade quando as Bandas de Bollinger estão completamente dentro de múltiplos Canais de Keltner. Após o squeeze ser liberado, a inclinação de uma regressão linear nos preços de fechamento determina a direção da operação.
+## Regras de negociação
 
-## Detalhes
+```text
+BB = SMA(C, SqueezeLength) +/- BbMultiplier * SD_population(C, SqueezeLength)
+KC(width) = EMA(C, SqueezeLength) +/- width * ATR(SqueezeLength)
+widths = KeltnerNarrow < KeltnerMedium < KeltnerWide; LastSqueezeLevel = Narrow / Medium / Wide / None
+release: previous_level != None AND current_level == None
+L: release AND linear_regression_slope(C, SqueezeLength) > 0; S: release AND slope < 0
+opposite_release => reverse_or_flat_during_entry_cooldown
+```
 
-- **Critérios de entrada**:
-  - O squeeze termina (as Bandas de Bollinger se movem para fora do Canal de Keltner mais amplo).
-  - **Comprado**: Inclinação do momentum > 0.
-  - **Vendido**: Inclinação do momentum < 0.
-- **Comprado/Vendido**: Ambos os lados.
-- **Critérios de saída**:
-  - Sinal oposto.
-- **Stops**: Nenhum.
-- **Valores padrão**:
-  - `SqueezeLength` = 20
-- **Filtros**:
-  - Categoria: Rompimento de volatilidade
-  - Direção: Ambos
-  - Indicadores: Bollinger Bands, Keltner Channels, Linear Regression
-  - Stops: Nenhum
-  - Complexidade: Baixo
-  - Período: Qualquer
-  - Sazonalidade: Não
-  - Redes neurais: Não
-  - Divergência: Não
-  - Nível de risco: Médio
+São avaliadas novas velas concluídas após formação completa. SMA e desvio populacional incluem o fechamento atual; EMA inicia com SMA e ATR/RSI usam Wilder. As ordens ajustam a posição real para +Volume, -Volume ou zero. Horários duplicados e ordens pendentes impedem envios duplicados.
+
+C, O, H, L e V são fechamento, abertura, máxima, mínima e volume da vela concluída. L / S abrem compras / vendas; X_L / X_S encerram toda a posição correspondente. E é o preço médio real de entrada.
+
+Após uma ordem de sinal, CooldownBars bloqueia novas entradas por esse número de amostras formadas seguintes. As saídas por sinal e a proteção nativa continuam ativas na pausa.
+
+Não há stop ou alvo de lucro separado; os sinais de saída indicados encerram toda a posição a mercado.
+
+`C_d[-n]` é o fechamento n sessões diárias observadas antes de C_d. A classificação usa apenas datas anteriores. `crosses above/below` compara valores formados atuais e anteriores; igualdade isolada não é cruzamento.
+
+## Parâmetros padrão
+
+| Parâmetro | Padrão |
+|---|---|
+| `CandleType` | `30 min` |
+| `SqueezeLength` | `20` |
+| `CooldownBars` | `10` |
+| `BbMultiplier` | `2` |
+| `KeltnerNarrow` | `1` |
+| `KeltnerMedium` | `1.5` |
+| `KeltnerWide` | `2` |
+
+## Dados e execução
+
+[C#](CS/SqueezeProOverlaysStrategy.cs) · [Python](PY/squeeze_pro_overlays_strategy.py)
+
+São regras executáveis, não promessa de rentabilidade. Os testes de calendário atribuem datas explícitas a velas completas do arquivo BTC/TON para validar a mecânica; não representam retornos históricos de ações, fundos, moedas, commodities ou resultados.

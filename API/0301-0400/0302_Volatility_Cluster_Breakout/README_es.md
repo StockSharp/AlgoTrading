@@ -1,23 +1,48 @@
 # Volatility Cluster Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Utiliza velas de 5 minutos finalizadas y espera a que los indicadores estén formados y la negociación esté permitida. Todas las estadísticas móviles incluyen la vela de señal. `C` es su cierre, `M = SMA(C, 20)`, `D = desviación estándar poblacional(C, 20)`, `U = M + 2 × D`, `L = M − 2 × D` y `A = ATR(14)` con suavizado de Wilder del rango verdadero.
+Toda la estadística móvil incluye la vela de señal; ATR usa suavizado Wilder del rango verdadero. Desde cero exige alta volatilidad y ruptura de banda simultáneas. Fija el cierre y ATR de la señal para el stop, sin moverlo con volatilidad posterior. CooldownBars=60 bloquea entradas tras una orden de señal, manteniendo todas las salidas activas; no hay objetivo ni stop móvil.
 
-La condición de alta volatilidad es `A >= 1.15 × SMA(A, 28)`.
+## Reglas de negociación
 
-Sin posición, compra si se confirma alta volatilidad y `C >= U`; vende si se confirma y `C <= L`. El volumen de entrada es `Volume`. Solo permite una nueva entrada cuando termina la pausa y no hay una orden pendiente. La entrada requiere `A > 0`.
+C, O, H, L y V son el cierre, apertura, máximo, mínimo y volumen de la vela terminada. L / S abren largos / cortos; X_L / X_S cierran toda la posición correspondiente. E es el precio medio real de entrada.
 
-`k = StopMultiplier`. Fija el cierre y el ATR de la vela de entrada: el stop largo es `C_entry − k × A_entry` y el corto `C_entry + k × A_entry`. En cada vela finalizada, cierra toda la posición real mediante una orden de mercado si el cierre alcanza el stop fijo, una posición larga cumple `C <= M`, una corta cumple `C >= M` o deja de confirmarse alta volatilidad.
+Las señales usan solo velas nuevas terminadas, con indicadores e historial necesarios disponibles. Se requiere permiso de negociación y que la orden anterior haya terminado.
 
-La pausa bloquea nuevas entradas durante las siguientes 60 velas finalizadas tras una orden; las salidas siguen activas. El stop se comprueba al cierre de la vela y la orden de mercado se ejecuta al precio disponible. La distancia del stop permanece fija durante la posición. No hay objetivo de beneficio ni stop dinámico.
+```text
+M = SMA(C,PriceAvgPeriod)
+σ = SD(C,PriceAvgPeriod)
+A = ATR(AtrPeriod)
+G = A ≥ 1.15 × SMA(A,2×AtrPeriod)
+U = M + StdDevMultiplier × σ
+D = M - StdDevMultiplier × σ
+P_SL_long = C[t₀] - StopMultiplier × A[t₀]
+P_SL_short = C[t₀] + StopMultiplier × A[t₀]
+
+L: G ∧ A > 0 ∧ C ≥ U
+S: G ∧ A > 0 ∧ C ≤ D
+X_L: C ≤ M ∨ ¬G ∨ C ≤ P_SL_long
+X_S: C ≥ M ∨ ¬G ∨ C ≥ P_SL_short
+```
+
+Se entra desde una posición nula y con permiso de negociación. Cada orden de mercado ajusta la posición ejecutada a +Volume, -Volume o cero; una orden pendiente impide otra solicitud.
+
+Tras una orden de señal, CooldownBars bloquea nuevas entradas durante ese número de muestras formadas posteriores. Las salidas por señal y la protección nativa siguen activas.
+
+Los niveles de salida se comprueban solo al cierre de velas terminadas. Se cierra toda la posición real a mercado; un toque intravela no basta y no se garantiza ejecución en el nivel.
 
 ## Parámetros predeterminados
 
 ```text
 PriceAvgPeriod = 20
-StdDevMultiplier = 2
 AtrPeriod = 14
+StdDevMultiplier = 2
 StopMultiplier = 2
 CooldownBars = 60
-CandleType = TimeSpan.FromMinutes(5).TimeFrame()
+CandleType = 5 min
 ```
+
+## Código fuente
+
+[C#](CS/VolatilityClusterBreakoutStrategy.cs) | [Python](PY/volatility_cluster_breakout_strategy.py)

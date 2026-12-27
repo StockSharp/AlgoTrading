@@ -2,137 +2,179 @@ namespace StockSharp.Samples.Strategies;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
 using StockSharp.Messages;
 
-/// <summary>
-/// Adaptive RSI Strategy - uses RSI to compute adaptive smoothing factor,
-/// trades on turns (local min/max) of the adaptive RSI line.
-/// </summary>
+/// <summary>Adaptive Rsi strategy.</summary>
 public class AdaptiveRsiStrategy : Strategy
 {
-	private readonly StrategyParam<DataType> _candleType;
-	private readonly StrategyParam<int> _length;
-	private readonly StrategyParam<int> _cooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<int> _pLength;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private RelativeStrengthIndex _rsi;
+	private decimal? _adaptive;
+	private decimal? _slope;
+	private int _cooldown;
+	private int _barIndex;
+	private int _entryIndex;
+	private decimal _peak;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	private decimal? _arsiPrev;
-	private decimal? _arsiPrevPrev;
-	private int _cooldownRemaining;
-
+	/// <summary>Initializes the strategy parameters.</summary>
 	public AdaptiveRsiStrategy()
 	{
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(30).TimeFrame())
-			.SetDisplay("Candle type", "Candle type for strategy calculation.", "General");
-
-		_length = Param(nameof(Length), 14)
-			.SetGreaterThanZero()
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(30).TimeFrame()).SetDisplay("Candle type", "Candle type for strategy calculation.", "General");
+		_pLength = Param(nameof(Length), 14).SetGreaterThanZero()
 			.SetDisplay("RSI Length", "RSI period", "Parameters");
-
-		_cooldownBars = Param(nameof(CooldownBars), 15)
-			.SetDisplay("Cooldown Bars", "Bars between trades", "Risk");
+		_pCooldownBars = Param(nameof(CooldownBars), 15).SetDisplay("Cooldown Bars", "Bars between trades", "Risk");
+		OrderRegistering += order => _pendingOrder = order;
 	}
 
+	/// <summary>Candle Type.</summary>
 	public DataType CandleType
 	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
 	}
 
+	/// <summary>Length.</summary>
 	public int Length
 	{
-		get => _length.Value;
-		set => _length.Value = value;
+		get => _pLength.Value;
+		set => _pLength.Value = value;
 	}
 
+	/// <summary>Cooldown Bars.</summary>
 	public int CooldownBars
 	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-		=> [(Security, CandleType)];
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
+		ResetState();
+	}
 
-		_arsiPrev = null;
-		_arsiPrevPrev = null;
-		_cooldownRemaining = 0;
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_cooldown = 0;
+		_barIndex = -1;
+		_entryIndex = -1;
+		_peak = 0m;
+		_adaptive = _slope = null;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		var rsi = new RelativeStrengthIndex { Length = Length };
-
+		ResetState();
+		_rsi = new RelativeStrengthIndex { Length = Length };
+		if (CooldownBars < 0)
+			throw new InvalidOperationException("The cooldown cannot be negative.");
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(rsi, ProcessCandle)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
 			DrawOwnTrades(area);
 		}
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal rsiValue)
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		if (!IsFormedAndOnlineAndAllowTrading())
-			return;
-
-		var alpha = 2m * Math.Abs(rsiValue / 100m - 0.5m);
-		var src = candle.ClosePrice;
-
-		var prev = _arsiPrev ?? src;
-		var arsi = alpha * src + (1 - alpha) * prev;
-
-		if (_arsiPrevPrev is not null)
-		{
-			if (_cooldownRemaining > 0)
-			{
-				_cooldownRemaining--;
-				_arsiPrevPrev = _arsiPrev;
-				_arsiPrev = arsi;
-				return;
-			}
-
-			var longCondition = _arsiPrev <= _arsiPrevPrev && arsi > _arsiPrev;
-			var shortCondition = _arsiPrev >= _arsiPrevPrev && arsi < _arsiPrev;
-
-			if (longCondition && Position <= 0)
-			{
-				if (Position < 0)
-					BuyMarket(Math.Abs(Position));
-				BuyMarket(Volume);
-				_cooldownRemaining = CooldownBars;
-			}
-			else if (shortCondition && Position >= 0)
-			{
-				if (Position > 0)
-					SellMarket(Math.Abs(Position));
-				SellMarket(Volume);
-				_cooldownRemaining = CooldownBars;
-			}
-		}
-
-		_arsiPrevPrev = _arsiPrev;
-		_arsiPrev = arsi;
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
 	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		_barIndex++;
+		var rsi = CandleValue(_rsi, candle);
+		if (!_rsi.IsFormed)
+			return;
+		var previous = _adaptive;
+		var coefficient = Math.Abs(rsi - 50m) / 50m;
+		_adaptive = previous is null ? candle.ClosePrice : coefficient * candle.ClosePrice + (1m - coefficient) * previous;
+		var slope = _adaptive - previous;
+		var previousSlope = _slope;
+		_slope = slope;
+		if (previousSlope is null)
+			return;
+		var isBuy = previousSlope <= 0m && slope > 0m;
+		var isSell = previousSlope >= 0m && slope < 0m;
+		if (_cooldown > 0)
+			_cooldown--;
+		var canEnter = _cooldown == 0;
+		if (!CanTrade)
+			return;
+		if (Position > 0m)
+			_peak = Math.Max(_peak, candle.ClosePrice);
+		var expired = false;
+		decimal? target = null;
+		if (Position > 0m && (false || expired || isSell))
+			target = 0m;
+		if (Position < 0m && (false || expired || isBuy))
+			target = 0m;
+		if (canEnter)
+		{
+			if (isBuy && Position <= 0m)
+				target = Volume;
+			else if (isSell && Position >= 0m)
+				target = -Volume;
+		}
+		if (target is decimal next && next != Position)
+		{
+			ApplyTarget(next);
+			if (next != 0m)
+			{
+				_entryIndex = _barIndex;
+				_peak = candle.ClosePrice;
+
+			}
+			_cooldown = CooldownBars;
+		}
+	}
+
 }

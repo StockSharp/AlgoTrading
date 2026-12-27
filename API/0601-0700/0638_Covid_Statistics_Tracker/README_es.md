@@ -4,26 +4,29 @@
 Estrategia que opera en base a la tasa de crecimiento de los casos confirmados de COVID-19.
 La estrategia vende cuando el crecimiento de casos se acelera y compra cuando el crecimiento se desacelera.
 
-## Detalles
+La tabla define el contrato ejecutable común de C# y Python. Se conservan valores numéricos publicados; los ausentes de la descripción original son decisiones explícitas de implementación. Las reglas precisan cálculos y momentos de ejecución ambiguos.
 
-- **Criterios de entrada**:
-  - Largo: `growth < 1`
-  - Corto: `growth > 1`
-- **Largo/Corto**: Ambos
-- **Criterios de salida**: Señal opuesta
-- **Stops**: No
-- **Valores predeterminados**:
-  - `Region` = "US"
-  - `Lookback` = 2
-  - `CandleType` = TimeSpan.FromMinutes(5).TimeFrame()
-- **Filtros**:
-  - Categoría: Otro
-  - Dirección: Ambos
-  - Indicadores: Personalizado
-  - Stops: No
-  - Complejidad: Básico
-  - Marco temporal: Diario
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Medio
+## Reglas de cálculo y ejecución
+
+Los indicadores avanzan solo con velas terminadas. Las órdenes cubren toda la diferencia entre el objetivo y la posición realmente ejecutada, esperando a que termine la orden anterior. C# y Python aplican las mismas reglas.
+
+Las observaciones externas deben suministrarse explícitamente. Las pruebas de mecánica con BTC/TON no validan su significado económico ni rentabilidad. Los datos ausentes o futuros no se sustituyen por el precio negociado.
+
+```text
+PublishCases(region, publishedUtc, cumulativeCases) supplies external observations
+publications for each region must increase in time, with nondecreasing nonnegative cases
+only Region observations with publishedUtc <= candle.OpenTime are visible
+L = Lookback; require 2*L+1 visible observations
+growth = (cases[-1]-cases[-1-L]) / (cases[-1-L]-cases[-1-2*L])
+zero denominator or insufficient publications => no signal
+growth < 1 => target +Volume; growth > 1 => target -Volume; growth == 1 => hold
+market OHLC is execution data only; no automatic COVID download or price proxy
+```
+
+## Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `CandleType` | `5 Minutes` |
+| `Region` | `"US"` |
+| `Lookback` | `2` |

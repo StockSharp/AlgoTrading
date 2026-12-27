@@ -34,17 +34,58 @@ static class StrategyInventory
 	/// </summary>
 	public static readonly IReadOnlyCollection<string> Overrides = new HashSet<string>(StringComparer.Ordinal)
 	{
+		// Explicit seasonal dates, a required reference instrument, or analytical output need their own replay contract.
+		"0501_Advanced_Multi_Seasonality",
+		"0520_Altcoin_Index_Correlation",
+		"0535_Auto_Fibo_Gann_Fan_Retracements",
+		"0545_Backward_Number_of_Bars",
+		"0564_Best_Dollar_Cost_Average",
+		// Published inputs, portfolio universes or a complete annual calendar require explicit fixtures.
+		"0363_Currency_Momentum_Factor",
+		"0364_Currency_PPPValue",
+		"0367_Earnings_Announcement_Premium",
+		"0368_Earnings_Announcement_Reversal",
+		"0369_Earnings_Announcements_With_Buybacks",
+		"0375_January_Barometer",
+		"0381_Momentum_Style_Rotation",
+		"0382_Month12Cycle",
+		"0383_Mutual_Fund_Momentum",
+		"0385_Overnight_Sentiment_Anomaly",
+		"0387_Pairs_Trading_Country_ETFs",
+		"0388_Pairs_Trading_Stocks",
+		"0390_RDExpenditures",
+		"0394_Sector_Momentum_Rotation",
+		"0395_Short_Interest_Effect",
 		"0396_Short_Term_Reversal_Futures",
-		"0339_MACD_Sentiment_Filter",
-		"0342_Donchian_Sentiment_Spike",
-		"0347_RSI_Option_Open_Interest",
-		"0348_Stochastic_Implied_Volatility_Skew",
-		"0349_ADX_Sentiment_Momentum",
+		"0397_Short_Term_Reversal_Stocks",
+		"0398_Skewness_Commodity",
+		"0399_Small_Cap_Premium",
+		"0400_Smart_Factors_Momentum_Market",
+		"0403_Term_Structure_Commodities",
+		"0404_Time_Series_Momentum",
+		"0411_Asset_Class_Momentum_Rotational",
 		"0001_MA_CrossOver",
 		"0103_Dark_Pool_Prints",
 		"0121_Santa_Claus_Rally",
 		"0122_January_Effect",
 		"0303_Seasonality_Adjusted_Momentum",
+		// Published factors, monthly allocation or a complete hourly execution fixture are required.
+		"0339_MACD_Sentiment_Filter",
+		"0340_Ichimoku_Implied_Volatility",
+		"0342_Donchian_Sentiment_Spike",
+		"0346_Parabolic_SAR_Sentiment_Divergence",
+		"0347_RSI_Option_Open_Interest",
+		"0348_Stochastic_Implied_Volatility_Skew",
+		"0349_ADX_Sentiment_Momentum",
+		"0350_CCI_Put_Call_Ratio_Divergence",
+		"0323_Donchian_Seasonal_Filter",
+		"0356_Bitcoin_Intraday_Seasonality",
+		"0360_Country_Value_Factor",
+		"0361_Crude_Oil_Predicts_Equity",
+		// The daily cloud needs 252 bars; the packaged archive is one month. Dedicated tests check defaults and an explicit shorter warmup.
+		"0757_Enhanced_Ichimoku_Cloud",
+		// This module produces volume-weighted SVG geometry; dedicated tests require zero orders.
+		"0764_Equivolume_Overlay_Volume_Bars",
 		// The unchanged 5% ROC10 threshold is reachable on packaged TON, not packaged BTC.
 		"0020_Momentum_Percentage",
 		// Published 5% SMA20 deviation is reachable on packaged TON, not packaged BTC.
@@ -108,6 +149,44 @@ static class StrategyInventory
 		"0568_Btc_Outperform",
 		// This module computes prices and its dedicated tests require zero orders.
 		"0570_Binomial_Option_Pricing_Model",
+		// Paired prices, published sentiment, a long warmup or a genuinely nontrading calculator require dedicated fixtures.
+		"0573_Bitcoin_CME_Spot_Spread",
+		"0575_Bitcoin_Futures_Spot_TriFrame",
+		"0576_Bitcoin_Leverage_Sentiment",
+		"0578_Bitcoin_Momentum",
+		"0582_Black_Scholes_Option_Pricing",
+		// Neither packaged BTC nor TON reaches the published entry filters; dedicated tests assert defaults and execute explicit reachable profiles.
+		"0583_Bober_XM",
+		"0587_Bollinger_Band_Touch_SMI_MACD_Angle",
+		// Explicit paired inputs, reporting-only modules and the daily 252-bar warmup require dedicated checks.
+		"0619_Classic_Nacked_Z-Score_Arbitrage",
+		"0620_Cleaner_Screeners_Library",
+		"0621_CME_Equity_Futures_Price_Limits",
+		"0629_Commitment_of_Trader_R",
+		"0635_Correlation_Matrix_Heatmap",
+		// These four modules report calculations or diagnostics and their tests require zero orders.
+		"0636_Correlation_Arrays",
+		"0657_Daily_Play_Ace_Spectrum",
+		"0659_DataChart",
+		"0668_DebugConsole",
+		// Published external series are required; the MVRV default also requires 252 daily samples.
+		"0638_Covid_Statistics_Tracker",
+		"0642_Crypto_MVRV_ZScore",
+		"0644_Crypto_Volatility_Bitcoin_Correlation",
+		// The bundled BTC month has no confirmed daily three-band-slope breakout at unchanged defaults.
+		// Dedicated tests check daily signal availability and an explicitly declared reachable trading profile.
+		"0654_Daily_Bollinger_Band",
+		// Explicit dominance/news inputs do not generate orders; their dedicated checks validate their outputs.
+		"0684_Dominance_Tagcloud",
+		"0722_Earnings_Splits_Dividends",
+		// External inputs, an explicit earnings schedule and unchanged calendar/long-frame defaults need custom archive fixtures.
+		"0687_Donchian_WMA_Crossover",
+		"0708_Dual_Momentum",
+		"0711_Dual_SuperTrend_VIX_Filter",
+		"0719_Dynamic_Volatility_Differential_Model",
+		"0721_Earnings_Trading",
+		"0723_Economic_Policy_Uncertainty",
+		"0732_EMA_10_55_200_Long_Only_MTF",
 		"1005_MA_With_Logistic",
 		"1153_Pairs",
 		// The unchanged 5% candle-gain/15000-volume defaults are reachable on packaged TON, not BTC.

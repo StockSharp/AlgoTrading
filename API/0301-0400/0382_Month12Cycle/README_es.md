@@ -1,14 +1,36 @@
 # Estrategia del Ciclo de 12 Meses
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Esta estrategia en Python implementa la anomalía del ciclo de 12 meses. Las acciones se clasifican por el rendimiento obtenido hace un año en el mes calendario correspondiente. Cada mes se compra el decil superior y se vende en corto el decil inferior, creando una cartera neutral al mercado basada en el rendimiento anual rezagado.
+## Reglas de negociación
 
-El sistema utiliza datos diarios para aproximar los cierres mensuales y rebalancea al inicio de cada mes. Los tamaños de posición se escalan para mantener la exposición en dólares equilibrada entre los lados largo y corto.
+Se compran las K puntuaciones mayores y se venden cortas las K menores, con (Capital × Leverage)/(2K) por posición. Los grupos no se solapan; todos los empates producen objetivo nulo. Se mantiene hasta la próxima decisión programada, sin stops ni objetivos ocultos.
 
-## Detalles
+Mensual, en la primera vela terminada sincronizada elegible.
 
-- **Universo**: lista de valores definida por el usuario.
-- **Señal**: ordenar por el cambio porcentual respecto al mismo mes del año anterior.
-- **Cartera**: largo en el decil superior, corto en el decil inferior con apalancamiento por tramo definido por `Leverage`.
-- **Rebalanceo**: mensual.
-- **Datos**: velas diarias agregadas en precios de fin de mes.
+```text
+m = current_calendar_month - 12 months
+score = month_close[m] / month_close[m-1] - 1
+K = max(1, floor(count(Universe) / Quantiles)); gross_budget = Capital * Leverage
+```
+
+Todos los instrumentos distintos necesitan velas terminadas con la misma apertura. C_d es el último cierre de una fecha UTC anterior; se excluye el día actual de las puntuaciones históricas. Los empates se resuelven por ID. Capital es un presupuesto bruto fijo en la moneda común; MinTradeUsd requiere precios compatibles con USD. Se redondea al paso nativo; ajustes pequeños se omiten, la liquidación completa evita el mínimo y las ventas preceden a las compras. Se contabilizan ejecuciones reales y todas las órdenes pendientes.
+
+`C_d[-n]` es el cierre n sesiones diarias observadas antes de C_d. El ranking solo usa fechas anteriores. `crosses above/below` compara valores formados actuales y anteriores; la igualdad por sí sola no es un cruce.
+
+## Parámetros predeterminados
+
+| Parámetro | Predeterminado |
+|---|---|
+| `CandleType` | `4 h` |
+| `Universe` | `[]` |
+| `Quantiles` | `10` |
+| `Leverage` | `1` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Datos y ejecución
+
+[C#](CS/Month12CycleStrategy.cs) · [Python](PY/month12_cycle_strategy.py)
+
+Son reglas ejecutables, no una promesa de rentabilidad. Las pruebas de calendario trasladan velas completas del archivo BTC/TON a fechas explícitas para validar la mecánica; no representan rendimientos históricos de acciones, fondos, divisas, materias primas ni anuncios.

@@ -1,149 +1,119 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Backward Number of Bars strategy.
-/// Uses momentum over N bars with EMA trend filter.
-/// Buys when price is above N-bar-ago price in uptrend, sells when below in downtrend.
-/// </summary>
+/// <summary>Backward Number of Bars strategy.</summary>
 public class BackwardNumberOfBarsStrategy : Strategy
 {
-	private readonly StrategyParam<int> _momentumLength;
-	private readonly StrategyParam<int> _emaLength;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<DataType> _candleType;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<int> _pBarCount;
+	private readonly StrategyParam<DateTime> _pAnchorTime;
+	private DateTime _anchor;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	private decimal _prevMomentum;
-	private int _barIndex;
-	private int _lastTradeBar;
-
-	/// <summary>
-	/// Momentum lookback length.
-	/// </summary>
-	public int MomentumLength
-	{
-		get => _momentumLength.Value;
-		set => _momentumLength.Value = value;
-	}
-
-	/// <summary>
-	/// EMA trend filter period.
-	/// </summary>
-	public int EmaLength
-	{
-		get => _emaLength.Value;
-		set => _emaLength.Value = value;
-	}
-
-	/// <summary>
-	/// Cooldown bars between trades.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Constructor.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public BackwardNumberOfBarsStrategy()
 	{
-		_momentumLength = Param(nameof(MomentumLength), 50)
-			.SetGreaterThanZero()
-			.SetDisplay("Momentum Length", "ROC lookback period", "Indicators");
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(1).TimeFrame()).SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pBarCount = Param(nameof(BarCount), 50).SetDisplay("Bar Count", "Bar Count", "Strategy");
+		_pAnchorTime = Param(nameof(AnchorTime), DateTime.MinValue).SetDisplay("Anchor Time", "Anchor Time", "Strategy");
+		OrderRegistering += order => _pendingOrder = order;
+	}
 
-		_emaLength = Param(nameof(EmaLength), 40)
-			.SetGreaterThanZero()
-			.SetDisplay("EMA Length", "EMA trend filter period", "Indicators");
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
 
-		_cooldownBars = Param(nameof(CooldownBars), 350)
-			.SetDisplay("Cooldown Bars", "Bars between trades", "Trading");
+	/// <summary>Bar Count.</summary>
+	public int BarCount
+	{
+		get => _pBarCount.Value;
+		set => _pBarCount.Value = value;
+	}
 
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(1).TimeFrame())
-			.SetDisplay("Candle Type", "Type of candles to use", "General");
+	/// <summary>Anchor Time.</summary>
+	public DateTime AnchorTime
+	{
+		get => _pAnchorTime.Value;
+		set => _pAnchorTime.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-		_prevMomentum = 0;
-		_barIndex = 0;
-		_lastTradeBar = 0;
+		ResetState();
+	}
+
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_anchor = default;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		var roc = new RateOfChange { Length = MomentumLength };
-		var ema = new ExponentialMovingAverage { Length = EmaLength };
-
+		ResetState();
+		if (BarCount < 1 || AnchorTime != DateTime.MinValue && AnchorTime.Kind != DateTimeKind.Utc)
+			throw new InvalidOperationException("A positive bar count and UTC anchor are required.");
+		_anchor = AnchorTime == DateTime.MinValue ? time : AnchorTime;
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(roc, ema, ProcessCandle)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, ema);
 			DrawOwnTrades(area);
 		}
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal rocValue, decimal emaValue)
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		_barIndex++;
-
-		var cooldownOk = _barIndex - _lastTradeBar > CooldownBars;
-
-		// ROC crosses above zero with uptrend = buy
-		var longSignal = _prevMomentum <= 0 && rocValue > 0 && candle.ClosePrice > emaValue;
-		// ROC crosses below zero with downtrend = sell
-		var shortSignal = _prevMomentum >= 0 && rocValue < 0 && candle.ClosePrice < emaValue;
-
-		if (longSignal && Position <= 0 && cooldownOk)
-		{
-			BuyMarket();
-			_lastTradeBar = _barIndex;
-		}
-		else if (shortSignal && Position >= 0 && cooldownOk)
-		{
-			SellMarket();
-			_lastTradeBar = _barIndex;
-		}
-
-		_prevMomentum = rocValue;
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
 	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		if (!CanTrade)
+			return;
+		var frame = (TimeSpan)CandleType.Arg;
+		var start = _anchor.Subtract(TimeSpan.FromTicks(checked(BarCount * frame.Ticks)));
+		var target = candle.OpenTime >= start && candle.OpenTime <= _anchor ? Volume : 0m;
+		if (target != Position)
+			ApplyTarget(target);
+	}
+
 }

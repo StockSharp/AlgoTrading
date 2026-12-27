@@ -1,87 +1,142 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan
-from StockSharp.Messages import DataType, CandleStates
-from StockSharp.Algo.Indicators import RelativeStrengthIndex
+from System import Array, String, Int32, DateTimeKind, DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from StockSharp.Algo.Indicators import *
 from StockSharp.Algo.Strategies import Strategy
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, Sides, Unit, UnitTypes
+from indicator_extensions import process_candle, process_float, to_decimal
 
 
 class best_dollar_cost_average_strategy(Strategy):
     def __init__(self):
         super(best_dollar_cost_average_strategy, self).__init__()
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-        self._buy_interval_bars = self.Param("BuyIntervalBars", 350) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Buy Interval", "Bars between DCA buys", "DCA")
-        self._rsi_period = self.Param("RsiPeriod", 14) \
-            .SetGreaterThanZero() \
-            .SetDisplay("RSI Period", "RSI period for sell signal", "Indicators")
-        self._rsi_sell_level = self.Param("RsiSellLevel", 60.0) \
-            .SetDisplay("RSI Sell Level", "RSI level to trigger sell", "Indicators")
-        self._max_accumulation_bars = self.Param("MaxAccumulationBars", 1200) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Max Accumulation", "Max bars before forced sell", "DCA")
-        self._bars_since_last_buy = 0
-        self._total_bars_in_position = 0
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._pAmountPerPeriod = self.Param("AmountPerPeriod", 100.0).SetDisplay("Amount Per Period", "Amount Per Period", "Strategy")
+        self._pInterval = self.Param("Interval", "Weekly").SetDisplay("Interval", "Interval", "Strategy")
+        self._pStartDate = self.Param("StartDate", DateTime(2018, 1, 1, 0, 0, 0, DateTimeKind.Utc)).SetDisplay("Start Date", "Start Date", "Strategy")
+        self._pEndDate = self.Param("EndDate", DateTime(2020, 1, 28, 0, 0, 0, DateTimeKind.Utc)).SetDisplay("End Date", "End Date", "Strategy")
+        self.OrderRegistering += self._record_pending
+        self._reset_state()
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def CandleType(self):
+        return self._pCandleType.Value
 
-    @candle_type.setter
-    def candle_type(self, value):
-        self._candle_type.Value = value
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    @property
+    def AmountPerPeriod(self):
+        return float(self._pAmountPerPeriod.Value)
+
+    @AmountPerPeriod.setter
+    def AmountPerPeriod(self, value):
+        self._pAmountPerPeriod.Value = value
+
+    @property
+    def Interval(self):
+        return self._pInterval.Value
+
+    @Interval.setter
+    def Interval(self, value):
+        self._pInterval.Value = value
+
+    @property
+    def StartDate(self):
+        return self._pStartDate.Value
+
+    @StartDate.setter
+    def StartDate(self, value):
+        self._pStartDate.Value = value
+
+    @property
+    def EndDate(self):
+        return self._pEndDate.Value
+
+    @EndDate.setter
+    def EndDate(self, value):
+        self._pEndDate.Value = value
+
+    def GetWorkingSecurities(self):
+        if self.Security is None:
+            return []
+        return [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._previous_period = None
 
     def OnReseted(self):
         super(best_dollar_cost_average_strategy, self).OnReseted()
-        self._bars_since_last_buy = 0
-        self._total_bars_in_position = 0
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(best_dollar_cost_average_strategy, self).OnStarted2(time)
-        rsi = RelativeStrengthIndex()
-        rsi.Length = self._rsi_period.Value
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.Bind(rsi, self.OnProcess).Start()
+        self._reset_state()
+        if self.AmountPerPeriod <= 0 or self.StartDate.Kind != DateTimeKind.Utc or self.EndDate.Kind != DateTimeKind.Utc or self.StartDate > self.EndDate or self.Interval not in ('Daily', 'Weekly', 'Monthly'):
+            raise InvalidOperationException("A positive budget, UTC date range, and Daily, Weekly, or Monthly interval are required.")
+        subscription = self.SubscribeCandles(self.CandleType)
+        subscription.Bind(self._process_candle).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
             self.DrawOwnTrades(area)
-        rsi_area = self.CreateChartArea()
-        if rsi_area is not None:
-            self.DrawIndicator(rsi_area, rsi)
 
-    def OnProcess(self, candle, rsi_val):
-        if candle.State != CandleStates.Finished:
+    def _record_pending(self, order):
+        self._pending_order = order
+
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-        rsi_v = float(rsi_val)
-        self._bars_since_last_buy += 1
-        if self.Position > 0:
-            self._total_bars_in_position += 1
-        max_acc = self._max_accumulation_bars.Value
-        if self.Position > 0 and self._total_bars_in_position >= max_acc:
-            self.SellMarket()
-            self._total_bars_in_position = 0
-            self._bars_since_last_buy = 0
+        self._last_time = candle.OpenTime
+        if not self._can_trade or candle.ClosePrice <= 0:
             return
-        sell_level = float(self._rsi_sell_level.Value)
-        interval = self._buy_interval_bars.Value
-        if self.Position > 0 and rsi_v >= sell_level and self._total_bars_in_position >= interval:
-            self.SellMarket()
-            self._total_bars_in_position = 0
-            self._bars_since_last_buy = 0
+        date = candle.OpenTime.Date
+        if date < self.StartDate.Date or date > self.EndDate.Date:
             return
-        if self._bars_since_last_buy >= interval:
-            self.BuyMarket()
-            self._bars_since_last_buy = 0
-            if self._total_bars_in_position == 0:
-                self._total_bars_in_position = 1
+        if self.Interval == "Daily":
+            period = date
+        elif self.Interval == "Weekly":
+            period = date.AddDays(-((int(date.DayOfWeek) + 6) % 7))
+        else:
+            period = DateTime(date.Year, date.Month, 1, 0, 0, 0, DateTimeKind.Utc)
+        if period == self._previous_period:
+            return
+        step = self.Security.VolumeStep if self.Security.VolumeStep is not None else Decimal.One
+        budget = Decimal.Parse(str(self.AmountPerPeriod), __import__('System').Globalization.CultureInfo.InvariantCulture)
+        quantity = Decimal.Multiply(Decimal.Floor(Decimal.Divide(Decimal.Divide(budget, candle.ClosePrice), step)), step)
+        if self.Security.MaxVolume is not None:
+            maximum = Decimal.Multiply(Decimal.Floor(Decimal.Divide(self.Security.MaxVolume, step)), step)
+            if quantity > maximum:
+                quantity = maximum
+        minimum = self.Security.MinVolume if self.Security.MinVolume is not None else step
+        if quantity < minimum:
+            return
+        self._apply_target(Decimal.Add(self.Position, quantity))
+        self._previous_period = period
 
     def CreateClone(self):
         return best_dollar_cost_average_strategy()

@@ -1,31 +1,54 @@
-# Estrategia de Donchian Seasonal Filter
+# Donchian Seasonal Filter
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-La estrategia **Donchian Seasonal Filter** se basa en los Canales Donchian con filtro estacional.
+La estrategia aplica las siguientes reglas de velas terminadas tanto en C# como en Python.
 
-Las pruebas indican un rendimiento anual promedio de aproximadamente el 70%. Funciona mejor en el mercado de acciones.
+## Reglas de negociación
 
-Las señales se activan cuando Donchian confirma entradas filtradas en datos intradía (15m). Este método es adecuado para operadores activos.
+C, O, H, L y V son el cierre, apertura, máximo, mínimo y volumen de la vela terminada. L_entry / S_entry abren largos / cortos; X_L / X_S cierran toda la posición correspondiente. E es el precio medio real de entrada.
 
-Los stops se basan en múltiplos de ATR y factores como DonchianPeriod, SeasonalThreshold. Ajuste estos valores predeterminados para equilibrar el riesgo y la recompensa.
+Solo se procesan velas nuevas terminadas. Deben formarse todos los indicadores y ventanas estadísticas secundarias. SMA y SD incluyen la muestra actual; SD es la desviación estándar poblacional. Se ignoran velas repetidas o antiguas.
 
-## Detalles
-- **Criterios de entrada**: ver implementación para condiciones de indicadores.
-- **Largo/Corto**: Ambos direcciones.
-- **Criterios de salida**: señal opuesta o lógica de stop.
-- **Stops**: Sí, usando cálculos basados en indicadores.
-- **Valores predeterminados**:
-  - `DonchianPeriod = 20`
-  - `SeasonalThreshold = 0.5m`
-  - `CandleType = TimeSpan.FromMinutes(15).TimeFrame()`
-- **Filtros**:
-  - Categoría: Seguimiento de tendencia
-  - Dirección: Ambos
-  - Indicadores: Donchian, Seasonal
-  - Stops: Sí
-  - Complejidad: Intermedio
-  - Marco temporal: Intradía (15m)
-  - Estacionalidad: Sí
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Medio
+```text
+U,D = highest(H,DonchianPeriod), lowest(L,DonchianPeriod)
+r[y,m] = 100*(Close[y,m]/Open[y,m]-1)
+season = mean(r[y,m]) for currentYear-SeasonalDataCount <= y < currentYear
+ready = count(r[y,m]) >= MinimumSeasonalSamples; mid=(U[t-1]+D[t-1])/2
+
+L_entry: ready AND season > SeasonalThreshold AND C > U[t-1]
+S_entry: ready AND season < -SeasonalThreshold AND C < D[t-1]
+X_L: C < mid
+X_S: C > mid
+```
+
+SeasonalityHistoryFile requiere la cabecera CSV SecurityId,Month,Open,Close; Month usa yyyy-MM. Los precios son positivos y cada par instrumento/mes es único. Solo se promedia el mismo mes de años anteriores dentro de SeasonalDataCount; se excluyen el año actual y los futuros. MinimumSeasonalSamples vale dos por defecto. No hay puntuaciones mensuales prefijadas.
+
+Las nuevas entradas requieren posición nula. Con una posición abierta se prioriza la salida. Una orden de mercado ajusta la posición ejecutada a +Volume, -Volume o cero; una orden pendiente bloquea otra solicitud.
+
+Tras una orden de señal, SignalCooldownBars bloquea nuevas entradas durante ese número de muestras formadas posteriores. Las salidas por señal y la protección nativa siguen activas.
+
+`SignalCooldownBars`
+
+La protección nativa local usa precios reales ejecutados, vigila bid/ask y cierra toda la posición a mercado. SL y TP se expresan abajo en porcentajes; sin TP no hay objetivo de beneficio.
+
+```text
+SL = 2 %
+TP = 2 %
+```
+
+## Parámetros predeterminados
+
+| Parámetro | Valor |
+|---|---|
+| `DonchianPeriod` | `20` |
+| `SeasonalThreshold` | `0.5m` |
+| `SeasonalDataCount` | `5` |
+| `SignalCooldownBars` | `12` |
+| `CandleType` | `TimeSpan.FromMinutes(15).TimeFrame()` |
+| `SeasonalityHistoryFile` | `(string)null` |
+| `MinimumSeasonalSamples` | `2` |
+
+## Código fuente
+
+[C#](CS/DonchianSeasonalStrategy.cs) | [Python](PY/donchian_seasonal_filter_strategy.py)

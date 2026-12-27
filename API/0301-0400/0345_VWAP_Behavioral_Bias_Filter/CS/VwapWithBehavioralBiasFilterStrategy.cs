@@ -1,303 +1,194 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
-using System.Linq;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Collections;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// VWAP with Behavioral Bias Filter strategy.
-/// Entry condition:
-/// Long: Price < VWAP && Bias_Score < -Threshold (oversold with panic)
-/// Short: Price > VWAP && Bias_Score > Threshold (overbought with euphoria)
-/// Exit condition:
-/// Long: Price > VWAP
-/// Short: Price < VWAP
-/// </summary>
+/// <summary>VWAP Behavioral Bias Filter strategy.</summary>
 public class VwapWithBehavioralBiasFilterStrategy : Strategy
 {
-	private static readonly object _biasSync = new();
+	private readonly StrategyParam<decimal> _pBiasThreshold;
+	private readonly StrategyParam<int> _pBiasWindowSize;
+	private readonly StrategyParam<decimal> _pStopLoss;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private decimal _weighted, _volume;
+	private readonly Queue<decimal> _movements = [];
+	private DateTime _lastTime;
+	private IChartLineElement _vwapLine;
+	private Order _pendingOrder;
 
-	private readonly StrategyParam<decimal> _biasThreshold;
-	private readonly StrategyParam<int> _biasWindowSize;
-	private readonly StrategyParam<decimal> _stopLoss;
-	private readonly StrategyParam<DataType> _candleType;
-
-	private VolumeWeightedMovingAverage _vwap;
-	private decimal _currentBiasScore;
-
-	// Tracks recent price movements for bias calculation
-	private readonly Queue<decimal> _recentPriceMovements = [];
-
-	// Flags to track positions
-	private bool _isLong;
-	private bool _isShort;
-
-	/// <summary>
-	/// Behavioral bias threshold for entry signal.
-	/// </summary>
-	public decimal BiasThreshold
-	{
-		get => _biasThreshold.Value;
-		set => _biasThreshold.Value = value;
-	}
-
-	/// <summary>
-	/// Window size for behavioral bias calculation.
-	/// </summary>
-	public int BiasWindowSize
-	{
-		get => _biasWindowSize.Value;
-		set => _biasWindowSize.Value = value;
-	}
-
-	/// <summary>
-	/// Stop loss percentage.
-	/// </summary>
-	public decimal StopLoss
-	{
-		get => _stopLoss.Value;
-		set => _stopLoss.Value = value;
-	}
-
-	/// <summary>
-	/// Type of candles to use.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Constructor with default parameters.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public VwapWithBehavioralBiasFilterStrategy()
 	{
-		_biasThreshold = Param(nameof(BiasThreshold), 0.5m)
+		_pBiasThreshold = Param(nameof(BiasThreshold), 0.5m)
 		.SetGreaterThanZero()
 		.SetDisplay("Bias Threshold", "Threshold for behavioral bias", "Behavioral Settings")
-		
-		.SetOptimize(0.3m, 0.7m, 0.1m);
 
-		_biasWindowSize = Param(nameof(BiasWindowSize), 20)
+		.SetOptimize(0.3m, 0.7m, 0.1m);
+		_pBiasWindowSize = Param(nameof(BiasWindowSize), 20)
 		.SetGreaterThanZero()
 		.SetDisplay("Bias Window Size", "Window size for behavioral bias calculation", "Behavioral Settings")
-		
-		.SetOptimize(10, 30, 5);
 
-		_stopLoss = Param(nameof(StopLoss), 2m)
+		.SetOptimize(10, 30, 5);
+		_pStopLoss = Param(nameof(StopLoss), 2m)
 		.SetGreaterThanZero()
 		.SetDisplay("Stop Loss (%)", "Stop Loss percentage from entry price", "Risk Management")
-		
-		.SetOptimize(1m, 3m, 0.5m);
 
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		.SetOptimize(1m, 3m, 0.5m);
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 		.SetDisplay("Candle Type", "Type of candles to use", "General");
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Bias Threshold.</summary>
+	public decimal BiasThreshold
+	{
+		get => _pBiasThreshold.Value;
+		set => _pBiasThreshold.Value = value;
+	}
+
+	/// <summary>Bias Window Size.</summary>
+	public int BiasWindowSize
+	{
+		get => _pBiasWindowSize.Value;
+		set => _pBiasWindowSize.Value = value;
+	}
+
+	/// <summary>Stop Loss.</summary>
+	public decimal StopLoss
+	{
+		get => _pStopLoss.Value;
+		set => _pStopLoss.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-
-		_isLong = false;
-		_isShort = false;
-		_currentBiasScore = 0;
-		_recentPriceMovements.Clear();
-		_vwap = default;
+		ResetState();
 	}
 
+	private void ResetState()
+	{
+		_vwapLine = null;
+		_lastTime = default;
+		_pendingOrder = null;
+		_weighted = _volume = 0m;
+		_movements.Clear();
+	}
+
+	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
+		ResetState();
 
-		// Initialize VWAP indicator
-		_vwap = new();
-
-		// Subscribe to candles and bind indicator
 		var subscription = SubscribeCandles(CandleType);
-
-		subscription
-		.Bind(_vwap, ProcessCandle)
-		.Start();
-
-		// Create chart visualization if available
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(0m, UnitTypes.Absolute), new Unit(StopLoss, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quotes = new Subscription(DataType.Level1, Security);
+			quotes.MarketData.BuildField = field;
+			SubscribeLevel1(quotes).Start();
+		}
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _vwap);
 			DrawOwnTrades(area);
+			_vwapLine = area.Chart.CreateLineElement();
+			_vwapLine.FullTitle = "VWAP";
+			area.Chart.AddElement(area, _vwapLine);
 		}
-
-		// Enable position protection with stop-loss
-		StartProtection(
-		new Unit(0),  // No take profit
-		new Unit(StopLoss, UnitTypes.Percent) // Stop-loss as percentage
-		);
 	}
 
-	/// <summary>
-	/// Process each candle and VWAP value.
-	/// </summary>
-	private void ProcessCandle(ICandleMessage candle, decimal vwapValue)
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
 	{
-		// Skip unfinished candles
-		if (candle.State != CandleStates.Finished)
-		return;
-
-		// Check if strategy is ready to trade
-		if (!IsFormedAndOnlineAndAllowTrading())
-		return;
-
-		// Update behavioral bias score
-		UpdateBehavioralBias(candle);
-
-		var price = candle.ClosePrice;
-		var priceBelowVwap = price < vwapValue;
-		var priceAboveVwap = price > vwapValue;
-
-		// Trading logic
-
-		// Entry conditions
-
-		// Long entry: Price below VWAP and negative bias score (panic)
-		if (priceBelowVwap && _currentBiasScore < -BiasThreshold && !_isLong && Position <= 0)
-		{
-			LogInfo($"Long signal: Price {price} < VWAP {vwapValue}, Bias {_currentBiasScore} < -Threshold {-BiasThreshold}");
-			BuyMarket(Volume);
-			_isLong = true;
-			_isShort = false;
-		}
-		// Short entry: Price above VWAP and positive bias score (euphoria)
-		else if (priceAboveVwap && _currentBiasScore > BiasThreshold && !_isShort && Position >= 0)
-		{
-			LogInfo($"Short signal: Price {price} > VWAP {vwapValue}, Bias {_currentBiasScore} > Threshold {BiasThreshold}");
-			SellMarket(Volume);
-			_isShort = true;
-			_isLong = false;
-		}
-
-		// Exit conditions
-
-		// Exit long: Price rises above VWAP
-		if (_isLong && priceAboveVwap && Position > 0)
-		{
-			LogInfo($"Exit long: Price {price} > VWAP {vwapValue}");
-			SellMarket(Math.Abs(Position));
-			_isLong = false;
-		}
-		// Exit short: Price falls below VWAP
-		else if (_isShort && priceBelowVwap && Position < 0)
-		{
-			LogInfo($"Exit short: Price {price} < VWAP {vwapValue}");
-			BuyMarket(Math.Abs(Position));
-			_isShort = false;
-		}
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
 	}
 
-	/// <summary>
-	/// Update behavioral bias score based on recent price movements.
-	/// This is a simplified model of behavioral biases in markets.
-	/// </summary>
-	private void UpdateBehavioralBias(ICandleMessage candle)
+	private void ProcessCandle(ICandleMessage candle)
 	{
-		lock (_biasSync)
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		_weighted += (candle.HighPrice + candle.LowPrice + candle.ClosePrice) / 3m * candle.TotalVolume;
+		_volume += candle.TotalVolume;
+		var vwap = _volume > 0m ? _weighted / _volume : candle.ClosePrice;
+		if (_vwapLine is not null)
 		{
-			// Calculate price movement %
-			decimal priceChange = 0;
-			if (candle.OpenPrice != 0)
-			{
-				priceChange = (candle.ClosePrice - candle.OpenPrice) / candle.OpenPrice * 100;
-			}
-
-			// Add to queue
-			_recentPriceMovements.Enqueue(priceChange);
-
-			// Maintain window size
-			while (_recentPriceMovements.Count > BiasWindowSize)
-			{
-				_recentPriceMovements.Dequeue();
-			}
-
-			// Not enough data yet
-			if (_recentPriceMovements.Count < 5)
-			{
-				_currentBiasScore = 0;
-				return;
-			}
-
-			var movements = _recentPriceMovements.ToArray();
-
-			// Calculate various components of bias score
-			decimal recentMovement = 0;
-			for (var i = Math.Max(0, movements.Length - 5); i < movements.Length; i++)
-				recentMovement += movements[i];
-
-			decimal sum = 0;
-			decimal sumSquared = 0;
-
-			foreach (var movement in movements)
-			{
-				sum += movement;
-				sumSquared += movement * movement;
-			}
-
-			var avg = sum / movements.Length;
-			var variance = (sumSquared / movements.Length) - (avg * avg);
-			var volatility = (decimal)Math.Sqrt((double)Math.Max(0, variance));
-
-			decimal previousMove = 0;
-			int consecutiveSameDirection = 0;
-			int maxConsecutive = 0;
-
-			foreach (var movement in movements)
-			{
-				if (previousMove != 0 && Math.Sign(movement) == Math.Sign(previousMove))
-				{
-					consecutiveSameDirection++;
-					maxConsecutive = Math.Max(maxConsecutive, consecutiveSameDirection);
-				}
-				else
-				{
-					consecutiveSameDirection = 0;
-				}
-
-				previousMove = movement;
-			}
-
-			decimal bodySize = Math.Abs(candle.ClosePrice - candle.OpenPrice);
-			decimal totalSize = candle.HighPrice - candle.LowPrice;
-			decimal bodyRatio = totalSize > 0 ? bodySize / totalSize : 0;
-
-			_currentBiasScore = 0;
-			_currentBiasScore += Math.Min(0.5m, Math.Max(-0.5m, recentMovement / 2));
-			_currentBiasScore += Math.Sign(recentMovement) * Math.Min(0.3m, volatility / 10);
-			_currentBiasScore += Math.Sign(recentMovement) * Math.Min(0.2m, maxConsecutive / 10.0m);
-
-			if (candle.ClosePrice > candle.OpenPrice)
-				_currentBiasScore += bodyRatio * 0.2m;
-			else
-				_currentBiasScore -= bodyRatio * 0.2m;
-
-			_currentBiasScore = Math.Max(-1.0m, Math.Min(1.0m, _currentBiasScore));
-
-			LogInfo($"Behavioral Bias: {_currentBiasScore}, Components: Momentum={recentMovement/2}, Volatility={volatility/10}, Herding={maxConsecutive/10.0m}, Candle={bodyRatio*0.2m}");
+			var chart = GetChart();
+			var data = chart.CreateData();
+			data.Group(candle.OpenTime).Add(_vwapLine, (double)vwap, double.NaN);
+			chart.Draw(data);
 		}
+		_movements.Enqueue(candle.OpenPrice == 0m ? 0m : (candle.ClosePrice - candle.OpenPrice) / candle.OpenPrice * 100m);
+		while (_movements.Count > BiasWindowSize)
+			_movements.Dequeue();
+		if (_movements.Count < 5)
+			return;
+		var rows = _movements.ToArray();
+		var recent = rows.TakeLast(5).Sum();
+		var mean = rows.Average();
+		var variance = rows.Sum(x => (x - mean) * (x - mean)) / rows.Length;
+		var volatility = (decimal)Math.Sqrt((double)variance);
+		var run = 0;
+		var maxRun = 0;
+		for (var i = 1; i < rows.Length; i++)
+		{
+			run = rows[i - 1] != 0m && Math.Sign(rows[i]) == Math.Sign(rows[i - 1]) ? run + 1 : 0;
+			maxRun = Math.Max(maxRun, run);
+		}
+		var body = candle.HighPrice > candle.LowPrice ? Math.Abs(candle.ClosePrice - candle.OpenPrice) / (candle.HighPrice - candle.LowPrice) : 0m;
+		var score = Math.Clamp(Math.Clamp(recent / 2m, -.5m, .5m)
+			+ Math.Sign(recent) * Math.Min(.3m, volatility / 10m) + Math.Sign(recent) * Math.Min(.2m, maxRun / 10m)
+			+ (candle.ClosePrice > candle.OpenPrice ? 1 : -1) * body * .2m, -1m, 1m);
+		TradeSignals(candle.ClosePrice < vwap && score < -BiasThreshold, candle.ClosePrice > vwap && score > BiasThreshold,
+			candle.ClosePrice > vwap, candle.ClosePrice < vwap);
 	}
+
+	private void TradeSignals(bool buy, bool sell, bool closeLong, bool closeShort)
+	{
+		if (!CanTrade)
+			return;
+		var side = buy ? 1 : sell ? -1 : 0;
+		if (side != 0 && Math.Sign(Position) != side)
+		{
+			ApplyTarget(side * Volume);
+			return;
+		}
+		if (Position > 0m ? closeLong : Position < 0m && closeShort)
+			ApplyTarget(0m);
+	}
+
 }

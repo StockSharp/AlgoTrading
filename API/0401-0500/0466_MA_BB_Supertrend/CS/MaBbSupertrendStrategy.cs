@@ -2,233 +2,247 @@ namespace StockSharp.Samples.Strategies;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-/// <summary>
-/// Moving Average Crossover confirmed by SuperTrend with Bollinger Bands exits.
-/// Buys on MA cross up + SuperTrend uptrend.
-/// Sells on MA cross down + SuperTrend downtrend.
-/// Exits at BB bands.
-/// </summary>
+/// <summary>MA BB Supertrend strategy.</summary>
 public class MaBbSupertrendStrategy : Strategy
 {
-	private readonly StrategyParam<DataType> _candleType;
-	private readonly StrategyParam<int> _fastMaLength;
-	private readonly StrategyParam<int> _slowMaLength;
-	private readonly StrategyParam<int> _bbLength;
-	private readonly StrategyParam<int> _supertrendPeriod;
-	private readonly StrategyParam<decimal> _supertrendFactor;
-	private readonly StrategyParam<int> _cooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<int> _pFastMaLength;
+	private readonly StrategyParam<int> _pBbLength;
+	private readonly StrategyParam<int> _pSupertrendPeriod;
+	private readonly StrategyParam<decimal> _pSupertrendFactor;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private readonly StrategyParam<decimal> _pMaRatio;
+	private readonly StrategyParam<decimal> _pBbWidth;
+	private SimpleMovingAverage _fast, _slow, _mean;
+	private StandardDeviation _deviation;
+	private SuperTrend _trend;
+	private decimal? _previousDifference;
+	private int _cooldown;
+	private int _barIndex;
+	private int _entryIndex;
+	private decimal _peak;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	private SimpleMovingAverage _fastMa;
-	private SimpleMovingAverage _slowMa;
-	private BollingerBands _bb;
-	private SuperTrend _supertrend;
-
-	private decimal _prevFast;
-	private decimal _prevSlow;
-	private bool _hasPrev;
-	private int _cooldownRemaining;
-
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	public int FastMaLength
-	{
-		get => _fastMaLength.Value;
-		set => _fastMaLength.Value = value;
-	}
-
-	public int SlowMaLength
-	{
-		get => _slowMaLength.Value;
-		set => _slowMaLength.Value = value;
-	}
-
-	public int BbLength
-	{
-		get => _bbLength.Value;
-		set => _bbLength.Value = value;
-	}
-
-	public int SupertrendPeriod
-	{
-		get => _supertrendPeriod.Value;
-		set => _supertrendPeriod.Value = value;
-	}
-
-	public decimal SupertrendFactor
-	{
-		get => _supertrendFactor.Value;
-		set => _supertrendFactor.Value = value;
-	}
-
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
+	/// <summary>Initializes the strategy parameters.</summary>
 	public MaBbSupertrendStrategy()
 	{
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(30).TimeFrame())
-			.SetDisplay("Candle Type", "Type of candles to use", "General");
-
-		_fastMaLength = Param(nameof(FastMaLength), 20)
-			.SetGreaterThanZero()
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(30).TimeFrame()).SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pFastMaLength = Param(nameof(FastMaLength), 89).SetGreaterThanZero()
 			.SetDisplay("Fast MA Length", "Fast SMA period", "MA");
-
-		_slowMaLength = Param(nameof(SlowMaLength), 50)
-			.SetGreaterThanZero()
-			.SetDisplay("Slow MA Length", "Slow SMA period", "MA");
-
-		_bbLength = Param(nameof(BbLength), 20)
-			.SetGreaterThanZero()
+		_pBbLength = Param(nameof(BbLength), 30).SetGreaterThanZero()
 			.SetDisplay("BB Length", "Bollinger Bands period", "Bollinger");
-
-		_supertrendPeriod = Param(nameof(SupertrendPeriod), 20)
-			.SetGreaterThanZero()
+		_pSupertrendPeriod = Param(nameof(SupertrendPeriod), 20).SetGreaterThanZero()
 			.SetDisplay("SuperTrend Period", "ATR period for SuperTrend", "SuperTrend");
+		_pSupertrendFactor = Param(nameof(SupertrendFactor), 4m).SetDisplay("SuperTrend Factor", "ATR multiplier for SuperTrend", "SuperTrend");
+		_pCooldownBars = Param(nameof(CooldownBars), 10).SetDisplay("Cooldown Bars", "Bars between trades", "Risk");
+		_pMaRatio = Param(nameof(MaRatio), 1.08m).SetDisplay("Ma Ratio", "Ma Ratio", "Strategy");
+		_pBbWidth = Param(nameof(BbWidth), 3m).SetDisplay("Bb Width", "Bb Width", "Strategy");
+		OrderRegistering += order => _pendingOrder = order;
+	}
 
-		_supertrendFactor = Param(nameof(SupertrendFactor), 4m)
-			.SetDisplay("SuperTrend Factor", "ATR multiplier for SuperTrend", "SuperTrend");
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
 
-		_cooldownBars = Param(nameof(CooldownBars), 10)
-			.SetDisplay("Cooldown Bars", "Bars between trades", "Risk");
+	/// <summary>Fast Ma Length.</summary>
+	public int FastMaLength
+	{
+		get => _pFastMaLength.Value;
+		set => _pFastMaLength.Value = value;
+	}
+
+	/// <summary>Bb Length.</summary>
+	public int BbLength
+	{
+		get => _pBbLength.Value;
+		set => _pBbLength.Value = value;
+	}
+
+	/// <summary>Supertrend Period.</summary>
+	public int SupertrendPeriod
+	{
+		get => _pSupertrendPeriod.Value;
+		set => _pSupertrendPeriod.Value = value;
+	}
+
+	/// <summary>Supertrend Factor.</summary>
+	public decimal SupertrendFactor
+	{
+		get => _pSupertrendFactor.Value;
+		set => _pSupertrendFactor.Value = value;
+	}
+
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
+	}
+
+	/// <summary>Ma Ratio.</summary>
+	public decimal MaRatio
+	{
+		get => _pMaRatio.Value;
+		set => _pMaRatio.Value = value;
+	}
+
+	/// <summary>Bb Width.</summary>
+	public decimal BbWidth
+	{
+		get => _pBbWidth.Value;
+		set => _pBbWidth.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-		=> [(Security, CandleType)];
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
+		ResetState();
+	}
 
-		_fastMa = null;
-		_slowMa = null;
-		_bb = null;
-		_supertrend = null;
-		_prevFast = 0;
-		_prevSlow = 0;
-		_hasPrev = false;
-		_cooldownRemaining = 0;
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_cooldown = 0;
+		_barIndex = -1;
+		_entryIndex = -1;
+		_peak = 0m;
+		_previousDifference = null;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		_fastMa = new SimpleMovingAverage { Length = FastMaLength };
-		_slowMa = new SimpleMovingAverage { Length = SlowMaLength };
-		_bb = new BollingerBands { Length = BbLength, Width = 2m };
-		_supertrend = new SuperTrend { Length = SupertrendPeriod, Multiplier = SupertrendFactor };
-
+		ResetState();
+		if (MaRatio <= 1m)
+			throw new InvalidOperationException("The slow-to-fast MA ratio must exceed one.");
+		_fast = new SimpleMovingAverage { Length = FastMaLength };
+		_slow = new SimpleMovingAverage { Length = (int)Math.Round(FastMaLength * MaRatio, MidpointRounding.AwayFromZero) };
+		_mean = new SimpleMovingAverage { Length = BbLength };
+		_deviation = new StandardDeviation { Length = BbLength };
+		_trend = new SuperTrend { Length = SupertrendPeriod, Multiplier = SupertrendFactor };
+		if (CooldownBars < 0)
+			throw new InvalidOperationException("The cooldown cannot be negative.");
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.BindEx(_fastMa, _slowMa, _bb, _supertrend, OnProcess)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _fastMa);
-			DrawIndicator(area, _slowMa);
-			DrawIndicator(area, _bb);
 			DrawOwnTrades(area);
+			Plot(area, _fast);
+			Plot(area, _slow);
+			Plot(area, _trend);
 		}
 	}
 
-	private void OnProcess(ICandleMessage candle, IIndicatorValue fastVal, IIndicatorValue slowVal, IIndicatorValue bbVal, IIndicatorValue stVal)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		if (!_fastMa.IsFormed || !_slowMa.IsFormed || !_bb.IsFormed || !_supertrend.IsFormed)
-			return;
-
-		if (fastVal.IsEmpty || slowVal.IsEmpty || bbVal.IsEmpty || stVal.IsEmpty)
-			return;
-
-		var fast = fastVal.ToDecimal();
-		var slow = slowVal.ToDecimal();
-
-		var bb = (BollingerBandsValue)bbVal;
-		if (bb.UpBand is not decimal upper || bb.LowBand is not decimal lower)
-			return;
-
-		var stTyped = (SuperTrendIndicatorValue)stVal;
-		var uptrend = stTyped.IsUpTrend;
-
-		if (!IsFormedAndOnlineAndAllowTrading())
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
 		{
-			_prevFast = fast;
-			_prevSlow = slow;
-			_hasPrev = true;
-			return;
-		}
-
-		if (!_hasPrev)
-		{
-			_prevFast = fast;
-			_prevSlow = slow;
-			_hasPrev = true;
-			return;
-		}
-
-		if (_cooldownRemaining > 0)
-		{
-			_cooldownRemaining--;
-			_prevFast = fast;
-			_prevSlow = slow;
-			return;
-		}
-
-		var crossUp = _prevFast <= _prevSlow && fast > slow;
-		var crossDown = _prevFast >= _prevSlow && fast < slow;
-
-		// Entry long: MA cross up + SuperTrend uptrend
-		if (crossUp && uptrend && Position <= 0)
-		{
-			if (Position < 0)
-				BuyMarket(Math.Abs(Position));
-			BuyMarket(Volume);
-			_cooldownRemaining = CooldownBars;
-		}
-		// Entry short: MA cross down + SuperTrend downtrend
-		else if (crossDown && !uptrend && Position >= 0)
-		{
-			if (Position > 0)
-				SellMarket(Math.Abs(Position));
-			SellMarket(Volume);
-			_cooldownRemaining = CooldownBars;
-		}
-		// Exit long: price reaches upper BB or SuperTrend flips
-		else if (Position > 0 && (candle.ClosePrice >= upper || !uptrend))
-		{
-			SellMarket(Math.Abs(Position));
-			_cooldownRemaining = CooldownBars;
-		}
-		// Exit short: price reaches lower BB or SuperTrend flips
-		else if (Position < 0 && (candle.ClosePrice <= lower || uptrend))
-		{
-			BuyMarket(Math.Abs(Position));
-			_cooldownRemaining = CooldownBars;
-		}
-
-		_prevFast = fast;
-		_prevSlow = slow;
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
 	}
+
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		_barIndex++;
+		var fast = CandleValue(_fast, candle);
+		var slow = CandleValue(_slow, candle);
+		var mean = CandleValue(_mean, candle);
+		var width = CandleValue(_deviation, candle) * BbWidth;
+		var trend = (SuperTrendIndicatorValue)_trend.Process(candle);
+		var previous = _previousDifference;
+		_previousDifference = _slow.IsFormed ? fast - slow : null;
+		if (previous is null || !_mean.IsFormed || !_trend.IsFormed)
+			return;
+		var line = trend.ToDecimal();
+		var isBuy = previous <= 0m && fast > slow && candle.ClosePrice > line;
+		var isSell = previous >= 0m && fast < slow && candle.ClosePrice < line;
+		if (_cooldown > 0)
+			_cooldown--;
+		var canEnter = _cooldown == 0;
+		if (!CanTrade)
+			return;
+		if (Position > 0m)
+			_peak = Math.Max(_peak, candle.ClosePrice);
+		var expired = false;
+		decimal? target = null;
+		if (Position > 0m && (candle.HighPrice >= mean + width || !trend.IsUpTrend || expired || isSell))
+			target = 0m;
+		if (Position < 0m && (candle.LowPrice <= mean - width || trend.IsUpTrend || expired || isBuy))
+			target = 0m;
+		if (canEnter)
+		{
+			if (isBuy && Position <= 0m)
+				target = Volume;
+			else if (isSell && Position >= 0m)
+				target = -Volume;
+		}
+		if (target is decimal next && next != Position)
+		{
+			ApplyTarget(next);
+			if (next != 0m)
+			{
+				_entryIndex = _barIndex;
+				_peak = candle.ClosePrice;
+
+			}
+			_cooldown = CooldownBars;
+		}
+	}
+
 }

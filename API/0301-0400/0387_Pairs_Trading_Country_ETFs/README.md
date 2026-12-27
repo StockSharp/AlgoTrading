@@ -2,14 +2,38 @@
 
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-This mean-reversion strategy trades a pair of country ETFs based on the z-score of their price ratio. When the ratio deviates beyond a threshold the system enters a long/short position expecting the spread to revert toward its average.
+## Trading rules
 
-The price ratio is tracked with a rolling window and positions are closed when the z-score crosses the exit level.
+```text
+ratio = price_1 / price_2; z = (ratio - SMA(ratio, WindowLength)) / SD_population(ratio, WindowLength)
+z <= -EntryThreshold => L1 + S2; z >= EntryThreshold => S1 + L2
+X_pair: long_ratio AND z >= -ExitThreshold; short_ratio AND z <= ExitThreshold
+X_pair: sum(position_i * (price_i - actual_average_entry_i)) <= -sum(abs(position_i) * actual_average_entry_i) * StopLoss / 100
+budget_per_leg = Capital / 2; each pair exit closes both actual holdings
+```
 
-## Details
+Every distinct input must have a finished candle with the same opening timestamp. C_d denotes the last close of an earlier UTC date; the current date is excluded from price-history scores. Rank ties use security IDs. Capital is a fixed gross budget in the common quote currency; supply prices in USD-compatible units for MinTradeUsd. Targets round down to native volume steps. Small adjustments are skipped, full liquidation is allowed below MinTradeUsd, and sells precede buys. Actual fills and all pending legs are tracked before further submissions.
 
-- **Universe**: exactly two country ETFs.
-- **Signal**: z-score of rolling price ratio exceeding `EntryZ`.
-- **Exit**: close when z-score reverts to `ExitZ`.
-- **Data**: daily candles, 60-day window by default.
-- **Risk control**: orders skipped if trade value below `MinTradeUsd`.
+After a signal order, CooldownBars blocks new entries for that many subsequent formed samples. Signal exits and native protection remain active during the pause.
+
+`C_d[-n]` is the close n observed daily sessions before C_d. Ranking uses only earlier dates. `crosses above/below` compares the current and previous formed values. Equal values alone do not signal a crossover.
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| `Security2Id` | `TONUSDT@BNBFT` |
+| `WindowLength` | `24` |
+| `EntryThreshold` | `1.4` |
+| `ExitThreshold` | `0.35` |
+| `CooldownBars` | `8` |
+| `StopLoss` | `3` |
+| `CandleType` | `4 h` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Inputs and execution
+
+[C#](CS/PairsTradingCountryETFsStrategy.cs) · [Python](PY/pairs_trading_country_etfs_strategy.py)
+
+These are executable trading rules, not a claim of profitability. Calendar tests move whole packaged BTC/TON candles onto explicit dates to verify mechanics; they do not represent historical stock, fund, currency, commodity or earnings returns.

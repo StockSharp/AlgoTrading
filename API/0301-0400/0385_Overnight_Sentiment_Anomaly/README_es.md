@@ -1,14 +1,36 @@
 # Estrategia de Anomalía de Sentimiento Nocturno
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Esta estrategia opera un ETF de renta variable solo de noche cuando un indicador de sentimiento externo señala un optimismo extremo. Al cierre se compra el ETF si el indicador supera un umbral y se vende a la mañana siguiente, buscando la deriva nocturna asociada con el sentimiento positivo.
+## Reglas de negociación
 
-No se utilizan datos intradía; el algoritmo reacciona a los valores de sentimiento al final del día y coloca órdenes de mercado al cierre y a la apertura del día siguiente.
+```text
+L: SessionClose <= close_time < SessionClose + CandleType AND published_sentiment > EntryThreshold
+X_L: next_session_date AND close_time >= SessionOpen; target = Volume
+PublishedAt <= actual_candle_close; actual_candle_close - PublishedAt <= MaxAge; Sentiment in [-1, 1]
+```
 
-## Detalles
+`C_d[-n]` es el cierre n sesiones diarias observadas antes de C_d. El ranking solo usa fechas anteriores. `crosses above/below` compara valores formados actuales y anteriores; la igualdad por sí sola no es un cruce.
 
-- **Instrumento**: ETF de renta variable y serie de datos de sentimiento.
-- **Señal**: valor de sentimiento por encima del `Threshold` configurable.
-- **Período de tenencia**: cierre del mercado hasta la apertura del día siguiente.
-- **Posicionamiento**: largo cuando el sentimiento es alto, de lo contrario sin posición.
-- **Control de riesgo**: orden omitida cuando el valor de la operación está por debajo de `MinTradeUsd`.
+## Parámetros predeterminados
+
+| Parámetro | Predeterminado |
+|---|---|
+| `EntryThreshold` | `0.4` |
+| `CandleType` | `4 h` |
+| `SignalHistoryFile` | `null` — Ruta obligatoria |
+| `MaxAge` | `1 d` |
+| `SessionOpen` | `9 h` |
+| `SessionClose` | `16 h` |
+
+## Datos y ejecución
+
+```csv
+PublishedAt,SecurityId,Sentiment
+```
+
+SignalHistoryFile es obligatorio y usa la cabecera inferior. Sentiment pertenece a [-1,1], PublishedAt usa UTC .NET O y se rechazan publicaciones duplicadas. Al cierre se toma el último valor ya publicado y con edad máxima MaxAge. Si supera EntryThreshold se compra una vez por fecha y se liquida la posición real en la primera vela terminada tras SessionOpen de un día laborable posterior. Una posición del viernes puede pasar el fin de semana. No hay stop ni objetivo separados.
+
+[C#](CS/OvernightSentimentAnomalyStrategy.cs) · [Python](PY/overnight_sentiment_anomaly_strategy.py)
+
+Son reglas ejecutables, no una promesa de rentabilidad. Las pruebas de calendario trasladan velas completas del archivo BTC/TON a fechas explícitas para validar la mecánica; no representan rendimientos históricos de acciones, fondos, divisas, materias primas ni anuncios.

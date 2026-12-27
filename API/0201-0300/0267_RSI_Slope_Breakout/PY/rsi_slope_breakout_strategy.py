@@ -1,229 +1,166 @@
 import clr
 
 clr.AddReference("StockSharp.Messages")
+clr.AddReference("StockSharp.BusinessEntities")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
 
-from System import TimeSpan, Math
-from StockSharp.Messages import DataType, CandleStates, Unit, UnitTypes
+from System import DateTime, DateTimeKind, TimeSpan, Decimal, Math, ValueTuple, InvalidOperationException
+from System.Globalization import CultureInfo
+from StockSharp.Messages import DataType, CandleStates, OrderStates, Unit, UnitTypes, Level1Fields
+from StockSharp.BusinessEntities import Security, Subscription
 from StockSharp.Algo.Indicators import RelativeStrengthIndex
 from StockSharp.Algo.Strategies import Strategy
-from datatype_extensions import *
+from indicator_extensions import process_candle, process_float, to_decimal
+
 
 class rsi_slope_breakout_strategy(Strategy):
-    """
-    Strategy based on RSI (Relative Strength Index) Slope breakout
-    Enters positions when the slope of RSI exceeds average slope plus a multiple of standard deviation
-    """
-
     def __init__(self):
         super(rsi_slope_breakout_strategy, self).__init__()
-
-        # Initialize strategy parameters
-        self._rsiPeriod = self.Param("RsiPeriod", 14) \
-            .SetGreaterThanZero() \
-            .SetDisplay("RSI Period", "Period for RSI indicator", "Indicator Parameters") \
-            .SetCanOptimize(True) \
-            .SetOptimize(7, 21, 7)
-
-        self._lookbackPeriod = self.Param("LookbackPeriod", 20) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Lookback Period", "Period for slope statistics calculation", "Strategy Parameters") \
-            .SetCanOptimize(True) \
-            .SetOptimize(10, 50, 5)
-
-        self._deviationMultiplier = self.Param("DeviationMultiplier", 2.0) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Deviation Multiplier", "Standard deviation multiplier for breakout detection", "Strategy Parameters") \
-            .SetCanOptimize(True) \
-            .SetOptimize(1.0, 3.0, 0.5)
-
-        self._stopLossPercent = self.Param("StopLossPercent", 2.0) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Stop Loss %", "Stop loss percentage", "Risk Management")
-
-        self._candleType = self.Param("CandleType", tf(5)) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-
-        # Indicators and state variables
-        self._rsi = None
-        self._prevRsiValue = 0.0
-        self._currentSlope = 0.0
-        self._avgSlope = 0.0
-        self._stdDevSlope = 0.0
-        self._slopes = []
-        self._currentIndex = 0
-        self._isInitialized = False
+        self._pRsiPeriod = self.Param("RsiPeriod", 14).SetDisplay("Rsi Period", "Rsi Period", "Strategy")
+        self._pLookbackPeriod = self.Param("LookbackPeriod", 20).SetDisplay("Lookback Period", "Lookback Period", "Strategy")
+        self._pDeviationMultiplier = self.Param("DeviationMultiplier", 2.0).SetDisplay("Deviation Multiplier", "Deviation Multiplier", "Strategy")
+        self._pStopLossPercent = self.Param("StopLossPercent", 2.0).SetDisplay("Stop Loss Percent", "Stop Loss Percent", "Strategy")
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._reset_state()
+        self.OrderRegistering += self._record_pending
 
     @property
     def RsiPeriod(self):
-        """RSI period"""
-        return self._rsiPeriod.Value
+        return self._pRsiPeriod.Value
 
     @RsiPeriod.setter
     def RsiPeriod(self, value):
-        self._rsiPeriod.Value = value
+        self._pRsiPeriod.Value = value
 
     @property
     def LookbackPeriod(self):
-        """Lookback period for slope statistics calculation"""
-        return self._lookbackPeriod.Value
+        return self._pLookbackPeriod.Value
 
     @LookbackPeriod.setter
     def LookbackPeriod(self, value):
-        self._lookbackPeriod.Value = value
+        self._pLookbackPeriod.Value = value
 
     @property
     def DeviationMultiplier(self):
-        """Standard deviation multiplier for breakout detection"""
-        return self._deviationMultiplier.Value
+        return float(self._pDeviationMultiplier.Value)
 
     @DeviationMultiplier.setter
     def DeviationMultiplier(self, value):
-        self._deviationMultiplier.Value = value
-
-    @property
-    def CandleType(self):
-        """Candle type"""
-        return self._candleType.Value
-
-    @CandleType.setter
-    def CandleType(self, value):
-        self._candleType.Value = value
+        self._pDeviationMultiplier.Value = value
 
     @property
     def StopLossPercent(self):
-        """Stop loss percentage"""
-        return self._stopLossPercent.Value
+        return float(self._pStopLossPercent.Value)
 
     @StopLossPercent.setter
     def StopLossPercent(self, value):
-        self._stopLossPercent.Value = value
+        self._pStopLossPercent.Value = value
 
+    @property
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    def GetWorkingSecurities(self):
+        return [] if self.Security is None else [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._samples = []
+        self._previous_value = None
 
     def OnReseted(self):
-        """
-        Resets internal state when strategy is reset.
-        """
         super(rsi_slope_breakout_strategy, self).OnReseted()
-        self._prevRsiValue = 0
-        self._currentSlope = 0
-        self._avgSlope = 0
-        self._stdDevSlope = 0
-        self._slopes = [0.0] * self.LookbackPeriod
-        self._currentIndex = 0
-        self._isInitialized = False
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(rsi_slope_breakout_strategy, self).OnStarted2(time)
-
+        self._reset_state()
         self._rsi = RelativeStrengthIndex()
         self._rsi.Length = self.RsiPeriod
-
-        self._slopes = [0.0] * self.LookbackPeriod
-
         subscription = self.SubscribeCandles(self.CandleType)
-        subscription.Bind(self._rsi, self.ProcessCandle).Start()
-
-        # Setup chart visualization if available
+        subscription.Bind(self._process_candle).Start()
+        self.StartProtection(Unit(0, UnitTypes.Absolute), Unit(Decimal(self.StopLossPercent), UnitTypes.Percent), useMarketOrders=True, isLocalStop=True)
+        for field in (Level1Fields.BestBidPrice, Level1Fields.BestAskPrice):
+            quote = Subscription(DataType.Level1, self.Security)
+            quote.MarketData.BuildField = field
+            self.SubscribeLevel1(quote).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, self._rsi)
             self.DrawOwnTrades(area)
+            self._plot(self.CreateChartArea(), self._rsi)
 
-        # Set up position protection
-        self.StartProtection(
-            takeProfit=None,
-            stopLoss=Unit(self.StopLossPercent, UnitTypes.Percent)
-        )
-    def ProcessCandle(self, candle, rsi_value):
-        # Skip unfinished candles
-        if candle.State != CandleStates.Finished:
+    def _plot(self, area, indicator):
+        element = self.DrawIndicator(area, indicator)
+
+        def draw(_, value):
+            data = area.Chart.CreateData()
+            data.Group(value.Time).Add(element, value)
+            area.Chart.Draw(data)
+
+        indicator.Changed += draw
+
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-
-        # Check if indicator is formed
+        self._last_time = candle.OpenTime
+        indicator_value = self._candle_value(self._rsi, candle)
         if not self._rsi.IsFormed:
             return
-
-        # Initialize on first valid value
-        if not self._isInitialized:
-            self._prevRsiValue = rsi_value
-            self._isInitialized = True
+        previous = self._previous_value
+        self._previous_value = indicator_value
+        if previous is None:
             return
-
-        # Calculate current RSI slope (difference between current and previous RSI values)
-        self._currentSlope = rsi_value - self._prevRsiValue
-
-        # Store slope in array and update index
-        self._slopes[self._currentIndex] = self._currentSlope
-        self._currentIndex = (self._currentIndex + 1) % self.LookbackPeriod
-
-        # Calculate statistics once we have enough data
-        if not self.IsFormedAndOnlineAndAllowTrading():
-            self._prevRsiValue = rsi_value
+        value = indicator_value-previous
+        self._samples.append(value)
+        if len(self._samples) > self.LookbackPeriod:
+            self._samples.pop(0)
+        if len(self._samples) < self.LookbackPeriod:
             return
+        mean = sum(self._samples)/len(self._samples)
+        sd = Math.Sqrt(sum((v-mean)**2 for v in self._samples)/len(self._samples))
+        lower, upper = mean-self.DeviationMultiplier*sd, mean+self.DeviationMultiplier*sd
+        if not self._can_trade:
+            return
+        if self.Position != 0:
+            if value <= mean if self.Position > 0 else value >= mean:
+                self._apply_target(0)
+            return
+        if sd <= 0:
+            return
+        side = 1 if value > 0 and value > upper else -1 if value < 0 and value < lower else 0
+        if side == 0:
+            return
+        self._apply_target(self.Volume if side > 0 else Decimal.Negate(self.Volume))
 
-        self.CalculateStatistics()
-
-        # Trading logic
-        if abs(self._avgSlope) > 0:  # Avoid division by zero
-            # Long signal: RSI slope exceeds average + k*stddev (slope is positive and we don't have a long position)
-            if self._currentSlope > 0 and \
-                    self._currentSlope > self._avgSlope + self.DeviationMultiplier * self._stdDevSlope and \
-                    self.Position <= 0:
-                # Cancel existing orders
-                self.CancelActiveOrders()
-
-                # Enter long position
-                volume = self.Volume + Math.Abs(self.Position)
-                self.BuyMarket(volume)
-
-                self.LogInfo(f"Long signal: RSI Slope {self._currentSlope} > Avg {self._avgSlope} + {self.DeviationMultiplier}*StdDev {self._stdDevSlope}")
-            # Short signal: RSI slope exceeds average + k*stddev in negative direction (slope is negative and we don't have a short position)
-            elif self._currentSlope < 0 and \
-                    self._currentSlope < self._avgSlope - self.DeviationMultiplier * self._stdDevSlope and \
-                    self.Position >= 0:
-                # Cancel existing orders
-                self.CancelActiveOrders()
-
-                # Enter short position
-                volume = self.Volume + Math.Abs(self.Position)
-                self.SellMarket(volume)
-
-                self.LogInfo(f"Short signal: RSI Slope {self._currentSlope} < Avg {self._avgSlope} - {self.DeviationMultiplier}*StdDev {self._stdDevSlope}")
-
-            # Exit conditions - when slope returns to average
-            if self.Position > 0 and self._currentSlope < self._avgSlope:
-                # Exit long position
-                self.SellMarket(Math.Abs(self.Position))
-                self.LogInfo(f"Exit long: RSI Slope {self._currentSlope} < Avg {self._avgSlope}")
-            elif self.Position < 0 and self._currentSlope > self._avgSlope:
-                # Exit short position
-                self.BuyMarket(Math.Abs(self.Position))
-                self.LogInfo(f"Exit short: RSI Slope {self._currentSlope} > Avg {self._avgSlope}")
-
-        # Store current RSI value for next slope calculation
-        self._prevRsiValue = rsi_value
-
-    def CalculateStatistics(self):
-        # Reset statistics
-        self._avgSlope = 0
-        sumSquaredDiffs = 0
-
-        # Calculate average slope
-        for i in range(self.LookbackPeriod):
-            self._avgSlope += self._slopes[i]
-        self._avgSlope /= self.LookbackPeriod
-
-        # Calculate standard deviation of slopes
-        for i in range(self.LookbackPeriod):
-            diff = self._slopes[i] - self._avgSlope
-            sumSquaredDiffs += diff * diff
-
-        self._stdDevSlope = Math.Sqrt(sumSquaredDiffs / self.LookbackPeriod)
+    def _record_pending(self, order):
+        self._pending_order = order
 
     def CreateClone(self):
-        """!! REQUIRED!! Creates a new instance of the strategy."""
         return rsi_slope_breakout_strategy()

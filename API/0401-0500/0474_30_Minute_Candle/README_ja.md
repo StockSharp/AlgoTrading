@@ -1,4 +1,5 @@
 # 30分足戦略
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
 
 このアプローチは、現在の 30 分足の始値を前のローソク足の終値と比較します。
@@ -6,25 +7,35 @@
 すでにロングを保有している状態で次のローソク足が前の終値より低く始まった場合、戦略はショートポジションに転換します。
 すべての建玉は現在のローソク足が終わる 1 分前に決済されます。
 
-## 詳細
+## 売買ルール
 
-- **エントリー条件**:
-  - **ロング**: 現在のローソク足の始値 > 前のローソク足の終値。
-  - **ショート**: ロングを保有している状態で現在のローソク足の始値 < 前のローソク足の終値。
-- **ロング/ショート**: 両方向。
-- **エグジット条件**:
-  - ローソク足が閉じる 1 分前にすべてのポジションを決済する。
-- **ストップ**: なし。
-- **デフォルト値**:
-  - `CandleType` = TimeSpan.FromMinutes(30).TimeFrame().
-- **フィルター**:
-  - カテゴリ: モメンタム
-  - 方向: 両方
-  - インジケーター: Price action
-  - ストップ: いいえ
-  - 複雑さ: 基本
-  - 時間軸: イントラデイ
-  - 季節性: いいえ
-  - ニューラルネットワーク: いいえ
-  - ダイバージェンス: いいえ
-  - リスクレベル: 中
+以下の式が新規建て、決済、建玉管理の規則を定義します。パラメーター名は両実装の公開設定に対応します。
+
+C、O、H、L、V は確定足の終値、始値、高値、安値、出来高です。L / S は買い / 売りの新規建て、X_L / X_S は対応する建玉の全決済です。E は実際の平均約定建値です。
+
+```text
+decision := first_available_minute(new_window)
+L := O>previous_complete_window.C && position<=0
+S := O<previous_complete_window.C && position>0
+required_inputs := {CandleType, 1_minute}
+deadline := window.end-CloseBefore
+current_market_time>=deadline => target=0
+```
+
+## データと約定
+
+シグナルは確定足と形成済み履歴を使用します。注文数量は実際の約定建玉から求め、全反転には既存建玉の決済を含めます。銘柄の数量制限と数量刻みを守ります。
+
+公開された売り規則は既存の買い建玉を必要とします。足の終了前に予定どおり決済した後、下窓だけでゼロ建玉から新規売りは行いません。
+
+## 既定のパラメーター
+
+| パラメーター | 既定値 |
+|---|---|
+| CandleType | 30 min |
+| CloseBefore | 1 min |
+
+## ソースコード
+
+- [C#](CS/ThirtyMinuteCandleStrategy.cs)
+- [Python](PY/thirty_minute_candle_strategy.py)

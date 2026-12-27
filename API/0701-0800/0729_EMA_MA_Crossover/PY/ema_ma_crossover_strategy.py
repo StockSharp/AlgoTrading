@@ -1,79 +1,145 @@
 import clr
 
-clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
-clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.Algo.Indicators")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan
-from StockSharp.Messages import DataType, CandleStates
-from StockSharp.Algo.Indicators import ExponentialMovingAverage
+from System import DateTime, DateTimeKind, TimeSpan, DayOfWeek, Decimal, Math, Convert, InvalidOperationException, Nullable, Array, UInt32, ValueTuple
+from System.Globalization import CultureInfo
+from StockSharp.Messages import DataType, CandleStates, OrderStates, Unit, UnitTypes, Sides
 from StockSharp.Algo.Strategies import Strategy
+from StockSharp.BusinessEntities import Security
+from StockSharp.Algo.Indicators import ExponentialMovingAverage, DecimalIndicatorValue, CandleIndicatorValue
 
 class ema_ma_crossover_strategy(Strategy):
-    """
-    EMA crossover strategy.
-    Uses fast and slow EMA to generate entry/exit signals.
-    """
+    """EMA MA Crossover trading rules."""
 
     def __init__(self):
         super(ema_ma_crossover_strategy, self).__init__()
-        self._fast_ema_period = self.Param("FastEmaPeriod", 120) \
-            .SetDisplay("Fast EMA", "Fast EMA period", "Indicators")
-        self._slow_ema_period = self.Param("SlowEmaPeriod", 450) \
-            .SetDisplay("Slow EMA", "Slow EMA period", "Indicators")
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(1))) \
-            .SetDisplay("Candle Type", "Candle type for strategy", "General")
-
-        self._prev_fast_ema = 0.0
-        self._prev_slow_ema = 0.0
+        self._settings = {}
+        self._settings["CandleType"] = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(1))).SetDisplay("CandleType", "Finished source candle interval.", "Parameters")
+        self._settings["MaLength"] = self.Param("MaLength", 20).SetDisplay("MaLength", "MaLength calculation length.", "Parameters")
+        self._settings["EmaLength"] = self.Param("EmaLength", 10).SetDisplay("EmaLength", "EmaLength calculation length.", "Parameters")
+        self._last_time = DateTime.MinValue
+        self._pending = None
+        self.OrderRegistering += self._remember_order
+        self._previous_difference = None
+        self._price_area = None
+        self._indicators = {}
+        self._windows = {}
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def CandleType(self):
+        return self._settings["CandleType"].Value
 
+    @CandleType.setter
+    def CandleType(self, value):
+        self._settings["CandleType"].Value = value
+
+    @property
+    def MaLength(self):
+        return self._settings["MaLength"].Value
+
+    @MaLength.setter
+    def MaLength(self, value):
+        self._settings["MaLength"].Value = value
+
+    @property
+    def EmaLength(self):
+        return self._settings["EmaLength"].Value
+
+    @EmaLength.setter
+    def EmaLength(self, value):
+        self._settings["EmaLength"].Value = value
+
+    def _remember_order(self, order):
+        self._pending = order
+
+    def GetWorkingSecurities(self):
+        return [ValueTuple[Security, DataType](self.Security, self.CandleType)]
 
     def OnReseted(self):
         super(ema_ma_crossover_strategy, self).OnReseted()
-        self._prev_fast_ema = 0.0
-        self._prev_slow_ema = 0.0
+        self._last_time = DateTime.MinValue
+        self._pending = None
+        self._previous_difference = None
+        self._price_area = None
+        self._indicators = {}
+        self._windows = {}
+
     def OnStarted2(self, time):
+        if not isinstance(self.CandleType.Arg, TimeSpan) or self.CandleType.Arg <= TimeSpan.Zero or min(self.MaLength, self.EmaLength) < 1:
+            raise InvalidOperationException("A positive time-frame interval and valid strategy parameters are required.")
+
         super(ema_ma_crossover_strategy, self).OnStarted2(time)
 
-        fast_ema = ExponentialMovingAverage()
-        fast_ema.Length = self._fast_ema_period.Value
-        slow_ema = ExponentialMovingAverage()
-        slow_ema.Length = self._slow_ema_period.Value
-
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.Bind(fast_ema, slow_ema, self.on_process).Start()
-
-        area = self.CreateChartArea()
+        candles = self.SubscribeCandles(self.CandleType)
+        candles.Bind(self._process).Start()
+        area = self._price_area = self.CreateChartArea()
         if area is not None:
-            self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, fast_ema)
-            self.DrawIndicator(area, slow_ema)
+            self.DrawCandles(area, candles)
             self.DrawOwnTrades(area)
 
-    def on_process(self, candle, fast_val, slow_val):
-        if candle.State != CandleStates.Finished:
+    def _process(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
+        self._last_time = candle.OpenTime
+        ma = self._mean("price", self.MaLength, candle.ClosePrice)
+        if ma is None: return
+        ema = self._ema("ma", self.EmaLength, ma, candle.OpenTime)
+        if ema is None: return
+        difference = ema - ma; before = self._previous_difference; self._previous_difference = difference
+        if not self._can_trade() or before is None: return
+        if before >= 0 and difference < 0 and self.Position <= 0: self._move_to(self.Volume)
+        elif before <= 0 and difference > 0 and self.Position >= 0: self._move_to(-self.Volume)
 
-        fast_v = float(fast_val)
-        slow_v = float(slow_val)
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending is None or self._pending.State in (OrderStates.Done, OrderStates.Failed))
 
-        if self._prev_fast_ema == 0.0 or self._prev_slow_ema == 0.0:
-            self._prev_fast_ema = fast_v
-            self._prev_slow_ema = slow_v
-            return
+    def _read(self, indicator, value, time):
+        observation = DecimalIndicatorValue(indicator, value, time)
+        observation.IsFinal = True
+        result = indicator.Process(observation)
+        return result.GetValue[Decimal](None) if indicator.IsFormed and not result.IsEmpty else None
 
-        if self._prev_fast_ema <= self._prev_slow_ema and fast_v > slow_v and self.Position <= 0:
-            self.BuyMarket()
-        elif self._prev_fast_ema >= self._prev_slow_ema and fast_v < slow_v and self.Position >= 0:
-            self.SellMarket()
+    def _move_to(self, target):
+        change = target - self.Position
+        if change > 0:
+            self.BuyMarket(change)
+        elif change < 0:
+            self.SellMarket(-change)
 
-        self._prev_fast_ema = fast_v
-        self._prev_slow_ema = slow_v
+    def _ema(self, key, length, value, time):
+        return self._read(self._indicator(key, ExponentialMovingAverage, length), value, time)
+
+    def _indicator(self, key, kind, length):
+        if key not in self._indicators:
+            indicator = kind()
+            if length is not None: indicator.Length = length
+            self._indicators[key] = indicator
+            if self._price_area is not None and key == "ma":
+                line = self.DrawIndicator(self._price_area, indicator)
+                chart = self._price_area.Chart
+
+                def draw(_, value):
+                    data = chart.CreateData()
+                    data.Group(value.Time).Add(line, value)
+                    chart.Draw(data)
+
+                indicator.Changed += draw
+        return self._indicators[key]
+
+    def _mean(self, key, length, value):
+        values = self._window(key, value, length)
+        return sum(values, Decimal(0)) / Decimal(length) if len(values) == length else None
+
+    def _window(self, key, value, length):
+        values = self._windows.setdefault(key, [])
+        values.append(value)
+        if len(values) > length: values.pop(0)
+        return values
 
     def CreateClone(self):
         return ema_ma_crossover_strategy()

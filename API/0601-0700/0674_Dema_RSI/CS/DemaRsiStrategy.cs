@@ -1,160 +1,196 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Trade strict crossings of RSI computed from a double exponential moving
-/// average (DEMA) and its own SMA, with optional session and point protections.
-/// </summary>
+/// <summary>Dema RSI Strategy with finalized data and explicit inputs.</summary>
 public class DemaRsiStrategy : Strategy
 {
-    private readonly StrategyParam<int> _maLength;
-    private readonly StrategyParam<int> _rsiLength;
-    private readonly StrategyParam<int> _rsiSmoothingLength;
-    private readonly StrategyParam<decimal> _takeProfitPoints;
-    private readonly StrategyParam<decimal> _trailStopPoints;
-    private readonly StrategyParam<bool> _useSession;
-    private readonly StrategyParam<TimeSpan> _sessionStart;
-    private readonly StrategyParam<TimeSpan> _sessionEnd;
-    private readonly StrategyParam<DataType> _candleType;
+	private readonly StrategyParam<DataType> _candleType;
+	private readonly StrategyParam<int> _maLength;
+	private readonly StrategyParam<int> _rsiLength;
+	private readonly StrategyParam<int> _rsiSmoothingLength;
+	private readonly StrategyParam<decimal> _takeProfitPoints;
+	private readonly StrategyParam<decimal> _trailStopPoints;
+	private readonly StrategyParam<bool> _useSession;
+	private readonly StrategyParam<TimeSpan> _sessionStart;
+	private readonly StrategyParam<TimeSpan> _sessionEnd;
+	private DateTime _lastTime;
+	private Order _pending;
+	private ExponentialMovingAverage _ema1, _ema2;
+	private RelativeStrengthIndex _rsi;
+	private SimpleMovingAverage _smooth;
+	private decimal? _previousRsi, _previousSmooth;
 
-    private ExponentialMovingAverage _ema1;
-    private ExponentialMovingAverage _ema2;
-    private RelativeStrengthIndex _rsi;
-    private SimpleMovingAverage _smoothRsi;
-    private decimal? _previousRsi;
-    private decimal? _previousSmooth;
+	/// <summary>Initializes the strategy parameters.</summary>
+	public DemaRsiStrategy()
+	{
+		_candleType = Param<DataType>(nameof(CandleType), TimeSpan.FromMinutes(1).TimeFrame()).SetDisplay(nameof(CandleType), "Finished source candle interval.", "Parameters");
+		_maLength = Param<int>(nameof(MaLength), 20).SetDisplay(nameof(MaLength), "MaLength calculation length.", "Parameters");
+		_rsiLength = Param<int>(nameof(RsiLength), 14).SetDisplay(nameof(RsiLength), "RsiLength calculation length.", "Parameters");
+		_rsiSmoothingLength = Param<int>(nameof(RsiSmoothingLength), 5).SetDisplay(nameof(RsiSmoothingLength), "RsiSmoothingLength calculation length.", "Parameters");
+		_takeProfitPoints = Param<decimal>(nameof(TakeProfitPoints), 0m).SetDisplay(nameof(TakeProfitPoints), "TakeProfitPoints threshold.", "Parameters");
+		_trailStopPoints = Param<decimal>(nameof(TrailStopPoints), 0m).SetDisplay(nameof(TrailStopPoints), "TrailStopPoints threshold.", "Parameters");
+		_useSession = Param<bool>("UseSession", false).SetDisplay("UseSession", "UseSession switch.", "Parameters");
+		_sessionStart = Param<TimeSpan>(nameof(SessionStart), TimeSpan.FromHours(9)).SetDisplay(nameof(SessionStart), "Inclusive UTC session start.", "Parameters");
+		_sessionEnd = Param<TimeSpan>(nameof(SessionEnd), TimeSpan.FromHours(17)).SetDisplay(nameof(SessionEnd), "Exclusive UTC session end.", "Parameters");
+		OrderRegistering += order => _pending = order;
 
-    public int MaLength { get => _maLength.Value; set => _maLength.Value = value; }
-    public int RsiLength { get => _rsiLength.Value; set => _rsiLength.Value = value; }
-    public int RsiSmoothingLength { get => _rsiSmoothingLength.Value; set => _rsiSmoothingLength.Value = value; }
-    public decimal TakeProfitPoints { get => _takeProfitPoints.Value; set => _takeProfitPoints.Value = value; }
-    public decimal TrailStopPoints { get => _trailStopPoints.Value; set => _trailStopPoints.Value = value; }
-    public bool UseSession { get => _useSession.Value; set => _useSession.Value = value; }
-    public TimeSpan SessionStart { get => _sessionStart.Value; set => _sessionStart.Value = value; }
-    public TimeSpan SessionEnd { get => _sessionEnd.Value; set => _sessionEnd.Value = value; }
-    public DataType CandleType { get => _candleType.Value; set => _candleType.Value = value; }
+	}
 
-    public DemaRsiStrategy()
-    {
-        _maLength = Param(nameof(MaLength), 20)
-            .SetGreaterThanZero().SetDisplay("MA Length", "DEMA first/second EMA length", "Indicators");
-        _rsiLength = Param(nameof(RsiLength), 14)
-            .SetGreaterThanZero().SetDisplay("RSI Length", "RSI of DEMA", "Indicators");
-        _rsiSmoothingLength = Param(nameof(RsiSmoothingLength), 5)
-            .SetGreaterThanZero().SetDisplay("RSI Smoothing Length", "SMA of RSI(DEMA)", "Indicators");
-        _takeProfitPoints = Param(nameof(TakeProfitPoints), 0m)
-            .SetRange(0m, 100000m).SetDisplay("Take Profit Points", "Take profit in security price ticks; zero disables", "Risk");
-        _trailStopPoints = Param(nameof(TrailStopPoints), 0m)
-            .SetRange(0m, 100000m).SetDisplay("Trail Stop Points", "Trailing stop in security price ticks; zero disables", "Risk");
-        _useSession = Param(nameof(UseSession), false)
-            .SetDisplay("Use Session", "Restrict signal entries to a time window", "Calendar");
-        _sessionStart = Param(nameof(SessionStart), TimeSpan.FromHours(9))
-            .SetDisplay("Session Start", "Inclusive start of entry session", "Calendar");
-        _sessionEnd = Param(nameof(SessionEnd), TimeSpan.FromHours(17))
-            .SetDisplay("Session End", "Exclusive end of entry session", "Calendar");
-        _candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(1).TimeFrame())
-            .SetDisplay("Candle Type", "Completed candle interval", "General");
-    }
+	/// <summary>Finished source candle interval.</summary>
+	public DataType CandleType
+	{
+		get => _candleType.Value;
+		set => _candleType.Value = value;
+	}
 
-    public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-    {
-        return [(Security, CandleType)];
-    }
+	/// <summary>MaLength calculation length.</summary>
+	public int MaLength
+	{
+		get => _maLength.Value;
+		set => _maLength.Value = value;
+	}
 
-    protected override void OnReseted()
-    {
-        base.OnReseted();
-        _ema1 = null;
-        _ema2 = null;
-        _rsi = null;
-        _smoothRsi = null;
-        _previousRsi = null;
-        _previousSmooth = null;
-    }
+	/// <summary>RsiLength calculation length.</summary>
+	public int RsiLength
+	{
+		get => _rsiLength.Value;
+		set => _rsiLength.Value = value;
+	}
 
-    protected override void OnStarted2(DateTime time)
-    {
-        base.OnStarted2(time);
-        if (SessionStart < TimeSpan.Zero || SessionStart >= TimeSpan.FromDays(1) ||
-            SessionEnd < TimeSpan.Zero || SessionEnd >= TimeSpan.FromDays(1))
-            throw new ArgumentException("Session times must be within one day.");
+	/// <summary>RsiSmoothingLength calculation length.</summary>
+	public int RsiSmoothingLength
+	{
+		get => _rsiSmoothingLength.Value;
+		set => _rsiSmoothingLength.Value = value;
+	}
 
-        _ema1 = new ExponentialMovingAverage { Length = MaLength };
-        _ema2 = new ExponentialMovingAverage { Length = MaLength };
-        _rsi = new RelativeStrengthIndex { Length = RsiLength };
-        _smoothRsi = new SimpleMovingAverage { Length = RsiSmoothingLength };
-        _previousRsi = null;
-        _previousSmooth = null;
+	/// <summary>TakeProfitPoints threshold.</summary>
+	public decimal TakeProfitPoints
+	{
+		get => _takeProfitPoints.Value;
+		set => _takeProfitPoints.Value = value;
+	}
 
-        var subscription = SubscribeCandles(CandleType);
-        subscription.Bind(_ema1, ProcessCandle).Start();
+	/// <summary>TrailStopPoints threshold.</summary>
+	public decimal TrailStopPoints
+	{
+		get => _trailStopPoints.Value;
+		set => _trailStopPoints.Value = value;
+	}
 
-        var area = CreateChartArea();
-        if (area != null)
-        {
-            DrawCandles(area, subscription);
-            DrawIndicator(area, _ema1);
-            DrawOwnTrades(area);
-        }
+	/// <summary>UseSession switch.</summary>
+	public bool IsSessionUsed
+	{
+		get => _useSession.Value;
+		set => _useSession.Value = value;
+	}
 
-        // Protection uses ABSOLUTE price distance in minimum price ticks, not percent.
-        var tick = Security?.PriceStep ?? 0m;
-        if (tick > 0m && (TakeProfitPoints > 0m || TrailStopPoints > 0m))
-        {
-            StartProtection(
-                new Unit(TakeProfitPoints * tick, UnitTypes.Absolute),
-                new Unit(TrailStopPoints * tick, UnitTypes.Absolute),
-                TrailStopPoints > 0m);
-        }
-    }
+	/// <summary>Inclusive UTC session start.</summary>
+	public TimeSpan SessionStart
+	{
+		get => _sessionStart.Value;
+		set => _sessionStart.Value = value;
+	}
 
-    private bool IsInSession(TimeSpan time)
-    {
-        if (!UseSession || SessionStart == SessionEnd)
-            return true;
+	/// <summary>Exclusive UTC session end.</summary>
+	public TimeSpan SessionEnd
+	{
+		get => _sessionEnd.Value;
+		set => _sessionEnd.Value = value;
+	}
 
-        return SessionStart < SessionEnd
-            ? time >= SessionStart && time < SessionEnd
-            : time >= SessionStart || time < SessionEnd;
-    }
+	/// <inheritdoc />
+	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities() => [(Security, CandleType)];
 
-    private void ProcessCandle(ICandleMessage candle, decimal firstEma)
-    {
-        if (candle.State != CandleStates.Finished)
-            return;
+	/// <inheritdoc />
+	protected override void OnReseted()
+	{
+		base.OnReseted();
+		_lastTime = default;
+		_pending = null;
+		_previousRsi = _previousSmooth = null;
+	}
 
-        var secondEma = _ema2.Process(firstEma, candle.OpenTime, true).ToDecimal();
-        var dema = 2m * firstEma - secondEma;
-        var rsiValue = _rsi.Process(dema, candle.OpenTime, true);
-        if (rsiValue.IsEmpty)
-            return;
-        var rsi = rsiValue.ToDecimal();
-        var smoothed = _smoothRsi.Process(rsi, candle.OpenTime, true).ToDecimal();
+	/// <inheritdoc />
+	protected override void OnStarted2(DateTime time)
+	{
+		if (CandleType.Arg is not TimeSpan frame || frame <= TimeSpan.Zero || MaLength < 1 || RsiLength < 1 || RsiSmoothingLength < 1 || TakeProfitPoints < 0m || TrailStopPoints < 0m || SessionStart < TimeSpan.Zero || SessionEnd < TimeSpan.Zero || SessionStart >= TimeSpan.FromDays(1) || SessionEnd >= TimeSpan.FromDays(1))
+			throw new InvalidOperationException("A positive time-frame interval and valid strategy parameters are required.");
+		_ema1 = new ExponentialMovingAverage { Length = MaLength }; _ema2 = new ExponentialMovingAverage { Length = MaLength };
+		_rsi = new RelativeStrengthIndex { Length = RsiLength }; _smooth = new SimpleMovingAverage { Length = RsiSmoothingLength };
+		base.OnStarted2(time);
+		if (Security.PriceStep is > 0m && (TakeProfitPoints > 0m || TrailStopPoints > 0m))
+			StartProtection(new Unit(TakeProfitPoints * Security.PriceStep.Value, UnitTypes.Absolute), new Unit(TrailStopPoints * Security.PriceStep.Value, UnitTypes.Absolute), TrailStopPoints > 0m, useMarketOrders: true);
+		var candles = SubscribeCandles(CandleType);
+		candles.Bind(ProcessCandle).Start();
+		var area = CreateChartArea();
+		if (area is not null)
+		{
+			DrawCandles(area, candles);
+			DrawOwnTrades(area);
+			var pane = CreateChartArea();
+			Plot(pane, _rsi);
+			Plot(pane, _smooth);
+		}
+	}
 
-        var crossUp = _previousRsi is decimal pr && _previousSmooth is decimal ps &&
-            pr <= ps && rsi > smoothed;
-        var crossDown = _previousRsi is decimal qr && _previousSmooth is decimal qs &&
-            qr >= qs && rsi < smoothed;
+	private void Plot(IChartArea area, IIndicator indicator)
+	{
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
+		{
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
+	}
 
-        _previousRsi = rsi;
-        _previousSmooth = smoothed;
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
 
-        if (!_ema1.IsFormed || !_ema2.IsFormed || !_rsi.IsFormed || !_smoothRsi.IsFormed ||
-            !IsFormedAndOnlineAndAllowTrading() || !IsInSession(CurrentTime.TimeOfDay))
-            return;
+		_lastTime = candle.OpenTime;
+		if (Read(_ema1, candle.ClosePrice, candle.OpenTime) is not decimal first) return;
+		if (Read(_ema2, first, candle.OpenTime) is not decimal second) return;
+		if (Read(_rsi, 2m * first - second, candle.OpenTime) is not decimal rsi) return;
+		var smoothed = Read(_smooth, rsi, candle.OpenTime); var oldRsi = _previousRsi; var oldSmooth = _previousSmooth;
+		_previousRsi = rsi; _previousSmooth = smoothed;
+		if (smoothed is not decimal smooth || !CanTrade() || !InSession(CurrentTime.TimeOfDay)) return;
+		if (oldRsi <= oldSmooth && rsi > smooth && Position <= 0m) MoveTo(Volume);
+		else if (oldRsi >= oldSmooth && rsi < smooth && Position >= 0m) MoveTo(-Volume);
+	}
 
-        if (crossUp && Position <= 0m)
-            BuyMarket(Volume + Math.Abs(Position));
-        else if (crossDown && Position >= 0m)
-            SellMarket(Volume + Math.Abs(Position));
-    }
+	private bool CanTrade()
+		=> IsFormedAndOnlineAndAllowTrading() && (_pending is null || _pending.State is OrderStates.Done or OrderStates.Failed);
+
+	private static decimal? Read(IIndicator indicator, decimal value, DateTime time)
+	{
+		var result = indicator.Process(new DecimalIndicatorValue(indicator, value, time) { IsFinal = true });
+		return indicator.IsFormed && !result.IsEmpty ? result.GetValue<decimal>() : null;
+	}
+
+	private void MoveTo(decimal target)
+	{
+		var change = target - Position;
+		if (change > 0m)
+			BuyMarket(change);
+		else if (change < 0m)
+			SellMarket(-change);
+	}
+	private bool InSession(TimeSpan time)
+		=> !IsSessionUsed || SessionStart == SessionEnd || (SessionStart < SessionEnd ? time >= SessionStart && time < SessionEnd : time >= SessionStart || time < SessionEnd);
+
 }

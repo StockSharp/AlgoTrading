@@ -1,71 +1,115 @@
 import clr
 
-clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
-clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.Algo.Indicators")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan
-from StockSharp.Messages import DataType, CandleStates
-from StockSharp.Algo.Indicators import ExponentialMovingAverage
+from System import DateTime, DateTimeKind, TimeSpan, DayOfWeek, Decimal, Math, Convert, InvalidOperationException, Nullable, Array, UInt32
+from System.Globalization import CultureInfo
+from StockSharp.Messages import DataType, CandleStates, OrderStates, Unit, UnitTypes, Sides
 from StockSharp.Algo.Strategies import Strategy
+from StockSharp.BusinessEntities import Security
+from StockSharp.Algo.Indicators import AverageTrueRange, DecimalIndicatorValue, CandleIndicatorValue
 
 class data_chart_strategy(Strategy):
-    """
-    DataChart strategy using EMA crossover.
-    Enters long on golden cross, short on death cross.
-    """
+    """Data Chart Strategy with finalized data and explicit inputs."""
 
     def __init__(self):
         super(data_chart_strategy, self).__init__()
-        self._fast_ema_period = self.Param("FastEmaPeriod", 120)             .SetDisplay("Fast EMA", "Fast EMA period", "Indicators")
-        self._slow_ema_period = self.Param("SlowEmaPeriod", 450)             .SetDisplay("Slow EMA", "Slow EMA period", "Indicators")
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(1)))             .SetDisplay("Candle Type", "Candle type for strategy", "General")
-
-        self._prev_fast_ema = 0.0
-        self._prev_slow_ema = 0.0
+        self._settings = {}
+        self._settings["CandleType"] = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(1))).SetDisplay("CandleType", "Finished source candle interval.", "Parameters")
+        self._settings["DisplacementPeriod"] = self.Param("DisplacementPeriod", 20).SetDisplay("DisplacementPeriod", "DisplacementPeriod calculation length.", "Parameters")
+        self._settings["AtrLength"] = self.Param("AtrLength", 14).SetDisplay("AtrLength", "AtrLength calculation length.", "Parameters")
+        self._settings["MaxSamples"] = self.Param("MaxSamples", 500).SetDisplay("MaxSamples", "MaxSamples calculation length.", "Parameters")
+        self._settings["Normalization"] = self.Param("Normalization", UnitTypes.Percent).SetDisplay("Normalization", "Percent displacement or ATR multiples (Absolute).", "Parameters")
+        self._last_time = DateTime.MinValue; self._atr = None; self._prices = []; self._samples = []
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def CandleType(self):
+        return self._settings["CandleType"].Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._settings["CandleType"].Value = value
+
+    @property
+    def DisplacementPeriod(self):
+        return self._settings["DisplacementPeriod"].Value
+
+    @DisplacementPeriod.setter
+    def DisplacementPeriod(self, value):
+        self._settings["DisplacementPeriod"].Value = value
+
+    @property
+    def AtrLength(self):
+        return self._settings["AtrLength"].Value
+
+    @AtrLength.setter
+    def AtrLength(self, value):
+        self._settings["AtrLength"].Value = value
+
+    @property
+    def MaxSamples(self):
+        return self._settings["MaxSamples"].Value
+
+    @MaxSamples.setter
+    def MaxSamples(self, value):
+        self._settings["MaxSamples"].Value = value
+
+    @property
+    def Normalization(self):
+        return self._settings["Normalization"].Value
+
+    @Normalization.setter
+    def Normalization(self, value):
+        self._settings["Normalization"].Value = value
+
+    def GetWorkingSecurities(self):
+        return [(self.Security, self.CandleType)]
+
+    def OnReseted(self):
+        super(data_chart_strategy, self).OnReseted()
+        self._last_time = DateTime.MinValue; self._atr = None; self._prices = []; self._samples = []
 
     def OnStarted2(self, time):
+        self._validate()
         super(data_chart_strategy, self).OnStarted2(time)
+        self.SubscribeCandles(self.CandleType).Bind(lambda c: self.Evaluate(c)).Start()
 
-        fast_ema = ExponentialMovingAverage()
-        fast_ema.Length = self._fast_ema_period.Value
-        slow_ema = ExponentialMovingAverage()
-        slow_ema.Length = self._slow_ema_period.Value
+    @property
+    def SampleCount(self):
+        return len(self._samples)
 
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.Bind(fast_ema, slow_ema, self.on_process).Start()
+    def GetSample(self, index):
+        return self._samples[index]
 
-        area = self.CreateChartArea()
-        if area is not None:
-            self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, fast_ema)
-            self.DrawIndicator(area, slow_ema)
-            self.DrawOwnTrades(area)
+    def Evaluate(self, candle):
+        self._validate()
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time: return None
+        self._last_time = candle.OpenTime
+        if self._atr is None:
+            self._atr = AverageTrueRange(); self._atr.Length = self.AtrLength
+        value = self._atr.Process(CandleIndicatorValue(self._atr, candle))
+        self._prices.append(candle.ClosePrice)
+        if len(self._prices) <= self.DisplacementPeriod: return None
+        previous = self._prices.pop(0)
+        if self.Normalization == UnitTypes.Percent:
+            if previous <= 0: return None
+            normalized = Decimal(100) * (candle.ClosePrice / previous - Decimal(1))
+        else:
+            if not self._atr.IsFormed or value.IsEmpty: return None
+            atr = value.GetValue[Decimal](None)
+            if atr <= 0: return None
+            normalized = (candle.ClosePrice - previous) / atr
+        self._samples.append(normalized)
+        if len(self._samples) > self.MaxSamples: self._samples.pop(0)
+        return normalized
 
-    def on_process(self, candle, fast_val, slow_val):
-        if candle.State != CandleStates.Finished:
-            return
-
-        fast_v = float(fast_val)
-        slow_v = float(slow_val)
-
-        if self._prev_fast_ema == 0.0 or self._prev_slow_ema == 0.0:
-            self._prev_fast_ema = fast_v
-            self._prev_slow_ema = slow_v
-            return
-
-        if self._prev_fast_ema <= self._prev_slow_ema and fast_v > slow_v and self.Position <= 0:
-            self.BuyMarket()
-        elif self._prev_fast_ema >= self._prev_slow_ema and fast_v < slow_v and self.Position >= 0:
-            self.SellMarket()
-
-        self._prev_fast_ema = fast_v
-        self._prev_slow_ema = slow_v
+    def _validate(self):
+        if not isinstance(self.CandleType.Arg, TimeSpan) or self.CandleType.Arg <= TimeSpan.Zero or self.DisplacementPeriod < 1 or self.AtrLength < 1 or self.MaxSamples < 1 or self.Normalization not in (UnitTypes.Percent, UnitTypes.Absolute):
+            raise InvalidOperationException("Positive periods, sample capacity and Percent or Absolute (ATR) normalization are required.")
 
     def CreateClone(self):
         return data_chart_strategy()

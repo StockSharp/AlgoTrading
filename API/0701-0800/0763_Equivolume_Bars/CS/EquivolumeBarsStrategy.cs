@@ -1,82 +1,134 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
+/// <summary>Equivolume Bars strategy.</summary>
 public class EquivolumeBarsStrategy : Strategy
 {
-	private readonly StrategyParam<int> _fastEmaPeriod;
-	private readonly StrategyParam<int> _slowEmaPeriod;
-	private readonly StrategyParam<DataType> _candleType;
-	private decimal _prevFastEma;
-	private decimal _prevSlowEma;
+	private readonly StrategyParam<int> _pLookback;
+	private readonly StrategyParam<decimal> _pVolumeThreshold;
+	private readonly StrategyParam<DataType> _pCandleType;
 
-	public int FastEmaPeriod { get => _fastEmaPeriod.Value; set => _fastEmaPeriod.Value = value; }
-	public int SlowEmaPeriod { get => _slowEmaPeriod.Value; set => _slowEmaPeriod.Value = value; }
-	public DataType CandleType { get => _candleType.Value; set => _candleType.Value = value; }
+	private readonly List<ICandleMessage> _bars = [];
+	private DateTime _lastTime;
+	private Order _pendingOrder;
+	private int _capacity;
 
+	/// <summary>Initializes the strategy parameters.</summary>
 	public EquivolumeBarsStrategy()
 	{
-		_fastEmaPeriod = Param(nameof(FastEmaPeriod), 120)
-			.SetGreaterThanZero()
-			.SetDisplay("Fast EMA", "Fast EMA period", "Indicators");
-		_slowEmaPeriod = Param(nameof(SlowEmaPeriod), 450)
-			.SetGreaterThanZero()
-			.SetDisplay("Slow EMA", "Slow EMA period", "Indicators");
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(1).TimeFrame())
-			.SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pLookback = Param(nameof(Lookback), 20).SetGreaterThanZero()
+			.SetDisplay("Lookback", "Lookback", "Strategy");
+		_pVolumeThreshold = Param(nameof(VolumeThreshold), 0.1m)
+			.SetDisplay("Volume Threshold", "Volume Threshold", "Strategy");
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(1).TimeFrame())
+			.SetDisplay("Candle Type", "Candle Type", "Strategy");
 	}
 
-	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
+	/// <summary>Lookback.</summary>
+	public int Lookback
 	{
-		return [(Security, CandleType)];
+		get => _pLookback.Value;
+		set => _pLookback.Value = value;
 	}
 
+	/// <summary>Volume Threshold.</summary>
+	public decimal VolumeThreshold
+	{
+		get => _pVolumeThreshold.Value;
+		set => _pVolumeThreshold.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
+
+	/// <inheritdoc />
+	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
+		=> Security is null ? [] : [(Security, CandleType)];
+
+	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-		_prevFastEma = 0m;
-		_prevSlowEma = 0m;
+		ResetState();
 	}
 
+	private void ResetState()
+	{
+		_bars.Clear();
+		_lastTime = default;
+		_pendingOrder = null;
+		_capacity = 0;
+	}
+
+	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-		var fastEma = new ExponentialMovingAverage { Length = FastEmaPeriod };
-		var slowEma = new ExponentialMovingAverage { Length = SlowEmaPeriod };
+		ResetState();
+		_capacity = Math.Max(8, new[] { Lookback }.Max() * 3 + 8);
+
 		var subscription = SubscribeCandles(CandleType);
-		subscription.Bind(fastEma, slowEma, ProcessCandle).Start();
+		subscription.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, fastEma);
-			DrawIndicator(area, slowEma);
 			DrawOwnTrades(area);
 		}
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal fastEmaValue, decimal slowEmaValue)
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
 	{
-		if (candle.State != CandleStates.Finished) return;
-		if (_prevFastEma == 0m || _prevSlowEma == 0m)
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		_bars.Add(candle);
+		if (_bars.Count > _capacity)
+			_bars.RemoveAt(0);
+		if (_bars.Count <= Lookback || !CanTrade)
+			return;
+		var sum = _bars.Skip(_bars.Count - Lookback - 1).Take(Lookback).Sum(b => b.TotalVolume);
+		var ratio = sum > 0m ? candle.TotalVolume / sum : 0m;
+		if (Position != 0m)
 		{
-			_prevFastEma = fastEmaValue;
-			_prevSlowEma = slowEmaValue;
+			if (ratio < VolumeThreshold || Position > 0m && candle.ClosePrice < candle.OpenPrice || Position < 0m && candle.ClosePrice > candle.OpenPrice)
+				ApplyTarget(0m);
 			return;
 		}
-		if (_prevFastEma <= _prevSlowEma && fastEmaValue > slowEmaValue && Position <= 0)
-			BuyMarket();
-		else if (_prevFastEma >= _prevSlowEma && fastEmaValue < slowEmaValue && Position >= 0)
-			SellMarket();
-		_prevFastEma = fastEmaValue;
-		_prevSlowEma = slowEmaValue;
+		if (ratio > VolumeThreshold)
+		{
+			var side = Math.Sign(candle.ClosePrice - candle.OpenPrice);
+			if (side != 0)
+				ApplyTarget(side * Volume);
+		}
 	}
 }

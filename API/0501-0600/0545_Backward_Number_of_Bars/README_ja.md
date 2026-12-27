@@ -1,25 +1,35 @@
 # 過去バー数遡り戦略
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
 
-この戦略は、現在時刻から遡って数えた最新のバーのみロングポジションを保持します。移動する履歴ウィンドウに取引を制限する方法を示します。
+AnchorTime は UTC で指定します。DateTime.MinValue は戦略開始時刻を使用します。
 
-## 詳細
+## 売買ルール
 
-- **エントリー条件**: ローソク足の時刻が開始時刻から直近の *N* バル以内にある。
-- **エグジット条件**: ローソク足の時刻がこのウィンドウ外になる。
-- **ロング/ショート**: ロングのみ。
-- **ストップ**: なし。
-- **デフォルト値**:
-  - `Bar count` = 50
-  - `Candle type` = 1分ローソク足
-- **フィルター**:
-  - カテゴリ: 時間ベース
-  - 方向: ロング
-  - インジケーター: なし
-  - ストップ: いいえ
-  - 複雑さ: シンプル
-  - 時間軸: 短期
-  - 季節性: いいえ
-  - ニューラルネットワーク: いいえ
-  - ダイバージェンス: いいえ
-  - リスクレベル: 低
+以下の式が新規建て、決済、建玉管理の規則を定義します。パラメーター名は両実装の公開設定に対応します。
+
+C、O、H、L、V は確定足の終値、始値、高値、安値、出来高です。L / S は買い / 売りの新規建て、X_L / X_S は対応する建玉の全決済です。E は実際の平均約定建値です。
+
+```text
+anchor := AnchorTime=DateTime.MinValue ? startup_UTC : AnchorTime
+inside := OpenTime in [anchor-BarCount*CandleType,anchor]
+target := inside ? Volume : 0
+!inside => target=0
+```
+
+## データと約定
+
+シグナルは確定足と形成済み履歴を使用します。注文数量は実際の約定建玉から求め、全反転には既存建玉の決済を含めます。銘柄の数量制限と数量刻みを守ります。
+
+## 既定のパラメーター
+
+| パラメーター | 既定値 |
+|---|---|
+| CandleType | 1 min |
+| BarCount | 50 |
+| AnchorTime | DateTime.MinValue |
+
+## ソースコード
+
+- [C#](CS/BackwardNumberOfBarsStrategy.cs)
+- [Python](PY/backward_number_of_bars_strategy.py)

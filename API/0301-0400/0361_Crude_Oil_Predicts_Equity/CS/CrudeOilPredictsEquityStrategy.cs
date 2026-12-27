@@ -1,250 +1,230 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
-using StockSharp.Configuration;
+using StockSharp.Charting;
 using StockSharp.Messages;
+using StockSharp.Configuration;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Strategy that holds the primary equity instrument when the benchmark crude-oil proxy shows positive momentum and exits when the signal weakens.
-/// </summary>
+/// <summary>Crude Oil Predicts Equity strategy.</summary>
 public class CrudeOilPredictsEquityStrategy : Strategy
 {
-	private readonly StrategyParam<string> _oilSecurityId;
-	private readonly StrategyParam<int> _lookback;
-	private readonly StrategyParam<int> _trendLength;
-	private readonly StrategyParam<decimal> _oilThreshold;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<decimal> _stopLoss;
-	private readonly StrategyParam<DataType> _candleType;
+	private readonly StrategyParam<string> _pOilSecurityId;
+	private readonly StrategyParam<string> _pCashEtfSecurityId;
+	private readonly StrategyParam<int> _pLookback;
+	private readonly StrategyParam<decimal> _pMinTradeUsd;
+	private readonly StrategyParam<DataType> _pCandleType;
 
-	private Security _oilSecurity = null!;
-	private RateOfChange _oilMomentum = null!;
-	private SimpleMovingAverage _equityTrend = null!;
-	private decimal _latestEquityPrice;
-	private decimal _latestEquityTrend;
-	private decimal _latestOilMomentum;
-	private bool _equityUpdated;
-	private bool _oilUpdated;
-	private int _cooldownRemaining;
+	private Security[] _basket = [];
+	private readonly Dictionary<Security, (DateTime time, decimal price)> _latest = [];
+	private readonly Dictionary<Security, decimal> _targets = [];
+	private readonly Dictionary<Security, IChartTradeElement> _tradeLayers = [];
+	private readonly List<Order> _pending = [];
+	private DateTime _lastBasketTime;
+	private int _lastMonth;
+	private readonly Queue<decimal> _oilCloses = [];
 
-	/// <summary>
-	/// Crude oil benchmark identifier.
-	/// </summary>
-	public string OilSecurityId
-	{
-		get => _oilSecurityId.Value;
-		set => _oilSecurityId.Value = value;
-	}
-
-	/// <summary>
-	/// Number of candles used to compute oil momentum.
-	/// </summary>
-	public int Lookback
-	{
-		get => _lookback.Value;
-		set => _lookback.Value = value;
-	}
-
-	/// <summary>
-	/// Equity trend filter length.
-	/// </summary>
-	public int TrendLength
-	{
-		get => _trendLength.Value;
-		set => _trendLength.Value = value;
-	}
-
-	/// <summary>
-	/// Minimum oil momentum required to hold equity exposure.
-	/// </summary>
-	public decimal OilThreshold
-	{
-		get => _oilThreshold.Value;
-		set => _oilThreshold.Value = value;
-	}
-
-	/// <summary>
-	/// Closed candles to wait before another position change.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Stop loss percentage.
-	/// </summary>
-	public decimal StopLoss
-	{
-		get => _stopLoss.Value;
-		set => _stopLoss.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type used for both instruments.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Initializes strategy parameters.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public CrudeOilPredictsEquityStrategy()
 	{
-		_oilSecurityId = Param(nameof(OilSecurityId), Paths.HistoryDefaultSecurity2)
-			.SetDisplay("Oil Security Id", "Identifier of the crude-oil benchmark security", "General");
+		_pOilSecurityId = Param(nameof(OilSecurityId), Paths.HistoryDefaultSecurity2);
+		_pCashEtfSecurityId = Param(nameof(CashEtfSecurityId), Paths.HistoryDefaultSecurity2);
+		_pLookback = Param(nameof(Lookback), 20).SetGreaterThanZero();
+		_pMinTradeUsd = Param(nameof(MinTradeUsd), 200m);
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromDays(1).TimeFrame());
+		OwnTradeReceived += (_, trade) =>
+		{
+			if (_tradeLayers.TryGetValue(trade.Order.Security, out var layer))
+			{
+				var chart = GetChart();
+				var data = chart.CreateData();
+				data.Group(trade.Trade.ServerTime).Add(layer, trade);
+				chart.Draw(data);
+			}
+			Reconcile();
+		};
 
-		_lookback = Param(nameof(Lookback), 20)
-			.SetRange(5, 120)
-			.SetDisplay("Lookback", "Number of candles used to compute oil momentum", "Indicators");
+	}
 
-		_trendLength = Param(nameof(TrendLength), 20)
-			.SetRange(5, 120)
-			.SetDisplay("Trend Length", "Equity trend filter length", "Indicators");
+	/// <summary>Oil Security Id.</summary>
+	public string OilSecurityId
+	{
+		get => _pOilSecurityId.Value;
+		set => _pOilSecurityId.Value = value;
+	}
 
-		_oilThreshold = Param(nameof(OilThreshold), 0m)
-			.SetRange(-20m, 20m)
-			.SetDisplay("Oil Threshold", "Minimum oil momentum required to hold equity exposure", "Signals");
+	/// <summary>Cash Etf Security Id.</summary>
+	public string CashEtfSecurityId
+	{
+		get => _pCashEtfSecurityId.Value;
+		set => _pCashEtfSecurityId.Value = value;
+	}
 
-		_cooldownBars = Param(nameof(CooldownBars), 8)
-			.SetRange(0, 100)
-			.SetDisplay("Cooldown Bars", "Closed candles to wait before another position change", "Risk");
+	/// <summary>Lookback.</summary>
+	public int Lookback
+	{
+		get => _pLookback.Value;
+		set => _pLookback.Value = value;
+	}
 
-		_stopLoss = Param(nameof(StopLoss), 2.5m)
-			.SetRange(0.5m, 10m)
-			.SetDisplay("Stop Loss %", "Stop loss percentage", "Risk");
+	/// <summary>Min Trade Usd.</summary>
+	public decimal MinTradeUsd
+	{
+		get => _pMinTradeUsd.Value;
+		set => _pMinTradeUsd.Value = value;
+	}
 
-		_candleType = Param(nameof(CandleType), TimeSpan.FromHours(4).TimeFrame())
-			.SetDisplay("Candle Type", "Candle series for both instruments", "General");
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		if (Security != null)
-			yield return (Security, CandleType);
-
-		if (!OilSecurityId.IsEmpty())
-			yield return (new Security { Id = OilSecurityId }, CandleType);
-	}
+		=> ResolveInputs().Select(s => (s, CandleType));
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
+		ResetState();
+	}
 
-		_oilSecurity = null!;
-		_oilMomentum = null!;
-		_equityTrend = null!;
-		_latestEquityPrice = 0m;
-		_latestEquityTrend = 0m;
-		_latestOilMomentum = 0m;
-		_equityUpdated = false;
-		_oilUpdated = false;
-		_cooldownRemaining = 0;
+	private void ResetState()
+	{
+
+		_basket = [];
+		_latest.Clear();
+		_tradeLayers.Clear();
+		_targets.Clear();
+		_pending.Clear();
+		_lastBasketTime = default;
+		_lastMonth = 0;
+		_oilCloses.Clear();
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
+		ResetState();
 
-		if (Security == null)
-			throw new InvalidOperationException("Primary equity security is not specified.");
+		_basket = ResolveInputs().ToArray();
+		if (_basket.Length == 0 || _basket.Any(s => s.VolumeStep is not > 0m || s.MinVolume is not > 0m || s.MaxVolume is not > 0m))
+			throw new InvalidOperationException("Configured instruments need positive native volume metadata.");
 
-		if (OilSecurityId.IsEmpty())
-			throw new InvalidOperationException("Oil security identifier is not specified.");
-
-		_oilSecurity = this.LookupById(OilSecurityId) ?? new Security { Id = OilSecurityId };
-		_oilMomentum = new RateOfChange { Length = Lookback };
-		_equityTrend = new SimpleMovingAverage { Length = TrendLength };
-
-		var equitySubscription = SubscribeCandles(CandleType, security: Security);
-		var oilSubscription = SubscribeCandles(CandleType, security: _oilSecurity);
-
-		equitySubscription
-			.Bind(ProcessEquityCandle)
-			.Start();
-
-		oilSubscription
-			.Bind(ProcessOilCandle)
-			.Start();
-
-		var area = CreateChartArea();
-		if (area != null)
+		if (string.IsNullOrWhiteSpace(OilSecurityId) || string.IsNullOrWhiteSpace(CashEtfSecurityId) || Lookback < 1)
+			throw new InvalidOperationException("OilSecurityId, CashEtfSecurityId and a positive Lookback are required.");
+		foreach (var security in _basket)
 		{
-			DrawCandles(area, equitySubscription);
-			DrawCandles(area, oilSubscription);
-			DrawOwnTrades(area);
+			var candles = SubscribeCandles(CandleType, security: security);
+			if (CreateChartArea() is { } area)
+			{
+				area.Title = security.Id;
+				DrawCandles(area, candles);
+				_tradeLayers[security] = area.AddTrades();
+			}
+			candles.Bind(candle => ProcessBasketCandle(security, candle)).Start();
 		}
-
-		StartProtection(
-			new Unit(2, UnitTypes.Percent),
-			new Unit(StopLoss, UnitTypes.Percent));
 	}
 
-	private void ProcessEquityCandle(ICandleMessage candle)
+
+	private void ProcessBasketCandle(Security security, ICandleMessage candle)
 	{
-		if (candle.State != CandleStates.Finished)
+		if (candle.State != CandleStates.Finished || candle.ClosePrice <= 0m
+			|| _latest.TryGetValue(security, out var previous) && previous.time >= candle.OpenTime)
 			return;
-
-		_latestEquityPrice = candle.ClosePrice;
-		_latestEquityTrend = _equityTrend.Process(candle).ToDecimal();
-		_equityUpdated = _equityTrend.IsFormed;
-		TryProcessSignal();
+		_latest[security] = (candle.OpenTime, candle.ClosePrice);
+		if (string.Equals(security.Id, OilSecurityId, StringComparison.OrdinalIgnoreCase))
+		{
+			_oilCloses.Enqueue(candle.ClosePrice);
+			if (_oilCloses.Count > Lookback + 1)
+				_oilCloses.Dequeue();
+		}
+		if (_latest.Count != _basket.Length || _latest.Values.Any(row => row.time != candle.OpenTime)
+			|| _lastBasketTime >= candle.OpenTime || !IsFormedAndOnlineAndAllowTrading())
+			return;
+		_lastBasketTime = candle.OpenTime;
+		var month = candle.OpenTime.Year * 100 + candle.OpenTime.Month;
+		if (_lastMonth != month && SelectTargets(candle.OpenTime))
+			_lastMonth = month;
+		Reconcile();
 	}
 
-	private void ProcessOilCandle(ICandleMessage candle)
+	private IEnumerable<Security> ResolveInputs()
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		var oilValue = _oilMomentum.Process(candle);
-		if (!oilValue.IsEmpty && _oilMomentum.IsFormed)
-		{
-			_latestOilMomentum = oilValue.ToDecimal();
-			_oilUpdated = true;
-			TryProcessSignal();
-		}
+		foreach (var id in InputIds().Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase))
+			yield return Security is not null && string.Equals(Security.Id, id, StringComparison.OrdinalIgnoreCase)
+				? Security : (Connector is null ? null : this.LookupById(id)) ?? new Security { Id = id };
 	}
 
-	private void TryProcessSignal()
+	private decimal Units(Security security, decimal budget)
+		=> Math.Floor(Math.Max(0m, budget) / _latest[security].price / security.VolumeStep.Value) * security.VolumeStep.Value;
+
+	private void Reconcile()
 	{
-		if (!_equityUpdated || !_oilUpdated)
+		if (ProcessState != ProcessStates.Started || !IsFormedAndOnlineAndAllowTrading()
+			|| _pending.Any(order => order.State is not (OrderStates.Done or OrderStates.Failed)))
 			return;
-
-		_equityUpdated = false;
-		_oilUpdated = false;
-
-		if (!IsFormedAndOnlineAndAllowTrading())
-			return;
-
-		if (_cooldownRemaining > 0)
-			_cooldownRemaining--;
-
-		var bullishSignal = _latestOilMomentum > OilThreshold && _latestEquityPrice >= _latestEquityTrend;
-		var exitSignal = _latestOilMomentum <= OilThreshold || _latestEquityPrice < _latestEquityTrend;
-
-		if (_cooldownRemaining == 0 && Position == 0 && bullishSignal)
+		_pending.Clear();
+		var changes = new List<(Security security, decimal delta)>();
+		foreach (var security in _basket)
 		{
-			BuyMarket();
-			_cooldownRemaining = CooldownBars;
+			if (!_targets.TryGetValue(security, out var target) || !_latest.TryGetValue(security, out var current))
+				continue;
+			var position = GetPositionValue(security, Portfolio).GetValueOrDefault();
+			var delta = target - position;
+			if (delta == 0m || target != 0m && Math.Abs(delta) * current.price < MinTradeUsd)
+				continue;
+			if (Math.Abs(delta) < security.MinVolume.Value)
+				continue;
+			changes.Add((security, delta));
 		}
-		else if (Position > 0 && exitSignal)
+		var selling = changes.Any(change => change.delta < 0m);
+		var submissions = new List<Order>();
+		foreach (var (security, delta) in changes.Where(change => !selling || change.delta < 0m))
 		{
-			SellMarket(Position);
-			_cooldownRemaining = CooldownBars;
+			var step = security.VolumeStep.Value;
+			var quantity = Math.Floor(Math.Min(Math.Abs(delta), security.MaxVolume.Value) / step) * step;
+			if (quantity < security.MinVolume.Value)
+				continue;
+			var order = new Order
+			{
+				Security = security, Portfolio = Portfolio, Type = OrderTypes.Market,
+				Side = delta > 0m ? Sides.Buy : Sides.Sell, Volume = quantity,
+			};
+			submissions.Add(order);
 		}
+		_pending.AddRange(submissions);
+		foreach (var order in submissions)
+			RegisterOrder(order);
 	}
+
+	private IEnumerable<string> InputIds() => Security is null ? [] : [Security.Id, OilSecurityId, CashEtfSecurityId];
+
+	private bool SelectTargets(DateTime time)
+	{
+		if (_oilCloses.Count < Lookback + 1)
+			return false;
+		var winner = _oilCloses.Last() > _oilCloses.First() ? Security.Id : CashEtfSecurityId;
+		var budget = Math.Max(Portfolio.CurrentValue ?? 0m, 0m);
+		foreach (var security in _basket)
+			_targets[security] = string.Equals(security.Id, winner, StringComparison.OrdinalIgnoreCase) ? Units(security, budget) : 0m;
+		return true;
+	}
+
 }

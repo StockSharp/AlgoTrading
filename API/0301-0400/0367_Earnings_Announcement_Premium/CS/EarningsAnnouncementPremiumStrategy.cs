@@ -1,202 +1,170 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
+
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
 using StockSharp.Messages;
-
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Earnings announcement premium strategy that enters the primary instrument shortly before a synthetic earnings event and exits after the event passes.
-/// </summary>
+/// <summary>Earnings Announcement Premium strategy.</summary>
 public class EarningsAnnouncementPremiumStrategy : Strategy
 {
-	private readonly StrategyParam<int> _daysBefore;
-	private readonly StrategyParam<int> _daysAfter;
-	private readonly StrategyParam<int> _eventCycleBars;
-	private readonly StrategyParam<int> _trendLength;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<decimal> _stopLoss;
-	private readonly StrategyParam<DataType> _candleType;
-
-	private SimpleMovingAverage _trend = null!;
-	private int _barsSinceEvent;
-	private int _cooldownRemaining;
-	private decimal _latestTrendValue;
-
-	/// <summary>
-	/// Number of bars before the synthetic earnings event to enter.
-	/// </summary>
-	public int DaysBefore
-	{
-		get => _daysBefore.Value;
-		set => _daysBefore.Value = value;
-	}
-
-	/// <summary>
-	/// Number of bars after the synthetic earnings event to exit.
-	/// </summary>
-	public int DaysAfter
-	{
-		get => _daysAfter.Value;
-		set => _daysAfter.Value = value;
-	}
-
-	/// <summary>
-	/// Distance between synthetic earnings events in finished bars.
-	/// </summary>
-	public int EventCycleBars
-	{
-		get => _eventCycleBars.Value;
-		set => _eventCycleBars.Value = value;
-	}
-
-	/// <summary>
-	/// Trend filter length.
-	/// </summary>
-	public int TrendLength
-	{
-		get => _trendLength.Value;
-		set => _trendLength.Value = value;
-	}
-
-	/// <summary>
-	/// Closed candles to wait before another position change.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Stop loss percentage.
-	/// </summary>
-	public decimal StopLoss
-	{
-		get => _stopLoss.Value;
-		set => _stopLoss.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type to use for calculations.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Initializes a new instance of <see cref="EarningsAnnouncementPremiumStrategy"/>.
-	/// </summary>
+	private readonly StrategyParam<int> _pDaysBefore;
+	private readonly StrategyParam<int> _pDaysAfter;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<string> _pEarningsCalendarFile;
+	private readonly List<(DateTime published, DateTime date, bool buyback)> _events = [];
+	private readonly HashSet<DateTime> _seen = [];
+	private readonly SortedDictionary<DateTime, decimal> _dailyCloses = [];
+	private DateTime? _due;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
+	/// <summary>Initializes the strategy parameters.</summary>
 	public EarningsAnnouncementPremiumStrategy()
 	{
-		_daysBefore = Param(nameof(DaysBefore), 5)
-			.SetRange(1, 10)
-			.SetDisplay("Days Before", "Bars before the synthetic earnings event to enter", "General");
-
-		_daysAfter = Param(nameof(DaysAfter), 1)
-			.SetRange(1, 10)
-			.SetDisplay("Days After", "Bars after the synthetic earnings event to exit", "General");
-
-		_eventCycleBars = Param(nameof(EventCycleBars), 18)
-			.SetRange(8, 80)
-			.SetDisplay("Event Cycle Bars", "Distance between synthetic earnings events in finished bars", "General");
-
-		_trendLength = Param(nameof(TrendLength), 12)
-			.SetRange(3, 50)
-			.SetDisplay("Trend Length", "Trend filter length", "Indicators");
-
-		_cooldownBars = Param(nameof(CooldownBars), 2)
-			.SetRange(0, 20)
-			.SetDisplay("Cooldown Bars", "Closed candles to wait before another position change", "Risk");
-
-		_stopLoss = Param(nameof(StopLoss), 2.5m)
-			.SetRange(0.5m, 10m)
-			.SetDisplay("Stop Loss %", "Stop loss percentage", "Risk");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
-			.SetDisplay("Candle Type", "Type of candles to process", "General");
+		_pDaysBefore = Param(nameof(DaysBefore), 5).SetRange(1, 10).SetDisplay("Days Before", "Bars before the synthetic earnings event to enter", "General");
+		_pDaysAfter = Param(nameof(DaysAfter), 1).SetRange(1, 10).SetDisplay("Days After", "Bars after the synthetic earnings event to exit", "General");
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame()).SetDisplay("Candle Type", "Type of candles to process", "General");
+		_pEarningsCalendarFile = Param<string>(nameof(EarningsCalendarFile), (string)null).SetDisplay("Earnings Calendar File", "Required file containing timestamped published inputs", "Strategy");
+		OrderRegistering += order => _pendingOrder = order;
 	}
 
-	/// <inheritdoc />
-	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		if (Security != null)
-			yield return (Security, CandleType);
-	}
+	/// <summary>Days Before.</summary>
+	public int DaysBefore { get => _pDaysBefore.Value; set => _pDaysBefore.Value = value; }
+	/// <summary>Days After.</summary>
+	public int DaysAfter { get => _pDaysAfter.Value; set => _pDaysAfter.Value = value; }
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType { get => _pCandleType.Value; set => _pCandleType.Value = value; }
+	/// <summary>Earnings Calendar File.</summary>
+	public string EarningsCalendarFile { get => _pEarningsCalendarFile.Value; set => _pEarningsCalendarFile.Value = value; }
 
-	/// <inheritdoc />
+	/// <inheritdoc/>
+	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities() => Security is null ? [] : [(Security, CandleType)];
+	/// <inheritdoc/>
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-
-		_trend = null!;
-		_barsSinceEvent = 0;
-		_cooldownRemaining = 0;
-		_latestTrendValue = 0m;
+		ResetState();
 	}
 
-	/// <inheritdoc />
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_events.Clear();
+		_seen.Clear();
+		_dailyCloses.Clear();
+		_due = null;
+	}
+
+	/// <inheritdoc/>
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
+		ResetState();
+		if (string.IsNullOrWhiteSpace(EarningsCalendarFile) || !File.Exists(EarningsCalendarFile))
+			throw new InvalidOperationException("EarningsCalendarFile is required; earnings and buybacks cannot be inferred from OHLC.");
+		var lines = File.ReadAllLines(EarningsCalendarFile);
+		if (lines.Length < 2 || lines[0].Trim() != "PublishedAt,SecurityId,EventDate,BuybackActive")
+			throw new InvalidOperationException("EarningsCalendarFile requires PublishedAt,SecurityId,EventDate,BuybackActive.");
+		var keys = new HashSet<(DateTime, string, DateTime)>();
+		foreach (var line in lines.Skip(1))
+		{
+			var row = line.Split(',').Select(cell => cell.Trim()).ToArray();
+			if (row.Length != 4 || !DateTime.TryParseExact(row[0], "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var published) || published.Kind != DateTimeKind.Utc || string.IsNullOrWhiteSpace(row[1]) || !DateTime.TryParseExact(row[2], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var date) || row[3] is not ("0" or "1") || !keys.Add((published, row[1].ToUpperInvariant(), date)))
+				throw new InvalidOperationException("EarningsCalendarFile contains an invalid or duplicate publication.");
+			if (string.Equals(row[1], Security.Id, StringComparison.OrdinalIgnoreCase))
+				_events.Add((published, date, row[3] == "1"));
+		}
 
-		if (Security == null)
-			throw new InvalidOperationException("Primary security is not specified.");
-
-		_trend = new SimpleMovingAverage { Length = TrendLength };
-
+		if (DaysBefore < 0 || DaysAfter < 0)
+			throw new InvalidOperationException("Positive completed history and nonnegative calendar windows are required.");
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(ProcessCandle)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
 			DrawOwnTrades(area);
 		}
+	}
 
-		StartProtection(
-			new Unit(2, UnitTypes.Percent),
-			new Unit(StopLoss, UnitTypes.Percent));
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading() && (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
 	}
 
 	private void ProcessCandle(ICandleMessage candle)
 	{
-		if (candle.State != CandleStates.Finished)
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
-
-		_latestTrendValue = _trend.Process(candle).ToDecimal();
-
-		if (!_trend.IsFormed || !IsFormedAndOnlineAndAllowTrading())
+		_lastTime = candle.OpenTime;
+		var date = candle.OpenTime.Date;
+		if (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
 			return;
-
-		if (_cooldownRemaining > 0)
-			_cooldownRemaining--;
-
-		var barsToEvent = EventCycleBars - (_barsSinceEvent % EventCycleBars);
-		var bullishWindow = barsToEvent <= DaysBefore && barsToEvent > 0 && candle.ClosePrice >= _latestTrendValue * 0.995m;
-		var exitWindow = _barsSinceEvent % EventCycleBars == DaysAfter;
-
-		if (_cooldownRemaining == 0 && Position == 0 && bullishWindow)
+		_dailyCloses[date] = candle.ClosePrice;
+		if (!CanTrade)
+			return;
+		if (Position != 0m)
 		{
-			BuyMarket();
-			_cooldownRemaining = CooldownBars;
-		}
-		else if (Position > 0 && exitWindow)
-		{
-			SellMarket(Position);
-			_cooldownRemaining = CooldownBars;
+			if (_due is DateTime due && date >= due)
+			{
+				ApplyTarget(0m);
+				_due = null;
+			}
+
+			return;
 		}
 
-		_barsSinceEvent++;
+		var known = _events.Where(row => row.published <= candle.CloseTime).GroupBy(row => row.date).Select(group => group.OrderByDescending(row => row.published).First()).OrderBy(row => row.date);
+		foreach (var row in known)
+		{
+			if (_seen.Contains(row.date) || date < BusinessDay(row.date, -DaysBefore) || date > row.date)
+				continue;
+			_due = BusinessDay(row.date, DaysAfter);
+			_seen.Add(row.date);
+			ApplyTarget(Volume);
+			break;
+		}
+	}
+
+	private static DateTime BusinessDay(DateTime date, int offset)
+	{
+		while (offset != 0)
+		{
+			date = date.AddDays(Math.Sign(offset));
+			if (date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+				offset -= Math.Sign(offset);
+		}
+
+		return date;
 	}
 }

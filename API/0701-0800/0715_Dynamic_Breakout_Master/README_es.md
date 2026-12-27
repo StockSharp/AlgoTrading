@@ -1,21 +1,46 @@
-# Estrategia Dinámica de Ruptura Maestra
+# Dynamic Breakout Master — Estrategia
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Estrategia de ruptura que utiliza Canales de Donchian con filtro de tendencia de media móvil, filtros RSI y ATR más restricciones de volumen y tiempo.
+Ruptura o retesteo Donchian con medias, RSI, volumen, ATR y sesión; riesgo de cuenta dividido por distancia del stop determina cantidad.
 
-## Reglas de la estrategia
+### Reglas y fórmulas
 
-- Largo: el precio rompe por encima de la banda superior de Donchian o retrocede después de la ruptura, MA1 > MA2, RSI entre `RsiOversold` y `RsiOverbought`, ATR por encima de `AtrMultiplier`, volumen por encima del promedio y dentro de las horas de operación.
-- Corto: el precio rompe por debajo de la banda inferior de Donchian o retrocede después de la ruptura, MA1 < MA2, RSI entre los umbrales, ATR por encima de `AtrMultiplier`, volumen por encima del promedio y dentro de las horas de operación.
-- Salidas: stop loss/trailing, toma de ganancias, RSI extremo o cruce de medias móviles.
+Las fórmulas concretan ambigüedades de confirmación, filtros, tamaño y prioridad de salida.
 
-## Parámetros
+```text
+breakout = C>max(previous highs) || C<min(previous lows)
+retest = candle retests latest breakout boundary and closes beyond it
+filters = MA direction && RsiOversold<RSI<RsiOverbought
+    && ATR>AtrMultiplier && V>mean(previous volumes) && UTC session
+quantity = floor(min(AccountSize*RiskPerTrade/100/(ATR*StopAtrMultiplier),MaxVolume)/VolumeStep)*VolumeStep
+exit = ATR stop/trail || RewardRatio target || RSI extreme || adverse MA alignment
+```
 
-- `DonchianPeriod` – período de retroceso del canal.
-- `Ma1Length`, `Ma1IsEma` – primera media móvil.
-- `Ma2Length`, `Ma2IsEma` – segunda media móvil.
-- `RsiLength`, `RsiOverbought`, `RsiOversold` – filtro RSI.
-- `AtrLength`, `AtrMultiplier` – filtro de volatilidad.
-- `RiskPerTrade`, `RewardRatio`, `AccountSize` – dimensionamiento de posición.
-- `TradingStartHour`, `TradingEndHour` – sesión de operación.
-- `CandleType` – marco temporal de velas.
+C# y Python procesan velas terminadas. `C/O/H/L/V` son cierre/apertura/máximo/mínimo/volumen; `A` es el precio medio real de entrada. Los cruces requieren la observación anterior. Las órdenes alcanzan el objetivo completo desde la posición real. La protección se comprueba al cierre y envía una orden de mercado, sin garantizar el precio del umbral. Las salidas tienen prioridad. Fechas y sesiones usan UTC y OpenTime. Los porcentajes usan `1 = 1%`.
+
+Las medias usan observaciones terminadas; EMA comienza con SMA. SD es desviación poblacional; la regresión usa índices de observación. Los marcos superiores exigen bloques completos y conservan el último valor terminado. Los pivotes esperan todas las barras derechas de confirmación.
+
+### Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `CandleType` | `1 min` |
+| `DonchianLength` | `20` |
+| `Ma1Length` | `20` |
+| `Ma2Length` | `50` |
+| `Ma1IsEma` | `true` |
+| `Ma2IsEma` | `true` |
+| `RsiPeriod` | `14` |
+| `RsiOversold` | `30` |
+| `RsiOverbought` | `70` |
+| `AtrPeriod` | `14` |
+| `AtrMultiplier` | `0` |
+| `VolumeLength` | `20` |
+| `TradingStartHour` | `0` |
+| `TradingEndHour` | `24` |
+| `RiskPerTrade` | `1` |
+| `RewardRatio` | `2` |
+| `AccountSize` | `100000` |
+| `StopAtrMultiplier` | `2` |
+| `TrailingStopAtrMultiplier` | `2` |

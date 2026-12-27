@@ -1,19 +1,35 @@
-# Estrategia EMA 10/55/200 Solo Largos MTF
+# EMA 10 55 200 Long Only MTF — Estrategia
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Esta estrategia abre posiciones largas cuando los cruces de EMA en el gráfico de 4 horas se alinean con tendencias alcistas en los gráficos diarios y semanales.
+Solo largos con cruces EMA10/55/200/500 y confirmación diaria/semanal completada; cruce adverso o stop del 5% cierra.
 
-## Detalles
+### Reglas y fórmulas
 
-- **Criterios de entrada**:
-  - `EMA10` cruza por encima de `EMA55` con el máximo de la vela por encima de `EMA55`, o `EMA55` cruza por encima de `EMA200`, o `EMA10` cruza por encima de `EMA500`.
-  - La `EMA55` diaria está por encima de `EMA200` y la `EMA55` semanal está por encima de `EMA200`.
-- **Criterios de salida**:
-  - `EMA10` cruza por debajo de `EMA200` o `EMA500`.
-  - El precio cae al nivel de stop loss.
-- **Parámetros**:
-  - `EMA 10 Length` = 10
-  - `EMA 55 Length` = 55
-  - `EMA 200 Length` = 200
-  - `EMA 500 Length` = 500
-  - `Stop Loss %` = 5
+Las fórmulas concretan ambigüedades de confirmación, filtros, tamaño y prioridad de salida.
+
+```text
+long = flat && dailyEMA55>dailyEMA200 && weeklyEMA55>weeklyEMA200
+    && ((crossUp(EMA10,EMA55) && H>EMA55) || crossUp(EMA55,EMA200) || crossUp(EMA10,EMA500))
+exit = crossDown(EMA10,EMA200) || crossDown(EMA10,EMA500) || C<=A*(1-StopLossPercent/100)
+higher frames: completed observations only
+```
+
+C# y Python procesan velas terminadas. `C/O/H/L/V` son cierre/apertura/máximo/mínimo/volumen; `A` es el precio medio real de entrada. Los cruces requieren la observación anterior. Las órdenes alcanzan el objetivo completo desde la posición real. La protección se comprueba al cierre y envía una orden de mercado, sin garantizar el precio del umbral. Las salidas tienen prioridad. Fechas y sesiones usan UTC y OpenTime. Los porcentajes usan `1 = 1%`.
+
+Las medias usan observaciones terminadas; EMA comienza con SMA. SD es desviación poblacional; la regresión usa índices de observación. Los marcos superiores exigen bloques completos y conservan el último valor terminado. Los pivotes esperan todas las barras derechas de confirmación.
+
+Se conservan los valores publicados. El mes incluido de 2024 no cubre 2025 ni calentamientos de 12×30 días o 200 semanas. Las pruebas verifican estos límites y declaran perfiles mecánicos más cortos o con fechas trasladadas.
+
+### Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `CandleType` | `4 h` |
+| `EmaLength1` | `10` |
+| `EmaLength2` | `55` |
+| `EmaLength3` | `200` |
+| `EmaLength4` | `500` |
+| `DailyCandleType` | `1 d` |
+| `WeeklyCandleType` | `7 d` |
+| `StopLossPercent` | `5` |

@@ -4,26 +4,29 @@
 Стратегия торгует на основании коэффициента роста подтверждённых случаев COVID-19.
 Продаёт при ускорении роста и покупает при замедлении.
 
-## Подробности
+Таблица задаёт исполняемый контракт параметров C# и Python. Опубликованные численные defaults сохранены; значения, отсутствовавшие в исходном описании, выбраны явно для реализации. Ниже уточнены неоднозначные формулы и моменты исполнения.
 
-- **Условия входа**:
-  - Длинная: `growth < 1`
-  - Короткая: `growth > 1`
-- **Long/Short**: Оба
-- **Условия выхода**: Противоположный сигнал
-- **Стопы**: Нет
-- **Параметры по умолчанию**:
-  - `Region` = "US"
-  - `Lookback` = 2
-  - `CandleType` = TimeSpan.FromMinutes(5).TimeFrame()
-- **Фильтры**:
-  - Категория: Other
-  - Направление: Оба
-  - Индикаторы: Custom
-  - Стопы: Нет
-  - Сложность: Базовая
-  - Таймфрейм: Дневной
-  - Сезонность: Нет
-  - Нейросети: Нет
-  - Дивергенция: Нет
-  - Уровень риска: Средний
+## Правила расчёта и исполнения
+
+Индикаторы обновляются только завершёнными свечами. Сигнальная заявка исполняет всю разницу между целевым объёмом и фактической позицией, дожидаясь завершения предыдущей заявки. Правила C# и Python совпадают.
+
+Внешние наблюдения нужно передать явно. Проверки механики на BTC/TON не подтверждают экономический смысл или доходность этих рядов. Пропуски и будущие публикации нельзя заменять ценой торгуемого инструмента.
+
+```text
+PublishCases(region, publishedUtc, cumulativeCases) supplies external observations
+publications for each region must increase in time, with nondecreasing nonnegative cases
+only Region observations with publishedUtc <= candle.OpenTime are visible
+L = Lookback; require 2*L+1 visible observations
+growth = (cases[-1]-cases[-1-L]) / (cases[-1-L]-cases[-1-2*L])
+zero denominator or insufficient publications => no signal
+growth < 1 => target +Volume; growth > 1 => target -Volume; growth == 1 => hold
+market OHLC is execution data only; no automatic COVID download or price proxy
+```
+
+## Параметры и значения по умолчанию
+
+| Параметр | По умолчанию |
+|---|---|
+| `CandleType` | `5 Minutes` |
+| `Region` | `"US"` |
+| `Lookback` | `2` |

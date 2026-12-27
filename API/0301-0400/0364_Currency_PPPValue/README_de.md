@@ -1,19 +1,43 @@
 # Währungs-PPP-Wert-Strategie
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Die Währungs-PPP-Wert-Strategie sucht nach Fehlbewertungen im Verhältnis zur Kaufkraftparität (PPP). Währungen, die unter ihrem PPP-Wert handeln, werden gekauft, während solche, die darüber handeln, leerverkauft werden. Das Portfolio wird monatlich neu gewichtet, um das Long/Short-Exposure zu erhalten.
+## Handelsregeln
 
-Da PPP-Daten selten aktualisiert werden, werden Trades nur dann platziert, wenn die erforderliche Anpassung einen Mindest-USD-Betrag überschreitet. Der Beispielcode liefert das Gerüst zur Währungsranglistenerstellung, lässt jedoch die eigentliche PPP-Berechnung als Platzhalter offen.
+Die K höchsten Scores werden gekauft, die K niedrigsten leerverkauft; je Position gilt Capital/(2K). Gruppen überlappen nicht, bei vollständigem Gleichstand ist das Ziel null. Ziele bleiben bis zur nächsten planmäßigen Entscheidung, ohne zusätzliche Stopps oder Gewinnziele.
 
-## Details
+Monatlich an der ersten geeigneten synchronen abgeschlossenen Kerze.
 
-- **Universum**: Satz von Währungspaaren mit verfügbaren PPP-Schätzungen.
-- **Signal**: Long die `K` am stärksten unterbewerteten Währungen und Short die `K` am stärksten überbewerteten.
-- **Rebalancing**: Monatlich.
-- **Positionierung**: Long/Short, gleichgewichtet.
-- **Parameter**:
-  - `Universe` – handelbare Währungen.
-  - `K` – Anzahl der Long- und Short-Währungen.
-  - `MinTradeUsd` – Mindesthandelsgröße in USD.
-  - `CandleType` – Kerzen-Zeitrahmen (Standard: 1 Tag).
-- **Hinweis**: Die PPP-Abweichungsermittlung (`TryGetPPPDeviation`) ist nicht implementiert und muss vom Benutzer bereitgestellt werden.
+```text
+score = PppValue / current_price - 1; L = top(K, score); S = bottom(K, score)
+```
+
+Alle unterschiedlichen Eingaben benötigen abgeschlossene Kerzen mit gleicher Eröffnungszeit. C_d ist der letzte Schluss eines früheren UTC-Tages; der aktuelle Tag fehlt in historischen Scores. Gleichstände werden nach ID geordnet. Capital ist das feste Bruttobudget in gemeinsamer Kurswährung; MinTradeUsd erfordert USD-kompatible Preise. Zielmengen werden auf native Schritte abgerundet. Kleine Anpassungen entfallen, vollständige Schließungen umgehen das Minimum, Verkäufe kommen vor Käufen. Tatsächliche Ausführungen und alle offenen Orderteile werden berücksichtigt.
+
+`C_d[-n]` ist der Schluss n beobachtete Tagessitzungen vor C_d. Rangfolgen nutzen nur frühere Tage. `crosses above/below` vergleicht aktuelle und vorherige ausgebildete Werte; Gleichheit allein ist keine Kreuzung.
+
+## Standardparameter
+
+| Parameter | Standard |
+|---|---|
+| `CandleType` | `4 h` |
+| `Universe` | `[]` |
+| `K` | `1` |
+| `PppHistoryFile` | `null` — Erforderlicher Pfad |
+| `MaxAge` | `365 d` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Daten und Ausführung
+
+`PppHistoryFile`
+
+Die CSV nutzt die folgende Kopfzeile, UTC-Zeitstempel im .NET-O-Format, positive Faktoren und eindeutige Publikation/Instrument-Paare. SharesShort darf null sein. Maßgeblich ist die letzte Veröffentlichung bis zum tatsächlichen synchronen Kerzenschluss und höchstens MaxAge alt. Fehlende Werte verschieben neue Allokationen und setzen alte Ziele bei der Umschichtung auf null. Faktoren werden nicht aus OHLC erfunden.
+
+```csv
+PublishedAt,SecurityId,PppValue
+```
+
+[C#](CS/CurrencyPPPValueStrategy.cs) · [Python](PY/currency_ppp_value_strategy.py)
+
+Dies sind ausführbare Regeln, keine Renditezusage. Kalendertests datieren vollständige archivierte BTC/TON-Kerzen um und prüfen Mechanik; sie belegen keine historischen Aktien-, Fonds-, Währungs-, Rohstoff- oder Ereignisrenditen.

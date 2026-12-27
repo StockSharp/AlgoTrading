@@ -1,30 +1,34 @@
-# Bitcoin Intraday-Saisonalitätsstrategie
+# Bitcoin Intraday Seasonality
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Strategie, die Bitcoin während vordefinierter starker Intraday-Stunden long geht.
+Die Strategie handelt in C# und Python nach den folgenden Regeln abgeschlossener Kerzen.
 
-Tests zeigen eine durchschnittliche jährliche Rendite von etwa 45%. Sie funktioniert am besten auf dem Kryptomarkt.
+## Handelsregeln
 
-Das System beobachtet Stundenkerzen. Während ausgewählter UTC-Stunden hält es eine Long-Position, die auf den Portfoliowert dimensioniert ist. Außerhalb dieser Stunden wird auf Cash gewechselt. Aufträge unterhalb eines Mindest-USD-Wertes werden übersprungen.
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L_entry / S_entry eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
 
-## Details
+```text
+hour=UTC hour immediately after the completed candle close
+budget=max(Portfolio.CurrentValue,0)
+target=floor(budget/C/VolumeStep)*VolumeStep if hour in HoursLong else 0
 
-- **Einstiegskriterien**: BTC long während der angegebenen UTC-Stunden halten.
-- **Long/Short**: Nur Long.
-- **Ausstiegskriterien**: Ausstieg außerhalb der angegebenen Stunden.
-- **Stops**: Nein.
-- **Standardwerte**:
-  - `HoursLong` = [0, 1, 2, 3]
-  - `MinTradeUsd` = 200
-  - `CandleType` = TimeSpan.FromHours(1)
-- **Filter**:
-  - Kategorie: Saisonalität
-  - Richtung: Nur Long
-  - Indikatoren: Keine
-  - Stops: Nein
-  - Komplexität: Grundlegend
-  - Zeitrahmen: Intraday (1h)
-  - Saisonalität: Ja
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+L_entry: target-position > 0 AND abs(target-position)*C >= MinTradeUsd
+S_entry: none
+X_L: target = 0; full liquidation bypasses MinTradeUsd
+X_S: none
+```
+
+HoursLong legt UTC-Stunden für jeden Handelstag fest. Maßgeblich ist die Stunde direkt nach dem tatsächlichen Kerzenschluss, ohne Wochentags- oder Erstwochenfilter. Mengen werden auf native Schritte abgerundet; vollständige Schließungen dürfen unter MinTradeUsd liegen. Portfolio.CurrentValue dient als Kapitalbasis.
+
+## Standardparameter
+
+| Parameter | Standardwert |
+|---|---|
+| `HoursLong` | `new[] { 0, 1, 2, 3 }` |
+| `MinTradeUsd` | `200m` |
+| `CandleType` | `TimeSpan.FromHours(1).TimeFrame()` |
+
+## Quellcode
+
+[C#](CS/BitcoinIntradaySeasonalityStrategy.cs) | [Python](PY/bitcoin_intraday_seasonality_strategy.py)

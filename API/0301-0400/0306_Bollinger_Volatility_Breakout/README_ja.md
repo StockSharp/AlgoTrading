@@ -1,24 +1,47 @@
 # Bollinger Volatility Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
 
-確定した5分足を使用し、指標の形成と取引許可を待ちます。移動統計にはシグナル足を含めます。`C`は終値、`M = SMA(C, 20)`、`D = 母標準偏差(C, 20)`、`U = M + 2 × D`、`L = M − 2 × D`、`A = ATR(14)`で、真の値幅をWilder方式で平滑化します。
+C# と Python の両実装で、以下の確定足ルールに従って売買します。
 
-高ボラティリティ条件は `A >= SMA(A, 14) + 2 × 母標準偏差(A, 14)` です。価格水準はボリンジャーバンドの上限、中央、下限です。
+## 売買ルール
 
-建玉がないとき、高ボラティリティが確認され `C >= U` なら買い、`C <= L` なら売ります。新規数量は `Volume` です。待機期間が終了し、未完了注文がない場合のみ新規エントリーできます。 エントリーには `A > 0` が必要です。
+C、O、H、L、V は確定足の終値、始値、高値、安値、出来高です。L_entry / S_entry は買い / 売りの新規建て、X_L / X_S は対応する建玉の全決済です。E は実際の平均約定建値です。
 
-`k = StopLossMultiplier`. エントリー時のシグナル足の終値とATRを固定します。買い建玉のストップは `C_entry − k × A_entry`、売り建玉は `C_entry + k × A_entry` です。各足の確定時に終値が固定ストップに達した場合、買いで `C <= M`、売りで `C >= M` の場合、または高ボラティリティ条件が失効した場合、実際の残存建玉を全量成行で決済します。
-
-注文後の次の84本の確定足では新規エントリーを停止しますが、決済判定は継続します。ストップは足の終値で判定し、成行注文は利用可能な価格で約定します。保有中のストップ距離は固定です。利食い注文とトレーリングストップはありません。
-
-## 既定パラメーター
+新しい確定足のみを処理します。必要な指標と二次統計窓全体が形成されるまで待機します。SMA と SD は現在の標本を含み、SD は母標準偏差です。重複足や古い足は無視します。
 
 ```text
-BollingerPeriod = 20
-BollingerDeviation = 2
-AtrPeriod = 14
-AtrDeviationMultiplier = 2
-StopLossMultiplier = 2
-CooldownBars = 84
-CandleType = TimeSpan.FromMinutes(5).TimeFrame()
+B = Bollinger(C, BollingerPeriod, BollingerDeviation)
+a = ATR(AtrPeriod); mu = SMA(a, AtrPeriod); sigma = SD(a, AtrPeriod)
+active = a >= mu + AtrDeviationMultiplier*sigma; E0 = C at entry signal
+stop = E0 - side*StopLossMultiplier*a[entry signal]
+
+L_entry: active AND a > 0 AND C >= B.upper
+S_entry: active AND a > 0 AND C <= B.lower
+X_L: C <= B.middle OR NOT active OR C <= stop
+X_S: C >= B.middle OR NOT active OR C >= stop
 ```
+
+新規建ては建玉がない場合に限ります。建玉保有中は決済シグナルを優先します。成行注文一件で実際の約定済み建玉を +Volume、-Volume、ゼロへ調整し、未完了注文中は再発注しません。
+
+シグナル注文後、CooldownBars の個数だけ後続の形成済み標本で新規建てを停止します。シグナル決済と標準の保護は待機中も有効です。
+
+`CooldownBars`
+
+ストップ距離は新規シグナル時の ATR と StopLossMultiplier で固定し、そのシグナルの終値 E0 を基準とします。確定足の終値で判定して成行決済し、利食いは設定しません。
+
+## 既定のパラメーター
+
+| パラメーター | 既定値 |
+|---|---|
+| `BollingerPeriod` | `20` |
+| `BollingerDeviation` | `2m` |
+| `AtrPeriod` | `14` |
+| `AtrDeviationMultiplier` | `2m` |
+| `StopLossMultiplier` | `2m` |
+| `CooldownBars` | `84` |
+| `CandleType` | `TimeSpan.FromMinutes(5).TimeFrame()` |
+
+## ソースコード
+
+[C#](CS/BollingerVolatilityBreakoutStrategy.cs) | [Python](PY/bollinger_volatility_breakout_strategy.py)

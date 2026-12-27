@@ -1,218 +1,284 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// CCI reversal strategy filtered by deterministic put/call ratio divergence.
-/// </summary>
+/// <summary>CCI Put Call Ratio Divergence strategy.</summary>
 public class CciPutCallRatioDivergenceStrategy : Strategy
 {
-	private readonly StrategyParam<int> _cciPeriod;
-	private readonly StrategyParam<decimal> _atrMultiplier;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<DataType> _candleType;
+	private readonly StrategyParam<int> _pCciPeriod;
+	private readonly StrategyParam<decimal> _pAtrMultiplier;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<string> _pSignalHistoryFile;
+	private readonly StrategyParam<TimeSpan> _pSignalMaxAge;
+	private int _cooldown;
+	private readonly List<(DateTime published, decimal[] values)> _observations = [];
+	private int _observationIndex;
+	private CommodityChannelIndex _cci;
+	private AverageTrueRange _atr;
+	private decimal? _previousPrice, _previousPcr, _previousCci;
+	private decimal _latestAtr, _fillPrice, _distance;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	private CommodityChannelIndex _cci = null!;
-	private AverageTrueRange _atr = null!;
-	private decimal _prevPcr;
-	private decimal _currentPcr;
-	private decimal _prevPrice;
-	private decimal? _prevCci;
-	private int _cooldownRemaining;
-
-	/// <summary>
-	/// CCI period.
-	/// </summary>
-	public int CciPeriod
-	{
-		get => _cciPeriod.Value;
-		set => _cciPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// ATR multiplier for stop loss.
-	/// </summary>
-	public decimal AtrMultiplier
-	{
-		get => _atrMultiplier.Value;
-		set => _atrMultiplier.Value = value;
-	}
-
-	/// <summary>
-	/// Closed candles to wait between position changes.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type for strategy calculation.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Initialize strategy.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public CciPutCallRatioDivergenceStrategy()
 	{
-		_cciPeriod = Param(nameof(CciPeriod), 20)
+		_pCciPeriod = Param(nameof(CciPeriod), 20)
 			.SetRange(10, 50)
 			.SetDisplay("CCI Period", "Period for CCI calculation", "Indicators");
-
-		_atrMultiplier = Param(nameof(AtrMultiplier), 2m)
+		_pAtrMultiplier = Param(nameof(AtrMultiplier), 2m)
 			.SetRange(1m, 5m)
 			.SetDisplay("ATR Multiplier", "Multiplier for ATR-based stop loss", "Risk Management");
-
-		_cooldownBars = Param(nameof(CooldownBars), 24)
+		_pCooldownBars = Param(nameof(CooldownBars), 24)
 			.SetNotNegative()
 			.SetDisplay("Cooldown Bars", "Closed candles to wait before another position change", "General");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 			.SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pSignalHistoryFile = Param<string>(nameof(SignalHistoryFile), (string)null).SetDisplay("SignalHistoryFile", "SignalHistoryFile", "Inputs");
+		_pSignalMaxAge = Param(nameof(SignalMaxAge), TimeSpan.FromDays(1));
+		OrderRegistering += order => _pendingOrder = order;
+		OwnTradeReceived += (_, trade) =>
+		{
+			if (Position != 0m)
+			{
+				_fillPrice = trade.Trade.Price;
+				_distance = _latestAtr * AtrMultiplier;
+			}
+		};
+	}
+
+	/// <summary>Cci Period.</summary>
+	public int CciPeriod
+	{
+		get => _pCciPeriod.Value;
+		set => _pCciPeriod.Value = value;
+	}
+
+	/// <summary>Atr Multiplier.</summary>
+	public decimal AtrMultiplier
+	{
+		get => _pAtrMultiplier.Value;
+		set => _pAtrMultiplier.Value = value;
+	}
+
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
+
+	/// <summary>Signal History File.</summary>
+	public string SignalHistoryFile
+	{
+		get => _pSignalHistoryFile.Value;
+		set => _pSignalHistoryFile.Value = value;
+	}
+
+	/// <summary>Signal Max Age.</summary>
+	public TimeSpan SignalMaxAge
+	{
+		get => _pSignalMaxAge.Value;
+		set => _pSignalMaxAge.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
+		ResetState();
+	}
 
-		_cci?.Reset();
-		_atr?.Reset();
-
-		_cci = null!;
-		_atr = null!;
-		_prevPcr = 0m;
-		_currentPcr = 0m;
-		_prevPrice = 0m;
-		_prevCci = null;
-		_cooldownRemaining = 0;
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_cooldown = 0;
+		_observations.Clear();
+		_observationIndex = -1;
+		_previousPrice = _previousPcr = _previousCci = null;
+		_latestAtr = _fillPrice = _distance = 0m;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		_cci = new CommodityChannelIndex
-		{
-			Length = CciPeriod
-		};
-
-		_atr = new AverageTrueRange
-		{
-			Length = 14
-		};
-
+		ResetState();
+		LoadObservations();
+		_cci = new CommodityChannelIndex { Length = CciPeriod };
+		_atr = new AverageTrueRange { Length = 14 };
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(_cci, _atr, ProcessCandle)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _cci);
-			DrawIndicator(area, _atr);
 			DrawOwnTrades(area);
+			Plot(CreateChartArea(), _cci);
+			Plot(CreateChartArea(), _atr);
 		}
-
-		StartProtection(
-			new Unit(2, UnitTypes.Percent),
-			new Unit(2, UnitTypes.Percent)
-		);
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal cci, decimal atr)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		var price = candle.ClosePrice;
-		UpdatePutCallRatio(candle);
-
-		if (_prevPrice == 0m)
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
 		{
-			_prevPrice = price;
-			_prevPcr = _currentPcr;
-			_prevCci = cci;
-			return;
-		}
-
-		if (!IsFormedAndOnlineAndAllowTrading())
-		{
-			_prevPrice = price;
-			_prevPcr = _currentPcr;
-			_prevCci = cci;
-			return;
-		}
-
-		if (_cooldownRemaining > 0)
-			_cooldownRemaining--;
-
-		var bullishDivergence = price < _prevPrice && _currentPcr > _prevPcr;
-		var bearishDivergence = price > _prevPrice && _currentPcr < _prevPcr;
-		var oversoldCross = _prevCci is decimal previousCci && previousCci >= -100m && cci < -100m;
-		var overboughtCross = _prevCci is decimal previousCci2 && previousCci2 <= 100m && cci > 100m;
-
-		if (_cooldownRemaining == 0 && oversoldCross && bullishDivergence && Position <= 0)
-		{
-			BuyMarket(Volume + (Position < 0 ? Math.Abs(Position) : 0m));
-			_cooldownRemaining = CooldownBars;
-		}
-		else if (_cooldownRemaining == 0 && overboughtCross && bearishDivergence && Position >= 0)
-		{
-			SellMarket(Volume + (Position > 0 ? Math.Abs(Position) : 0m));
-			_cooldownRemaining = CooldownBars;
-		}
-		else if (Position > 0 && cci >= 20m)
-		{
-			SellMarket(Position);
-			_cooldownRemaining = CooldownBars;
-		}
-		else if (Position < 0 && cci <= -20m)
-		{
-			BuyMarket(Math.Abs(Position));
-			_cooldownRemaining = CooldownBars;
-		}
-
-		_prevPrice = price;
-		_prevPcr = _currentPcr;
-		_prevCci = cci;
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
 	}
 
-	private void UpdatePutCallRatio(ICandleMessage candle)
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
 	{
-		var priceChange = (candle.ClosePrice - candle.OpenPrice) / Math.Max(candle.OpenPrice, 1m);
-		var range = (candle.HighPrice - candle.LowPrice) / Math.Max(candle.OpenPrice, 1m);
-		var skew = Math.Min(0.2m, range * 5m);
-
-		if (priceChange >= 0)
-			_currentPcr = 0.8m - priceChange + skew;
-		else
-			_currentPcr = 1.1m + Math.Abs(priceChange) + skew;
-
-		_currentPcr = Math.Max(0.5m, Math.Min(2.0m, _currentPcr));
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
 	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		var cci = CandleValue(_cci, candle);
+		_latestAtr = CandleValue(_atr, candle);
+		var row = ReadObservation(candle.OpenTime);
+		if (row is null)
+		{
+			_previousPrice = _previousPcr = _previousCci = null;
+			TradeSignals(false, false, true, true);
+			return;
+		}
+		var previousPrice = _previousPrice;
+		var previousPcr = _previousPcr;
+		var previousCci = _previousCci;
+		if (_cci.IsFormed)
+		{
+			_previousPrice = candle.ClosePrice;
+			_previousPcr = row[0];
+			_previousCci = cci;
+		}
+		if (!_atr.IsFormed || previousPrice is not decimal price || previousPcr is not decimal pcr || previousCci is not decimal priorCci)
+			return;
+		var longRisk = Position > 0m && _distance > 0m && candle.ClosePrice <= _fillPrice - _distance;
+		var shortRisk = Position < 0m && _distance > 0m && candle.ClosePrice >= _fillPrice + _distance;
+		TradeSignals(candle.ClosePrice < price && row[0] > pcr && priorCci >= -100m && cci < -100m,
+			candle.ClosePrice > price && row[0] < pcr && priorCci <= 100m && cci > 100m,
+			cci >= 20m || longRisk, cci <= -20m || shortRisk);
+	}
+
+	private void TradeSignals(bool buy, bool sell, bool closeLong, bool closeShort)
+	{
+		var cooling = _cooldown > 0;
+		if (cooling)
+			_cooldown--;
+		if (!CanTrade)
+			return;
+		var side = buy ? 1 : sell ? -1 : 0;
+		if (!cooling && side != 0 && Math.Sign(Position) != side)
+		{
+			ApplyTarget(side * Volume);
+			_cooldown = CooldownBars;
+			return;
+		}
+		if (Position != 0m)
+		{
+			if (Position > 0m ? closeLong : closeShort)
+			{
+				ApplyTarget(0m);
+				_cooldown = CooldownBars;
+			}
+		}
+		else if (!cooling && side != 0)
+		{
+			ApplyTarget(side * Volume);
+			_cooldown = CooldownBars;
+		}
+	}
+
+	private void LoadObservations()
+	{
+		if (string.IsNullOrWhiteSpace(SignalHistoryFile) || !File.Exists(SignalHistoryFile) || SignalMaxAge <= TimeSpan.Zero)
+			throw new InvalidOperationException("SignalHistoryFile and a positive SignalMaxAge are required.");
+		var lines = File.ReadAllLines(SignalHistoryFile);
+		if (lines.Length < 2 || lines[0].Trim() != "PublishedAt,SecurityId,PutCallRatio")
+			throw new InvalidOperationException("SignalHistoryFile has an invalid header or contains no observations.");
+		var keys = new HashSet<(DateTime, string)>();
+		foreach (var line in lines.Skip(1))
+		{
+			var cells = line.Split(',').Select(x => x.Trim()).ToArray();
+			if (cells.Length != 3
+				|| !DateTime.TryParseExact(cells[0], "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var published)
+				|| published.Kind != DateTimeKind.Utc || string.IsNullOrWhiteSpace(cells[1])
+				|| !keys.Add((published, cells[1].ToUpperInvariant())))
+				throw new InvalidOperationException("SignalHistoryFile contains an invalid UTC publication or duplicate observation.");
+			var values = new decimal[1];
+			for (var i = 0; i < values.Length; i++)
+				if (!decimal.TryParse(cells[i + 2], NumberStyles.Float, CultureInfo.InvariantCulture, out values[i]))
+					throw new InvalidOperationException("SignalHistoryFile contains a nonnumeric factor.");
+			if (values[0] < 0m)
+				throw new InvalidOperationException("SignalHistoryFile contains an out-of-range factor.");
+			if (string.Equals(cells[1], Security.Id, StringComparison.OrdinalIgnoreCase))
+				_observations.Add((published, values));
+		}
+		_observations.Sort((a, b) => a.published.CompareTo(b.published));
+	}
+
+	private decimal[] ReadObservation(DateTime time)
+	{
+		while (_observationIndex + 1 < _observations.Count && _observations[_observationIndex + 1].published <= time)
+			_observationIndex++;
+		if (_observationIndex < 0)
+			return null;
+		var row = _observations[_observationIndex];
+		return time - row.published <= SignalMaxAge ? row.values : null;
+	}
+
 }

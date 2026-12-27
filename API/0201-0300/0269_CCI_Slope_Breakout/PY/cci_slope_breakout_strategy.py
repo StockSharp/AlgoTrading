@@ -1,181 +1,196 @@
 import clr
 
 clr.AddReference("StockSharp.Messages")
+clr.AddReference("StockSharp.BusinessEntities")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
 
-import math
-from System import TimeSpan, Math
-from StockSharp.Messages import DataType, Unit, UnitTypes, CandleStates
+from System import DateTime, DateTimeKind, TimeSpan, Decimal, Math, ValueTuple, InvalidOperationException
+from System.Globalization import CultureInfo
+from StockSharp.Messages import DataType, CandleStates, OrderStates, Unit, UnitTypes, Level1Fields
+from StockSharp.BusinessEntities import Security, Subscription
 from StockSharp.Algo.Indicators import CommodityChannelIndex
 from StockSharp.Algo.Strategies import Strategy
+from indicator_extensions import process_candle, process_float, to_decimal
+
 
 class cci_slope_breakout_strategy(Strategy):
-    """
-    Strategy based on CCI slope breakout.
-    Opens positions when CCI slope deviates from its recent average by a multiple of standard deviation.
-    """
-
     def __init__(self):
         super(cci_slope_breakout_strategy, self).__init__()
-
-        self._cci_period = self.Param("CciPeriod", 20) \
-            .SetGreaterThanZero() \
-            .SetDisplay("CCI Period", "Period for CCI calculation", "Indicator Parameters") \
-            .SetOptimize(10, 30, 5)
-
-        self._slope_period = self.Param("SlopePeriod", 20) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Slope Period", "Period for slope statistics calculation", "Strategy Parameters") \
-            .SetOptimize(10, 50, 5)
-
-        self._breakout_multiplier = self.Param("BreakoutMultiplier", 2.0) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Breakout Multiplier", "Standard deviation multiplier for breakout detection", "Strategy Parameters") \
-            .SetOptimize(1.5, 4.0, 0.5)
-
-        self._stop_loss_percent = self.Param("StopLossPercent", 2.0) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Stop Loss %", "Stop loss percentage", "Risk Management")
-
-        self._cooldown_bars = self.Param("CooldownBars", 1200) \
-            .SetDisplay("Cooldown Bars", "Bars to wait between orders", "Risk Management")
-
-        self._min_cci_magnitude = self.Param("MinCciMagnitude", 100.0) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Min CCI Magnitude", "Minimum absolute CCI value required for entries", "Signal Filters")
-
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-
-        self._cci = None
-        self._prev_cci = 0.0
-        self._current_slope = 0.0
-        self._avg_slope = 0.0
-        self._std_dev_slope = 0.0
-        self._slopes = None
-        self._current_index = 0
-        self._filled_count = 0
-        self._cooldown = 0
-        self._is_initialized = False
+        self._pCciPeriod = self.Param("CciPeriod", 20).SetDisplay("Cci Period", "Cci Period", "Strategy")
+        self._pSlopePeriod = self.Param("SlopePeriod", 20).SetDisplay("Slope Period", "Slope Period", "Strategy")
+        self._pBreakoutMultiplier = self.Param("BreakoutMultiplier", 2.0).SetDisplay("Breakout Multiplier", "Breakout Multiplier", "Strategy")
+        self._pStopLossPercent = self.Param("StopLossPercent", 2.0).SetDisplay("Stop Loss Percent", "Stop Loss Percent", "Strategy")
+        self._pCooldownBars = self.Param("CooldownBars", 1200).SetDisplay("Cooldown Bars", "Cooldown Bars", "Strategy")
+        self._pMinCciMagnitude = self.Param("MinCciMagnitude", 100.0).SetDisplay("Min Cci Magnitude", "Min Cci Magnitude", "Strategy")
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._reset_state()
+        self.OrderRegistering += self._record_pending
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def CciPeriod(self):
+        return self._pCciPeriod.Value
+
+    @CciPeriod.setter
+    def CciPeriod(self, value):
+        self._pCciPeriod.Value = value
+
+    @property
+    def SlopePeriod(self):
+        return self._pSlopePeriod.Value
+
+    @SlopePeriod.setter
+    def SlopePeriod(self, value):
+        self._pSlopePeriod.Value = value
+
+    @property
+    def BreakoutMultiplier(self):
+        return float(self._pBreakoutMultiplier.Value)
+
+    @BreakoutMultiplier.setter
+    def BreakoutMultiplier(self, value):
+        self._pBreakoutMultiplier.Value = value
+
+    @property
+    def StopLossPercent(self):
+        return float(self._pStopLossPercent.Value)
+
+    @StopLossPercent.setter
+    def StopLossPercent(self, value):
+        self._pStopLossPercent.Value = value
+
+    @property
+    def CooldownBars(self):
+        return self._pCooldownBars.Value
+
+    @CooldownBars.setter
+    def CooldownBars(self, value):
+        self._pCooldownBars.Value = value
+
+    @property
+    def MinCciMagnitude(self):
+        return float(self._pMinCciMagnitude.Value)
+
+    @MinCciMagnitude.setter
+    def MinCciMagnitude(self, value):
+        self._pMinCciMagnitude.Value = value
+
+    @property
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    def GetWorkingSecurities(self):
+        return [] if self.Security is None else [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._samples = []
+        self._cooldown = 0
+        self._previous_value = None
 
     def OnReseted(self):
         super(cci_slope_breakout_strategy, self).OnReseted()
-        self._cci = None
-        self._prev_cci = 0.0
-        self._current_slope = 0.0
-        self._avg_slope = 0.0
-        self._std_dev_slope = 0.0
-        sp = int(self._slope_period.Value)
-        self._slopes = [0.0] * sp
-        self._current_index = 0
-        self._filled_count = 0
-        self._cooldown = 0
-        self._is_initialized = False
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(cci_slope_breakout_strategy, self).OnStarted2(time)
-
-        sp = int(self._slope_period.Value)
-        self._slopes = [0.0] * sp
-        self._cooldown = 0
-        self._filled_count = 0
-        self._current_index = 0
-
+        self._reset_state()
         self._cci = CommodityChannelIndex()
-        self._cci.Length = int(self._cci_period.Value)
-
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.Bind(self._cci, self._process_candle).Start()
-
+        self._cci.Length = self.CciPeriod
+        subscription = self.SubscribeCandles(self.CandleType)
+        subscription.Bind(self._process_candle).Start()
+        self.StartProtection(Unit(0, UnitTypes.Absolute), Unit(Decimal(self.StopLossPercent), UnitTypes.Percent), useMarketOrders=True, isLocalStop=True)
+        for field in (Level1Fields.BestBidPrice, Level1Fields.BestAskPrice):
+            quote = Subscription(DataType.Level1, self.Security)
+            quote.MarketData.BuildField = field
+            self.SubscribeLevel1(quote).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, self._cci)
             self.DrawOwnTrades(area)
+            self._plot(self.CreateChartArea(), self._cci)
 
-        self.StartProtection(Unit(), Unit(self._stop_loss_percent.Value, UnitTypes.Percent))
+    def _plot(self, area, indicator):
+        element = self.DrawIndicator(area, indicator)
 
-    def _process_candle(self, candle, cci_value):
-        if candle.State != CandleStates.Finished:
+        def draw(_, value):
+            data = area.Chart.CreateData()
+            data.Group(value.Time).Add(element, value)
+            area.Chart.Draw(data)
+
+        indicator.Changed += draw
+
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _number_value(self, indicator, number, time):
+        value = process_float(indicator, number, time, True)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-
+        self._last_time = candle.OpenTime
+        indicator_value = self._candle_value(self._cci, candle)
         if not self._cci.IsFormed:
             return
-
-        cci_val = float(cci_value)
-
-        if not self._is_initialized:
-            self._prev_cci = cci_val
-            self._is_initialized = True
+        previous = self._previous_value
+        self._previous_value = indicator_value
+        if previous is None:
             return
-
-        self._current_slope = cci_val - self._prev_cci
-        self._prev_cci = cci_val
-
-        sp = int(self._slope_period.Value)
-        self._slopes[self._current_index] = self._current_slope
-        self._current_index = (self._current_index + 1) % sp
-
-        if self._filled_count < sp:
-            self._filled_count += 1
-
-        if self._filled_count < sp:
+        value = indicator_value-previous
+        self._samples.append(value)
+        if len(self._samples) > self.SlopePeriod:
+            self._samples.pop(0)
+        if len(self._samples) < self.SlopePeriod:
             return
-
-        self._calculate_statistics()
-
-        if not self.IsFormedAndOnlineAndAllowTrading():
-            return
-
-        if self._std_dev_slope <= 0:
-            return
-
-        if self._cooldown > 0:
+        mean = sum(self._samples)/len(self._samples)
+        sd = Math.Sqrt(sum((v-mean)**2 for v in self._samples)/len(self._samples))
+        lower, upper = mean-self.BreakoutMultiplier*sd, mean+self.BreakoutMultiplier*sd
+        cooling = self._cooldown > 0
+        if cooling:
             self._cooldown -= 1
+        if not self._can_trade:
             return
+        if self.Position != 0:
+            if value <= mean if self.Position > 0 else value >= mean:
+                self._apply_target(0)
+                self._cooldown = self.CooldownBars
+            return
+        if cooling or sd <= 0:
+            return
+        side = 1 if value > 0 and value > upper else -1 if value < 0 and value < lower else 0
+        if indicator_value < self.MinCciMagnitude if side > 0 else indicator_value > -self.MinCciMagnitude:
+            side = 0
+        if side == 0:
+            return
+        self._apply_target(self.Volume if side > 0 else Decimal.Negate(self.Volume))
+        self._cooldown = self.CooldownBars
 
-        bm = float(self._breakout_multiplier.Value)
-        upper_threshold = self._avg_slope + bm * self._std_dev_slope
-        lower_threshold = self._avg_slope - bm * self._std_dev_slope
-        abs_cci = abs(cci_val)
-        min_mag = float(self._min_cci_magnitude.Value)
-
-        if self.Position == 0:
-            if self._current_slope > upper_threshold and cci_val > 0 and abs_cci >= min_mag:
-                self.BuyMarket()
-                self._cooldown = int(self._cooldown_bars.Value)
-            elif self._current_slope < lower_threshold and cci_val < 0 and abs_cci >= min_mag:
-                self.SellMarket()
-                self._cooldown = int(self._cooldown_bars.Value)
-        elif self.Position > 0:
-            if self._current_slope <= self._avg_slope:
-                self.SellMarket(Math.Abs(self.Position))
-                self._cooldown = int(self._cooldown_bars.Value)
-        elif self.Position < 0:
-            if self._current_slope >= self._avg_slope:
-                self.BuyMarket(Math.Abs(self.Position))
-                self._cooldown = int(self._cooldown_bars.Value)
-
-    def _calculate_statistics(self):
-        sp = int(self._slope_period.Value)
-        self._avg_slope = 0.0
-        sum_sq = 0.0
-
-        for i in range(sp):
-            self._avg_slope += self._slopes[i]
-        self._avg_slope /= float(sp)
-
-        for i in range(sp):
-            diff = self._slopes[i] - self._avg_slope
-            sum_sq += diff * diff
-
-        self._std_dev_slope = math.sqrt(sum_sq / float(sp))
+    def _record_pending(self, order):
+        self._pending_order = order
 
     def CreateClone(self):
         return cci_slope_breakout_strategy()

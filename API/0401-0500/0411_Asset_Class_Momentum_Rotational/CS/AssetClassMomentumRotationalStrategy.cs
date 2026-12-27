@@ -1,155 +1,219 @@
-// AssetClassMomentumRotationalStrategy.cs
-// -----------------------------------------------------------------------------
-// Momentum rotation strategy using rate of change indicator.
-// Enters long when ROC is positive and above threshold.
-// Exits when ROC turns negative. Uses SMA filter for trend confirmation.
-// Cooldown prevents excessive trading.
-// -----------------------------------------------------------------------------
-// Date: 2 Aug 2025
-// -----------------------------------------------------------------------------
+namespace StockSharp.Samples.Strategies;
+
 using System;
+
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
-
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Momentum rotation strategy using ROC and SMA trend filter.
-/// </summary>
+using StockSharp.Configuration;
+/// <summary>Asset Class Momentum Rotational strategy.</summary>
 public class AssetClassMomentumRotationalStrategy : Strategy
 {
-	private readonly StrategyParam<int> _rocLength;
-	private readonly StrategyParam<int> _smaPeriod;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<DataType> _candleType;
-
-	/// <summary>
-	/// Rate of change lookback length.
-	/// </summary>
-	public int RocLength
-	{
-		get => _rocLength.Value;
-		set => _rocLength.Value = value;
-	}
-
-	/// <summary>
-	/// SMA period for trend filter.
-	/// </summary>
-	public int SmaPeriod
-	{
-		get => _smaPeriod.Value;
-		set => _smaPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Cooldown bars between trades.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type used to compute momentum.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	private RateOfChange _roc;
-	private SimpleMovingAverage _sma;
-	private int _cooldownRemaining;
-
+	private readonly StrategyParam<int> _pRocLength;
+	private readonly StrategyParam<int> _pSmaPeriod;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<string[]> _pUniverse;
+	private readonly StrategyParam<int> _pTopN;
+	private readonly StrategyParam<decimal> _pCapital;
+	private readonly StrategyParam<decimal> _pMinTradeUsd;
+	private Security[] _basket = [];
+	private readonly Dictionary<Security, (DateTime open, DateTime closed, decimal first, decimal price)> _latest = [];
+	private readonly Dictionary<Security, SortedDictionary<DateTime, decimal>> _history = [];
+	private readonly Dictionary<Security, decimal> _targets = [];
+	private readonly Dictionary<Security, IChartTradeElement> _tradeLayers = [];
+	private readonly List<Order> _pending = [];
+	private DateTime _lastBasketTime;
+	private int _lastPeriod;
+	/// <summary>Initializes the strategy parameters.</summary>
 	public AssetClassMomentumRotationalStrategy()
 	{
-		_rocLength = Param(nameof(RocLength), 14)
-			.SetDisplay("ROC Length", "Rate of change lookback", "Parameters");
-
-		_smaPeriod = Param(nameof(SmaPeriod), 30)
-			.SetDisplay("SMA Period", "SMA period for trend filter", "Parameters");
-
-		_cooldownBars = Param(nameof(CooldownBars), 20)
-			.SetDisplay("Cooldown Bars", "Bars to wait between trades", "Risk");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(15).TimeFrame())
-			.SetDisplay("Candle Type", "Candle type used for momentum", "General");
+		_pRocLength = Param(nameof(RocLength), 14).SetDisplay("ROC Length", "Rate of change lookback", "Parameters");
+		_pSmaPeriod = Param(nameof(SmaPeriod), 30).SetDisplay("SMA Period", "SMA period for trend filter", "Parameters");
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(15).TimeFrame()).SetDisplay("Candle Type", "Candle type used for momentum", "General");
+		_pUniverse = Param<string[]>(nameof(Universe), []).SetDisplay("Universe", "Distinct tradable security IDs", "Strategy");
+		_pTopN = Param(nameof(TopN), 1).SetDisplay("Top N", "Maximum number of selected long instruments", "Strategy");
+		_pCapital = Param(nameof(Capital), 10000m).SetDisplay("Capital", "Gross allocation budget in the quote currency", "Strategy");
+		_pMinTradeUsd = Param(nameof(MinTradeUsd), 200m).SetDisplay("Min Trade Usd", "Minimum nonzero target adjustment value", "Strategy");
+		OwnTradeReceived += (_, trade) =>
+		{
+			if (_tradeLayers.TryGetValue(trade.Order.Security, out var layer))
+			{
+				var chart = GetChart();
+				var data = chart.CreateData();
+				data.Group(trade.Trade.ServerTime).Add(layer, trade);
+				chart.Draw(data);
+			}
+			Reconcile();
+		};
 	}
 
-	/// <inheritdoc />
-	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		if (Security != null)
-			yield return (Security, CandleType);
-	}
+	/// <summary>Roc Length.</summary>
+	public int RocLength { get => _pRocLength.Value; set => _pRocLength.Value = value; }
+	/// <summary>Sma Period.</summary>
+	public int SmaPeriod { get => _pSmaPeriod.Value; set => _pSmaPeriod.Value = value; }
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType { get => _pCandleType.Value; set => _pCandleType.Value = value; }
+	/// <summary>Universe.</summary>
+	public string[] Universe { get => _pUniverse.Value; set => _pUniverse.Value = value; }
+	/// <summary>Top N.</summary>
+	public int TopN { get => _pTopN.Value; set => _pTopN.Value = value; }
+	/// <summary>Capital.</summary>
+	public decimal Capital { get => _pCapital.Value; set => _pCapital.Value = value; }
+	/// <summary>Min Trade Usd.</summary>
+	public decimal MinTradeUsd { get => _pMinTradeUsd.Value; set => _pMinTradeUsd.Value = value; }
 
-	/// <inheritdoc />
+	/// <inheritdoc/>
+	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities() => ResolveInputs().Select(s => (s, CandleType));
+	/// <inheritdoc/>
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-
-		_roc = null;
-		_sma = null;
-		_cooldownRemaining = 0;
+		ResetState();
 	}
 
-	/// <inheritdoc />
+	private void ResetState()
+	{
+		_basket = [];
+		_latest.Clear();
+		_tradeLayers.Clear();
+		_history.Clear();
+		_targets.Clear();
+		_pending.Clear();
+		_lastBasketTime = default;
+		_lastPeriod = 0;
+	}
+
+	/// <inheritdoc/>
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		_roc = new RateOfChange { Length = RocLength };
-		_sma = new SimpleMovingAverage { Length = SmaPeriod };
-
-		SubscribeCandles(CandleType)
-			.Bind(_roc, _sma, ProcessCandle)
-			.Start();
+		ResetState();
+		if (Capital <= 0m || MinTradeUsd < 0m)
+			throw new InvalidOperationException("A positive budget and a nonnegative minimum trade value are required.");
+		_basket = ResolveInputs().ToArray();
+		if (_basket.Length == 0 || _basket.Any(s => s.VolumeStep is not > 0m || s.MinVolume is not > 0m || s.MaxVolume is not > 0m))
+			throw new InvalidOperationException("Configured instruments need positive native volume metadata.");
+		foreach (var security in _basket)
+			_history[security] = [];
+		if (Universe is null || Universe.Length < 1 || Universe.Any(string.IsNullOrWhiteSpace) || Universe.Distinct(StringComparer.OrdinalIgnoreCase).Count() != Universe.Length)
+			throw new InvalidOperationException("Universe must contain distinct instrument IDs.");
+		if (TopN < 1 || TopN > _basket.Length)
+			throw new InvalidOperationException("TopN must be covered by the universe.");
+		if (RocLength < 1 || SmaPeriod < 1)
+			throw new InvalidOperationException("Positive complete lookback windows are required.");
+		foreach (var security in _basket)
+		{
+			var candles = SubscribeCandles(CandleType, security: security);
+			if (CreateChartArea() is { } area)
+			{
+				area.Title = security.Id;
+				DrawCandles(area, candles);
+				_tradeLayers[security] = area.AddTrades();
+			}
+			candles.Bind(candle => ProcessBasketCandle(security, candle)).Start();
+			Subscribe(new Subscription(DataType.Level1, security));
+		}
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal rocValue, decimal smaValue)
+	private void ProcessBasketCandle(Security security, ICandleMessage candle)
 	{
-		if (candle.State != CandleStates.Finished)
+		if (candle.State != CandleStates.Finished || candle.ClosePrice <= 0m || _latest.TryGetValue(security, out var previous) && previous.open >= candle.OpenTime)
 			return;
-
-		if (!_roc.IsFormed || !_sma.IsFormed)
+		_latest[security] = (candle.OpenTime, candle.CloseTime, candle.OpenPrice, candle.ClosePrice);
+		_history[security][candle.OpenTime.Date] = candle.ClosePrice;
+		if (_latest.Count != _basket.Length || _latest.Values.Any(row => row.open != candle.OpenTime) || _lastBasketTime >= candle.OpenTime || !IsFormedAndOnlineAndAllowTrading())
 			return;
+		_lastBasketTime = candle.OpenTime;
+		var cutoff = _latest.Values.Min(row => row.closed);
+		var period = candle.OpenTime.Year * 100 + candle.OpenTime.Month;
+		if (_lastPeriod != period && SelectTargets(candle.OpenTime, cutoff))
+			_lastPeriod = period;
+		Reconcile();
+	}
 
-		if (!IsFormedAndOnlineAndAllowTrading())
+	private IEnumerable<Security> ResolveInputs()
+	{
+		foreach (var id in InputIds().Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase))
+			yield return Security is not null && string.Equals(Security.Id, id, StringComparison.OrdinalIgnoreCase) ? Security : (Connector is null ? null : this.LookupById(id)) ?? new Security
+			{
+				Id = id
+			};
+	}
+
+	private decimal Units(Security security, decimal budget) => Math.Floor(Math.Max(0m, budget) / _latest[security].price / security.VolumeStep.Value) * security.VolumeStep.Value;
+	private void Reconcile()
+	{
+		if (ProcessState != ProcessStates.Started || !IsFormedAndOnlineAndAllowTrading() || _pending.Any(order => order.State is not (OrderStates.Done or OrderStates.Failed)))
 			return;
-
-		if (_cooldownRemaining > 0)
+		_pending.Clear();
+		var changes = new List<(Security security, decimal delta)>();
+		foreach (var security in _basket)
 		{
-			_cooldownRemaining--;
-			return;
+			if (!_targets.TryGetValue(security, out var target) || !_latest.TryGetValue(security, out var current))
+				continue;
+			var delta = target - GetPositionValue(security, Portfolio).GetValueOrDefault();
+			if (delta == 0m || target != 0m && Math.Abs(delta) * current.price < MinTradeUsd || Math.Abs(delta) < security.MinVolume.Value)
+				continue;
+			changes.Add((security, delta));
 		}
 
-		var close = candle.ClosePrice;
-
-		// Strong positive momentum + price above SMA -> long
-		if (rocValue > 0 && close > smaValue && Position <= 0)
+		var selling = changes.Any(change => change.delta < 0m);
+		var submissions = new List<Order>();
+		foreach (var (security, delta) in changes.Where(change => !selling || change.delta < 0m))
 		{
-			if (Position < 0)
-				BuyMarket(Math.Abs(Position));
-
-			BuyMarket(Volume);
-			_cooldownRemaining = CooldownBars;
+			var quantity = Math.Floor(Math.Min(Math.Abs(delta), security.MaxVolume.Value) / security.VolumeStep.Value) * security.VolumeStep.Value;
+			if (quantity < security.MinVolume.Value)
+				continue;
+			submissions.Add(new Order { Security = security, Portfolio = Portfolio, Type = OrderTypes.Market, Side = delta > 0m ? Sides.Buy : Sides.Sell, Volume = quantity });
 		}
-		// Negative momentum or price below SMA -> exit/short
-		else if (rocValue < 0 && close < smaValue && Position >= 0)
+
+		_pending.AddRange(submissions);
+		foreach (var order in submissions)
+			RegisterOrder(order);
+	}
+
+	private IEnumerable<string> InputIds() => Universe ?? [];
+	private bool TryScore(Security security, DateTime time, DateTime cutoff, out decimal score)
+	{
+		score = 0m;
+		var closes = _history[security].Where(row => row.Key < time.Date).Select(row => row.Value).ToArray();
+		if (closes.Length < SmaPeriod || closes.Length <= RocLength)
+			return false;
+		score = closes[^1] <= closes.TakeLast(SmaPeriod).Average() ? 0m : closes[^1] / closes[^(RocLength + 1)] - 1m;
+		return true;
+	}
+
+	private bool SelectTargets(DateTime time, DateTime cutoff)
+	{
+		var scores = new List<(Security security, decimal score)>();
+		foreach (var security in _basket)
 		{
-			if (Position > 0)
-				SellMarket(Math.Abs(Position));
+			if (!TryScore(security, time, cutoff, out var score))
+			{
+				return false;
+			}
 
-			SellMarket(Volume);
-			_cooldownRemaining = CooldownBars;
+			scores.Add((security, score));
 		}
+
+		foreach (var security in _basket)
+			_targets[security] = 0m;
+		var ranked = scores.OrderByDescending(row => row.score).ThenBy(row => row.security.Id, StringComparer.Ordinal).ToArray();
+		var selected = ranked.Where(row => row.score > 0m).Take(TopN).ToArray();
+		foreach (var row in selected)
+			_targets[row.security] = Units(row.security, Capital / selected.Length);
+		return true;
 	}
 }

@@ -1,34 +1,54 @@
-# MACD Slope Mean Reversion-Strategie
+# MACD Slope Mean Reversion
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
- 
-Die MACD Slope Mean Reversion-Strategie konzentriert sich auf extreme MACD-Werte, um Rückkehrbewegungen auszunutzen. Starke Abweichungen vom normalen Niveau halten selten lange an.
 
-Trades werden ausgelöst, wenn der Indikator weit von seinem Mittelwert abweicht und dann beginnt, sich umzukehren. Sowohl Long- als auch Short-Setups enthalten einen Schutz-Stop.
+Handelt die Rückkehr von MACD in das gleitende Abweichungsband; Richtung und Ausstiege stehen in den Formeln.
 
-Geeignet für Swing-Trader, die Oszillationen erwarten; die Strategie schließt die Position, sobald der MACD zum Gleichgewicht zurückkehrt. Startparameter `FastMacdPeriod` = 12.
+## Handelsregeln
 
-## Details
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L / S eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
 
-- **Einstiegskriterien**: Der Indikator kreuzt zurück in Richtung Mittelwert.
-- **Long/Short**: Beide Richtungen.
-- **Ausstiegskriterien**: Der Indikator kehrt zum Durchschnitt zurück.
-- **Stops**: Ja.
-- **Standardwerte**:
-  - `FastMacdPeriod` = 12
-  - `SlowMacdPeriod` = 26
-  - `SignalMacdPeriod` = 9
-  - `LookbackPeriod` = 20
-  - `DeviationMultiplier` = 2.0m
-  - `StopLossPercent` = 2.0m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **Filter**:
-  - Kategorie: Mean Reversion
-  - Richtung: Beide
-  - Indikatoren: MACD
-  - Stops: Ja
-  - Komplexität: Mittel
-  - Zeitrahmen: Kurzfristig
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+Nur neue abgeschlossene Kerzen werden verarbeitet. Indikatoren und das gesamte Statistikfenster müssen ausgebildet sein; Einstiege erfordern eine Standardabweichung ungleich null. Die Statistik enthält den aktuellen Wert und nutzt die Standardabweichung der Grundgesamtheit.
+
+```text
+n = LookbackPeriod
+k = DeviationMultiplier
+I[t] = MACD(FastMacdPeriod,SlowMacdPeriod) - Signal(SignalMacdPeriod)
+x[t] = I[t] - I[t−1]
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
+R−[t] = (x[t−1] < B−[t−1]) ∧ (x[t] ≥ B−[t])
+R+[t] = (x[t−1] > B+[t−1]) ∧ (x[t] ≤ B+[t])
+
+L: R− ∧ I < 0
+S: R+ ∧ I > 0
+X_L: x ≥ μ
+X_S: x ≤ μ
+```
+
+n und k sind die unten angegebenen Fenster- und Faktorparameter. R− / R+ bedeuten die Rückkehr von unterhalb / oberhalb des vorherigen Bands in das aktuelle Band, keinen Einstieg im anhaltenden Extrem.
+
+Einstiege sind nur ohne bestehende Position und mit Handelserlaubnis möglich. Marktorders bringen die tatsächlich ausgeführte Position auf +Volume, -Volume oder null; eine ausstehende Order verhindert weitere Aufträge.
+
+Nach einer Signalorder blockiert CooldownBars neue Einstiege für diese Anzahl nachfolgender ausgebildeter Werte. Signalausstiege und nativer Schutz bleiben während der Pause aktiv.
+
+Der lokale native Stopp beruht auf dem tatsächlichen Ausführungskurs und dem unten angegebenen Prozentsatz. Er überwacht Geld/Brief und schließt vollständig per Marktorder; Ausführungs- und Auslösekurs können abweichen. Es gibt kein Gewinnziel. `StopLossPercent`.
+
+## Standardparameter
+
+```text
+FastMacdPeriod = 12
+SlowMacdPeriod = 26
+SignalMacdPeriod = 9
+LookbackPeriod = 20
+DeviationMultiplier = 2
+StopLossPercent = 2
+CooldownBars = 1200
+CandleType = 5 min
+```
+
+## Quellcode
+
+[C#](CS/MacdSlopeMeanReversionStrategy.cs) | [Python](PY/macd_slope_mean_reversion_strategy.py)

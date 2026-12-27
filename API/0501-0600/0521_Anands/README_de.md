@@ -1,31 +1,37 @@
 # Anands-Strategie
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Dieses Ausbruchssystem legt die Handelsrichtung anhand der Kerze des Vortages fest.
-Wenn der vorherige Schlusskurs über dem Tageshoch liegt, sucht die Strategie nach Longs; liegt der Schluss unter dem Tief, wird sie bärisch.
-Im 15-Minuten-Zeitrahmen beobachtet sie die letzten zwei abgeschlossenen Kerzen.
-Eine Long-Position wird eröffnet, wenn die vorherige Kerze über dem Hoch von zwei Bars zuvor schließt.
-Eine Short-Position wird eröffnet, wenn der vorherige Schluss unter das Tief von zwei Bars zuvor fällt.
+Die Tagesrichtung vergleicht den gestrigen Schluss mit der Spanne des davor abgeschlossenen Tages. Ein Tagesschluss kann nicht außerhalb der eigenen Tagesspanne liegen.
 
-## Details
+## Handelsregeln
 
-- **Einstiegskriterien**:
-  - Vortagsschluss über/unter seiner Spanne legt bullischen/bärischen Bias fest.
-  - **Long**: vorheriger 15m-Schluss > Hoch zwei Bars zuvor.
-  - **Short**: vorheriger 15m-Schluss < Tief zwei Bars zuvor.
-- **Long/Short**: Beide Seiten.
-- **Ausstiegskriterien**: Nicht definiert, umgekehrtes Signal schließt.
-- **Stops**: Empfohlen auf der gegenüberliegenden Seite der Ausbruchsbar.
-- **Standardwerte**:
-  - `CandleType` = 15 Minuten
-- **Filter**:
-  - Kategorie: Ausbruch
-  - Richtung: Beide
-  - Indikatoren: Kerzen
-  - Stops: Optional
-  - Komplexität: Niedrig
-  - Zeitrahmen: Intraday
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+Die folgenden Formeln bestimmen Einstieg, Ausstieg und Positionsverwaltung. Parameternamen entsprechen den öffentlichen Einstellungen beider Implementierungen.
+
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L / S eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
+
+```text
+bias := yesterday.C>preceding_day.H ? +1 : yesterday.C<preceding_day.L ? -1 : 0
+L := bias=+1 && latest_finished.C>preceding_intraday.H
+S := bias=-1 && latest_finished.C<preceding_intraday.L
+required := two_complete_UTC_days
+opposite_signal => reverse_full_position_or_flat_during_cooldown
+IsBreakoutStopEnabled && C beyond opposite_entry_candle_edge => target=0
+```
+
+## Daten und Ausführung
+
+Signale verwenden abgeschlossene Kerzen und ausgebildete Historie. Die Ordermenge richtet sich nach tatsächlich ausgeführten Positionen; eine vollständige Umkehr schließt die bestehende Position ein. Mengenlimits und Volumenschritte des Instruments gelten.
+
+## Standardparameter
+
+| Parameter | Standard |
+|---|---|
+| CooldownBars | 10 |
+| CandleType | 15 min |
+| IsBreakoutStopEnabled | false |
+
+## Quellcode
+
+- [C#](CS/AnandsStrategy.cs)
+- [Python](PY/anands_strategy.py)

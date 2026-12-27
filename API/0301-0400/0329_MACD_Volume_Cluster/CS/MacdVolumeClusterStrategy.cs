@@ -1,270 +1,211 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
-using System.Linq;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Collections;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// MACD with Volume Cluster strategy.
-/// Enters positions when MACD signal coincides with abnormal volume spike.
-/// </summary>
+/// <summary>MACD Volume Cluster strategy.</summary>
 public class MacdVolumeClusterStrategy : Strategy
 {
-	private readonly StrategyParam<int> _fastMacdPeriod;
-	private readonly StrategyParam<int> _slowMacdPeriod;
-	private readonly StrategyParam<int> _macdSignalPeriod;
-	private readonly StrategyParam<int> _volumePeriod;
-	private readonly StrategyParam<decimal> _volumeDeviationFactor;
-	private readonly StrategyParam<DataType> _candleType;
+	private readonly StrategyParam<int> _pFastMacdPeriod;
+	private readonly StrategyParam<int> _pSlowMacdPeriod;
+	private readonly StrategyParam<int> _pMacdSignalPeriod;
+	private readonly StrategyParam<int> _pVolumePeriod;
+	private readonly StrategyParam<decimal> _pVolumeDeviationFactor;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private MovingAverageConvergenceDivergenceSignal _macd;
+	private SimpleMovingAverage _mean;
+	private StandardDeviation _sd;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	private decimal _avgVolume;
-	private decimal _volumeStdDev;
-	private int _processedCandles;
-
-	/// <summary>
-	/// Fast MACD EMA period.
-	/// </summary>
-	public int FastMacdPeriod
-	{
-		get => _fastMacdPeriod.Value;
-		set => _fastMacdPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Slow MACD EMA period.
-	/// </summary>
-	public int SlowMacdPeriod
-	{
-		get => _slowMacdPeriod.Value;
-		set => _slowMacdPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// MACD signal line period.
-	/// </summary>
-	public int MacdSignalPeriod
-	{
-		get => _macdSignalPeriod.Value;
-		set => _macdSignalPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Period for volume average calculation.
-	/// </summary>
-	public int VolumePeriod
-	{
-		get => _volumePeriod.Value;
-		set => _volumePeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Volume deviation factor for volume spike detection.
-	/// </summary>
-	public decimal VolumeDeviationFactor
-	{
-		get => _volumeDeviationFactor.Value;
-		set => _volumeDeviationFactor.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type for strategy calculation.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Initialize strategy.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public MacdVolumeClusterStrategy()
 	{
-		_fastMacdPeriod = Param(nameof(FastMacdPeriod), 12)
+		_pFastMacdPeriod = Param(nameof(FastMacdPeriod), 12)
 		.SetGreaterThanZero()
 		.SetDisplay("Fast MACD Period", "Period for fast EMA in MACD calculation", "MACD Settings")
-		
-		.SetOptimize(8, 16, 2);
 
-		_slowMacdPeriod = Param(nameof(SlowMacdPeriod), 26)
+		.SetOptimize(8, 16, 2);
+		_pSlowMacdPeriod = Param(nameof(SlowMacdPeriod), 26)
 		.SetGreaterThanZero()
 		.SetDisplay("Slow MACD Period", "Period for slow EMA in MACD calculation", "MACD Settings")
-		
-		.SetOptimize(20, 30, 2);
 
-		_macdSignalPeriod = Param(nameof(MacdSignalPeriod), 9)
+		.SetOptimize(20, 30, 2);
+		_pMacdSignalPeriod = Param(nameof(MacdSignalPeriod), 9)
 		.SetGreaterThanZero()
 		.SetDisplay("MACD Signal Period", "Period for signal line in MACD calculation", "MACD Settings")
-		
-		.SetOptimize(7, 12, 1);
 
-		_volumePeriod = Param(nameof(VolumePeriod), 20)
+		.SetOptimize(7, 12, 1);
+		_pVolumePeriod = Param(nameof(VolumePeriod), 20)
 		.SetGreaterThanZero()
 		.SetDisplay("Volume Period", "Period for volume moving average calculation", "Volume Settings")
-		
-		.SetOptimize(10, 30, 5);
 
-		_volumeDeviationFactor = Param(nameof(VolumeDeviationFactor), 2.0m)
+		.SetOptimize(10, 30, 5);
+		_pVolumeDeviationFactor = Param(nameof(VolumeDeviationFactor), 2.0m)
 		.SetGreaterThanZero()
 		.SetDisplay("Volume Deviation Factor", "Factor multiplied by standard deviation to detect volume spikes", "Volume Settings")
-		
-		.SetOptimize(1.5m, 3.0m, 0.5m);
 
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		.SetOptimize(1.5m, 3.0m, 0.5m);
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 		.SetDisplay("Candle Type", "Type of candles to use", "General");
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Fast Macd Period.</summary>
+	public int FastMacdPeriod
+	{
+		get => _pFastMacdPeriod.Value;
+		set => _pFastMacdPeriod.Value = value;
+	}
+
+	/// <summary>Slow Macd Period.</summary>
+	public int SlowMacdPeriod
+	{
+		get => _pSlowMacdPeriod.Value;
+		set => _pSlowMacdPeriod.Value = value;
+	}
+
+	/// <summary>Macd Signal Period.</summary>
+	public int MacdSignalPeriod
+	{
+		get => _pMacdSignalPeriod.Value;
+		set => _pMacdSignalPeriod.Value = value;
+	}
+
+	/// <summary>Volume Period.</summary>
+	public int VolumePeriod
+	{
+		get => _pVolumePeriod.Value;
+		set => _pVolumePeriod.Value = value;
+	}
+
+	/// <summary>Volume Deviation Factor.</summary>
+	public decimal VolumeDeviationFactor
+	{
+		get => _pVolumeDeviationFactor.Value;
+		set => _pVolumeDeviationFactor.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-
-		_avgVolume = 0;
-		_volumeStdDev = 0;
-		_processedCandles = 0;
+		ResetState();
 	}
 
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+	}
+
+	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		// Create MACD indicator
-		var macd = new MovingAverageConvergenceDivergenceSignal
-		{
-			Macd =
-			{
-				ShortMa = { Length = FastMacdPeriod },
-				LongMa = { Length = SlowMacdPeriod },
-			},
-			SignalMa = { Length = MacdSignalPeriod }
-		};
-
-		// Create volume-based indicators
-		var smaVolume = new SMA
-		{
-			Length = VolumePeriod
-		};
-
-		var stdDevVolume = new StandardDeviation
-		{
-			Length = VolumePeriod
-		};
-
-		// Create subscription for candles
+		ResetState();
+		_macd = new MovingAverageConvergenceDivergenceSignal();
+		_macd.Macd.ShortMa.Length = FastMacdPeriod;
+		_macd.Macd.LongMa.Length = SlowMacdPeriod;
+		_macd.SignalMa.Length = MacdSignalPeriod;
+		_mean = new SimpleMovingAverage { Length = VolumePeriod };
+		_sd = new StandardDeviation { Length = VolumePeriod };
 		var subscription = SubscribeCandles(CandleType);
-
-		// Bind MACD and process volume separately
-		subscription
-		.BindEx(macd, ProcessMacdAndVolume)
-		.Start();
-
-		// Start position protection
-		StartProtection(
-		takeProfit: new Unit(2, UnitTypes.Percent),
-		stopLoss: new Unit(1, UnitTypes.Percent)
-		);
-
-		// Setup chart visualization if available
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(2m, UnitTypes.Percent), new Unit(1m, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quotes = new Subscription(DataType.Level1, Security);
+			quotes.MarketData.BuildField = field;
+			SubscribeLevel1(quotes).Start();
+		}
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, macd);
 			DrawOwnTrades(area);
+			Plot(CreateChartArea(), _macd);
 		}
 	}
 
-	private void ProcessMacdAndVolume(ICandleMessage candle, IIndicatorValue macdValue)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		// Skip unfinished candles
-		if (candle.State != CandleStates.Finished)
-		return;
-
-		// Calculate volume statistics
-		_processedCandles++;
-
-		// Using exponential moving average approach for volume statistics
-		// to avoid keeping large arrays of historical volumes
-		if (_processedCandles == 1)
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
 		{
-			_avgVolume = candle.TotalVolume;
-			_volumeStdDev = 0;
-		}
-		else
-		{
-			// Update average volume with smoothing factor
-			decimal alpha = 2.0m / (VolumePeriod + 1);
-			decimal oldAvg = _avgVolume;
-			_avgVolume = alpha * candle.TotalVolume + (1 - alpha) * _avgVolume;
-
-			// Update standard deviation (simplified approach)
-			decimal volumeDev = Math.Abs(candle.TotalVolume - oldAvg);
-			_volumeStdDev = alpha * volumeDev + (1 - alpha) * _volumeStdDev;
-		}
-
-		// Check if strategy is ready to trade
-		if (!IsFormedAndOnlineAndAllowTrading())
-		return;
-
-		var macdTyped = (MovingAverageConvergenceDivergenceSignalValue)macdValue;
-		var macd = macdTyped.Macd;
-		var signal = macdTyped.Signal;
-
-		// Determine if we have a volume spike
-		bool isVolumeSpike = candle.TotalVolume > (_avgVolume + VolumeDeviationFactor * _volumeStdDev);
-
-		// Log the values
-		LogInfo($"MACD: {macd}, Signal: {signal}, Volume: {candle.TotalVolume}, " +
-		$"Avg Volume: {_avgVolume}, StdDev: {_volumeStdDev}, Volume Spike: {isVolumeSpike}");
-
-		// Trading logic
-		if (isVolumeSpike)
-		{
-			// Buy signal: MACD line crosses above signal line with volume spike
-			if (macd > signal && Position <= 0)
-			{
-				// Close any existing short position
-				if (Position < 0)
-				BuyMarket(Math.Abs(Position));
-
-				// Open long position
-				BuyMarket(Volume);
-				LogInfo($"Buy signal: MACD ({macd}) > Signal ({signal}) with volume spike ({candle.TotalVolume})");
-			}
-			// Sell signal: MACD line crosses below signal line with volume spike
-			else if (macd < signal && Position >= 0)
-			{
-				// Close any existing long position
-				if (Position > 0)
-				SellMarket(Math.Abs(Position));
-
-				// Open short position
-				SellMarket(Volume);
-				LogInfo($"Sell signal: MACD ({macd}) < Signal ({signal}) with volume spike ({candle.TotalVolume})");
-			}
-		}
-
-		// Exit logic: MACD crosses back
-		if ((Position > 0 && macd < signal) || 
-		(Position < 0 && macd > signal))
-		{
-			ClosePosition();
-			LogInfo($"Exit signal: MACD and Signal crossed. Position closed at {candle.ClosePrice}");
-		}
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
 	}
+
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		var result = (MovingAverageConvergenceDivergenceSignalValue)_macd.Process(candle);
+		var mean = NumberValue(_mean, candle.TotalVolume, candle.OpenTime);
+		var sd = NumberValue(_sd, candle.TotalVolume, candle.OpenTime);
+		if (!_macd.IsFormed || !_mean.IsFormed || !_sd.IsFormed || result.Macd is not decimal macd || result.Signal is not decimal signal)
+			return;
+		var spike = candle.TotalVolume > mean + VolumeDeviationFactor * sd;
+		TradeSignals(macd > signal && spike, macd < signal && spike, macd < signal, macd > signal);
+	}
+
+	private void TradeSignals(bool buy, bool sell, bool closeLong, bool closeShort)
+	{
+		if (!CanTrade)
+			return;
+		var side = buy ? 1 : sell ? -1 : 0;
+		if (side != 0 && Math.Sign(Position) != side)
+		{
+			ApplyTarget(side * Volume);
+			return;
+		}
+		if (Position > 0m ? closeLong : Position < 0m && closeShort)
+			ApplyTarget(0m);
+	}
+
 }

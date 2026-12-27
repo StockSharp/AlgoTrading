@@ -1,30 +1,39 @@
 # Estrategia Improvisando
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Improvisando combina un filtro de tendencia EMA básico con oscilaciones del RSI. El objetivo es seguir la dirección prevaleciente indicada por la EMA mientras se entra solo cuando el RSI cruza la línea neutral de 50. El diseño original también experimentó con momentum estilo MACD, pero esta versión simplificada se centra en la claridad y la facilidad de ajuste.
+## Reglas de negociación
 
-El usuario puede habilitar operaciones largas y/o cortas por separado.
+```text
+ema = EMA(C, EmaLength); rsi = RSI(C, RsiLength)
+L: IsLongEnabled AND C > ema AND rsi crosses above 50
+S: IsShortEnabled AND C < ema AND rsi crosses below 50
+X_L: C < ema AND rsi crosses below 50; X_S: C > ema AND rsi crosses above 50
+```
 
-## Detalles
+Se evalúan velas nuevas terminadas con indicadores formados. SMA y desviación poblacional incluyen el cierre actual; EMA inicia con SMA y ATR/RSI usan Wilder. Las órdenes ajustan la posición real a +Volume, -Volume o cero. Tiempos duplicados y órdenes pendientes impiden envíos duplicados.
 
-- **Criterios de entrada**:
-  - **Largo**: `Close > EMA` y `RSI > 50`
-  - **Corto**: `Close < EMA` y `RSI < 50`
-- **Largo/Corto**: Configurable
-- **Criterios de salida**:
-  - Señal opuesta
-- **Stops**: Ninguno
-- **Valores predeterminados**:
-  - `EmaLength` = 10
-  - `RsiLength` = 14
-- **Filtros**:
-  - Categoría: Seguimiento de tendencia
-  - Dirección: Configurable
-  - Indicadores: EMA, RSI
-  - Stops: No
-  - Complejidad: Bajo
-  - Marco temporal: Corto plazo
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Medio
+C, O, H, L y V son el cierre, apertura, máximo, mínimo y volumen de la vela terminada. L / S abren largos / cortos; X_L / X_S cierran toda la posición correspondiente. E es el precio medio real de entrada.
+
+Tras una orden de señal, CooldownBars bloquea nuevas entradas durante ese número de muestras formadas posteriores. Las salidas por señal y la protección nativa siguen activas.
+
+No se configura un stop ni un objetivo de beneficio separado; las salidas indicadas cierran toda la posición a mercado.
+
+`C_d[-n]` es el cierre n sesiones diarias observadas antes de C_d. El ranking solo usa fechas anteriores. `crosses above/below` compara valores formados actuales y anteriores; la igualdad por sí sola no es un cruce.
+
+## Parámetros predeterminados
+
+| Parámetro | Predeterminado |
+|---|---|
+| `CandleType` | `30 min` |
+| `EmaLength` | `10` |
+| `RsiLength` | `14` |
+| `CooldownBars` | `15` |
+| `IsLongEnabled` | `true` |
+| `IsShortEnabled` | `true` |
+
+## Datos y ejecución
+
+[C#](CS/ImprovisandoStrategy.cs) · [Python](PY/improvisando_strategy.py)
+
+Son reglas ejecutables, no una promesa de rentabilidad. Las pruebas de calendario trasladan velas completas del archivo BTC/TON a fechas explícitas para validar la mecánica; no representan rendimientos históricos de acciones, fondos, divisas, materias primas ni anuncios.

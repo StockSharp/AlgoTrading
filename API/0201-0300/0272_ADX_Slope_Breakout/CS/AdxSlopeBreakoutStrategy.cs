@@ -1,290 +1,236 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Strategy based on ADX slope breakout.
-/// Opens positions when ADX slope deviates from its recent average and the dominant DI confirms direction.
-/// </summary>
+/// <summary>Adx Slope Breakout strategy.</summary>
 public class AdxSlopeBreakoutStrategy : Strategy
 {
-	private readonly StrategyParam<int> _adxPeriod;
-	private readonly StrategyParam<int> _slopePeriod;
-	private readonly StrategyParam<decimal> _breakoutMultiplier;
-	private readonly StrategyParam<decimal> _stopLossPercent;
-	private readonly StrategyParam<DataType> _candleType;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<decimal> _minAdx;
-
+	private readonly StrategyParam<int> _pAdxPeriod;
+	private readonly StrategyParam<int> _pSlopePeriod;
+	private readonly StrategyParam<decimal> _pBreakoutMultiplier;
+	private readonly StrategyParam<decimal> _pStopLossPercent;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private readonly StrategyParam<decimal> _pMinAdx;
+	private readonly StrategyParam<DataType> _pCandleType;
 	private AverageDirectionalIndex _adx;
-	private decimal _prevAdxValue;
-	private decimal _currentSlope;
-	private decimal _avgSlope;
-	private decimal _stdDevSlope;
-	private decimal[] _slopes;
-	private int _currentIndex;
-	private int _filledCount;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
+	private readonly Queue<decimal> _samples = [];
 	private int _cooldown;
-	private bool _isInitialized;
+	private decimal? _previousValue;
 
-	/// <summary>
-	/// ADX period.
-	/// </summary>
-	public int AdxPeriod
-	{
-		get => _adxPeriod.Value;
-		set => _adxPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Lookback period for slope statistics calculation.
-	/// </summary>
-	public int SlopePeriod
-	{
-		get => _slopePeriod.Value;
-		set => _slopePeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Standard deviation multiplier for breakout detection.
-	/// </summary>
-	public decimal BreakoutMultiplier
-	{
-		get => _breakoutMultiplier.Value;
-		set => _breakoutMultiplier.Value = value;
-	}
-
-	/// <summary>
-	/// Stop loss percentage.
-	/// </summary>
-	public decimal StopLossPercent
-	{
-		get => _stopLossPercent.Value;
-		set => _stopLossPercent.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Cooldown bars between orders.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Minimum ADX level required for entries.
-	/// </summary>
-	public decimal MinAdx
-	{
-		get => _minAdx.Value;
-		set => _minAdx.Value = value;
-	}
-
-	/// <summary>
-	/// Initializes a new instance of <see cref="AdxSlopeBreakoutStrategy"/>.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public AdxSlopeBreakoutStrategy()
 	{
-		_adxPeriod = Param(nameof(AdxPeriod), 14)
+		_pAdxPeriod = Param(nameof(AdxPeriod), 14)
 			.SetGreaterThanZero()
 			.SetDisplay("ADX Period", "Period for ADX calculation", "Indicator Parameters")
 			.SetOptimize(10, 20, 2);
-
-		_slopePeriod = Param(nameof(SlopePeriod), 20)
+		_pSlopePeriod = Param(nameof(SlopePeriod), 20)
 			.SetGreaterThanZero()
 			.SetDisplay("Slope Period", "Period for slope statistics calculation", "Strategy Parameters")
 			.SetOptimize(10, 50, 5);
-
-		_breakoutMultiplier = Param(nameof(BreakoutMultiplier), 2m)
+		_pBreakoutMultiplier = Param(nameof(BreakoutMultiplier), 2m)
 			.SetGreaterThanZero()
 			.SetDisplay("Breakout Multiplier", "Standard deviation multiplier for breakout detection", "Strategy Parameters")
 			.SetOptimize(1.5m, 4m, 0.5m);
-
-		_stopLossPercent = Param(nameof(StopLossPercent), 2m)
+		_pStopLossPercent = Param(nameof(StopLossPercent), 2m)
 			.SetGreaterThanZero()
 			.SetDisplay("Stop Loss %", "Stop loss percentage", "Risk Management");
-
-		_cooldownBars = Param(nameof(CooldownBars), 1200)
+		_pCooldownBars = Param(nameof(CooldownBars), 1200)
 			.SetRange(1, 5000)
 			.SetDisplay("Cooldown Bars", "Bars to wait between orders", "Risk Management");
-
-		_minAdx = Param(nameof(MinAdx), 25m)
+		_pMinAdx = Param(nameof(MinAdx), 25m)
 			.SetGreaterThanZero()
 			.SetDisplay("Min ADX", "Minimum ADX level required for entries", "Signal Filters");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 			.SetDisplay("Candle Type", "Type of candles to use", "General");
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Adx Period.</summary>
+	public int AdxPeriod
+	{
+		get => _pAdxPeriod.Value;
+		set => _pAdxPeriod.Value = value;
+	}
+
+	/// <summary>Slope Period.</summary>
+	public int SlopePeriod
+	{
+		get => _pSlopePeriod.Value;
+		set => _pSlopePeriod.Value = value;
+	}
+
+	/// <summary>Breakout Multiplier.</summary>
+	public decimal BreakoutMultiplier
+	{
+		get => _pBreakoutMultiplier.Value;
+		set => _pBreakoutMultiplier.Value = value;
+	}
+
+	/// <summary>Stop Loss Percent.</summary>
+	public decimal StopLossPercent
+	{
+		get => _pStopLossPercent.Value;
+		set => _pStopLossPercent.Value = value;
+	}
+
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
+	}
+
+	/// <summary>Min Adx.</summary>
+	public decimal MinAdx
+	{
+		get => _pMinAdx.Value;
+		set => _pMinAdx.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-		_adx = null;
-		_prevAdxValue = default;
-		_currentSlope = default;
-		_avgSlope = default;
-		_stdDevSlope = default;
-		_currentIndex = default;
-		_filledCount = default;
+		ResetState();
+	}
+
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_samples.Clear();
 		_cooldown = default;
-		_isInitialized = default;
-		_slopes = new decimal[SlopePeriod];
+		_previousValue = default;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
+		ResetState();
 		_adx = new AverageDirectionalIndex { Length = AdxPeriod };
-		_slopes = new decimal[SlopePeriod];
-		_cooldown = 0;
-
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.BindEx(_adx, ProcessCandle)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(0m, UnitTypes.Absolute), new Unit(StopLossPercent, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quote = new Subscription(DataType.Level1, Security);
+			quote.MarketData.BuildField = field;
+			SubscribeLevel1(quote).Start();
+		}
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _adx);
 			DrawOwnTrades(area);
+			Plot(CreateChartArea(), _adx);
 		}
-
-		StartProtection(new(), new Unit(StopLossPercent, UnitTypes.Percent));
 	}
 
-	private void ProcessCandle(ICandleMessage candle, IIndicatorValue adxValue)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		if (!_adx.IsFormed)
-			return;
-
-		var typedValue = (AverageDirectionalIndexValue)adxValue;
-		if (typedValue.MovingAverage is not decimal adx)
-			return;
-
-		var dx = typedValue.Dx;
-		if (dx.Plus is not decimal diPlus ||
-			dx.Minus is not decimal diMinus)
-			return;
-
-		if (!_isInitialized)
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
 		{
-			_prevAdxValue = adx;
-			_isInitialized = true;
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
+	}
+
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
-		}
-
-		_currentSlope = adx - _prevAdxValue;
-		_prevAdxValue = adx;
-
-		_slopes[_currentIndex] = _currentSlope;
-		_currentIndex = (_currentIndex + 1) % SlopePeriod;
-
-		if (_filledCount < SlopePeriod)
-			_filledCount++;
-
-		if (_filledCount < SlopePeriod)
+		_lastTime = candle.OpenTime;
+		var adx = (AverageDirectionalIndexValue)_adx.Process(candle);
+		if (!_adx.IsFormed || adx.MovingAverage is not decimal indicatorValue || adx.Dx.Plus is not decimal plus || adx.Dx.Minus is not decimal minus)
 			return;
-
-		CalculateStatistics();
-
-		if (!IsFormedAndOnlineAndAllowTrading())
+		var previous = _previousValue;
+		_previousValue = indicatorValue;
+		if (previous is null)
 			return;
-
-		if (_stdDevSlope <= 0)
+		var value = indicatorValue - previous.Value;
+		_samples.Enqueue(value);
+		if (_samples.Count > SlopePeriod)
+			_samples.Dequeue();
+		if (_samples.Count < SlopePeriod)
 			return;
-
-		if (_cooldown > 0)
-		{
+		var mean = _samples.Average();
+		var sd = (decimal)Math.Sqrt((double)_samples.Average(v => (v - mean) * (v - mean)));
+		var lower = mean - BreakoutMultiplier * sd;
+		var upper = mean + BreakoutMultiplier * sd;
+		var cooling = _cooldown > 0;
+		if (cooling)
 			_cooldown--;
+		if (!CanTrade)
+			return;
+		if (Position != 0m)
+		{
+			if (value <= mean || (Position > 0m ? plus <= minus : plus >= minus))
+			{
+				ApplyTarget(0m);
+				_cooldown = CooldownBars;
+			}
 			return;
 		}
-
-		var upperThreshold = _avgSlope + BreakoutMultiplier * _stdDevSlope;
-		var isBullish = diPlus > diMinus;
-		var isBearish = diMinus > diPlus;
-
-		if (Position == 0)
-		{
-			if (_currentSlope > upperThreshold && adx >= MinAdx)
-			{
-				if (isBullish)
-				{
-					BuyMarket();
-					_cooldown = CooldownBars;
-				}
-				else if (isBearish)
-				{
-					SellMarket();
-					_cooldown = CooldownBars;
-				}
-			}
-		}
-		else if (Position > 0)
-		{
-			if (_currentSlope <= _avgSlope || !isBullish)
-			{
-				SellMarket(Math.Abs(Position));
-				_cooldown = CooldownBars;
-			}
-		}
-		else if (Position < 0)
-		{
-			if (_currentSlope <= _avgSlope || !isBearish)
-			{
-				BuyMarket(Math.Abs(Position));
-				_cooldown = CooldownBars;
-			}
-		}
-	}
-
-	private void CalculateStatistics()
-	{
-		_avgSlope = 0;
-		var sumSquaredDiffs = 0m;
-
-		for (var i = 0; i < SlopePeriod; i++)
-			_avgSlope += _slopes[i];
-
-		_avgSlope /= SlopePeriod;
-
-		for (var i = 0; i < SlopePeriod; i++)
-		{
-			var diff = _slopes[i] - _avgSlope;
-			sumSquaredDiffs += diff * diff;
-		}
-
-		_stdDevSlope = (decimal)Math.Sqrt((double)(sumSquaredDiffs / SlopePeriod));
+		if (cooling || sd <= 0m)
+			return;
+		var side = value > upper && indicatorValue >= MinAdx ? plus > minus ? 1 : plus < minus ? -1 : 0 : 0;
+		if (side == 0)
+			return;
+		ApplyTarget(side * Volume);
+		_cooldown = CooldownBars;
 	}
 }

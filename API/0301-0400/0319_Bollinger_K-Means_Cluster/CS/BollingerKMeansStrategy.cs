@@ -1,298 +1,252 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Bollinger Bands with K-Means clustering strategy.
-/// Uses Bollinger Bands indicator along with a simple K-Means clustering algorithm
-/// to identify overbought/oversold conditions.
-/// </summary>
+/// <summary>Bollinger K-Means Cluster strategy.</summary>
 public class BollingerKMeansStrategy : Strategy
 {
-	private readonly StrategyParam<int> _bollingerLength;
-	private readonly StrategyParam<decimal> _bollingerDeviation;
-	private readonly StrategyParam<DataType> _candleType;
-	private readonly StrategyParam<int> _kMeansHistoryLength;
-
-	private BollingerBands _bollinger;
-	private decimal _atrValue;
-
-	// Cluster state tracking
-	private enum ClusterStates
-	{
-		Oversold,
-		Neutral,
-		Overbought
-	}
-
-	private ClusterStates _currentClusterState = ClusterStates.Neutral;
-	private readonly List<decimal> _rsiValues = [];
-	private readonly List<decimal> _priceValues = [];
-	private readonly List<decimal> _volumeValues = [];
-
+	private readonly StrategyParam<int> _pBollingerLength;
+	private readonly StrategyParam<decimal> _pBollingerDeviation;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<int> _pKMeansHistoryLength;
+	private BollingerBands _bands;
 	private RelativeStrengthIndex _rsi;
 	private AverageTrueRange _atr;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	/// <summary>
-	/// Bollinger Bands period.
-	/// </summary>
-	public int BollingerLength
-	{
-		get => _bollingerLength.Value;
-		set => _bollingerLength.Value = value;
-	}
-
-	/// <summary>
-	/// Bollinger Bands standard deviation multiplier.
-	/// </summary>
-	public decimal BollingerDeviation
-	{
-		get => _bollingerDeviation.Value;
-		set => _bollingerDeviation.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type to use for the strategy.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Length of history for K-Means clustering.
-	/// </summary>
-	public int KMeansHistoryLength
-	{
-		get => _kMeansHistoryLength.Value;
-		set => _kMeansHistoryLength.Value = value;
-	}
-
-	/// <summary>
-	/// Initializes a new instance of the <see cref="BollingerKMeansStrategy"/>.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public BollingerKMeansStrategy()
 	{
-		_bollingerLength = Param(nameof(BollingerLength), 20)
+		_pBollingerLength = Param(nameof(BollingerLength), 20)
 		.SetDisplay("Bollinger Length", "Length of the Bollinger Bands indicator", "Indicators")
-		
+
 		.SetOptimize(10, 50, 5);
-
-		_bollingerDeviation = Param(nameof(BollingerDeviation), 2.0m)
+		_pBollingerDeviation = Param(nameof(BollingerDeviation), 2.0m)
 		.SetDisplay("Bollinger Deviation", "Standard deviation multiplier for Bollinger Bands", "Indicators")
-		
+
 		.SetOptimize(1.0m, 3.0m, 0.5m);
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 		.SetDisplay("Candle Type", "Type of candles to use", "General");
-
-		_kMeansHistoryLength = Param(nameof(KMeansHistoryLength), 50)
+		_pKMeansHistoryLength = Param(nameof(KMeansHistoryLength), 50)
 		.SetDisplay("K-Means History Length", "Length of history for K-Means clustering", "Clustering")
-		
+
 		.SetOptimize(30, 100, 10);
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Bollinger Length.</summary>
+	public int BollingerLength
+	{
+		get => _pBollingerLength.Value;
+		set => _pBollingerLength.Value = value;
+	}
+
+	/// <summary>Bollinger Deviation.</summary>
+	public decimal BollingerDeviation
+	{
+		get => _pBollingerDeviation.Value;
+		set => _pBollingerDeviation.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
+
+	/// <summary>KMeans History Length.</summary>
+	public int KMeansHistoryLength
+	{
+		get => _pKMeansHistoryLength.Value;
+		set => _pKMeansHistoryLength.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
+		ResetState();
+	}
 
-		_atrValue = default;
-_currentClusterState = ClusterStates.Neutral;
-		_rsiValues.Clear();
-		_priceValues.Clear();
-		_volumeValues.Clear();
-
-		_bollinger?.Reset();
-		_rsi?.Reset();
-		_atr?.Reset();
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_features.Clear();
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		// Create indicators
-		_bollinger = new BollingerBands
-		{
-			Length = BollingerLength,
-			Width = BollingerDeviation
-		};
-
-		_rsi = new RelativeStrengthIndex
-		{
-			Length = 14
-		};
-
-		_atr = new AverageTrueRange
-		{
-			Length = 14
-		};
-
-		// Create and initialize subscription
+		ResetState();
+		if (KMeansHistoryLength < 3)
+			throw new InvalidOperationException("Clustering requires at least three observations.");
+		_bands = new BollingerBands { Length = BollingerLength, Width = BollingerDeviation };
+		_rsi = new RelativeStrengthIndex { Length = 14 };
+		_atr = new AverageTrueRange { Length = 14 };
 		var subscription = SubscribeCandles(CandleType);
-
-		subscription
-		.BindEx(
-		_bollinger, 
-		_rsi,
-		_atr,
-		ProcessCandle)
-		.Start();
-
-		// Setup chart visualization if available
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(2m, UnitTypes.Percent), new Unit(2m, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quotes = new Subscription(DataType.Level1, Security);
+			quotes.MarketData.BuildField = field;
+			SubscribeLevel1(quotes).Start();
+		}
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _bollinger);
 			DrawOwnTrades(area);
+			Plot(area, _bands);
+			Plot(CreateChartArea(), _rsi);
 		}
-
-		// Setup position protection
-		StartProtection(
-		new Unit(2, UnitTypes.Percent), 
-		new Unit(2, UnitTypes.Percent)
-		);
 	}
 
-	private void ProcessCandle(ICandleMessage candle, IIndicatorValue bollingerValue, IIndicatorValue rsiValue, IIndicatorValue atrValue)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		// Skip unfinished candles
-		if (candle.State != CandleStates.Finished)
-		return;
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
+		{
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
+	}
 
-		// Check if strategy is ready to trade
-		if (!IsFormedAndOnlineAndAllowTrading())
-		return;
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
 
-		if (bollingerValue is not IBollingerBandsValue bollingerTyped ||
-			bollingerTyped.UpBand is not decimal bollingerUpper ||
-			bollingerTyped.MovingAverage is not decimal bollingerMiddle ||
-			bollingerTyped.LowBand is not decimal bollingerLower)
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
-
-		var rsi = rsiValue.ToDecimal();
-		_atrValue = atrValue.ToDecimal();
-
-		// Update data for clustering
-		UpdateClusterData(candle, rsi);
-
-		// Calculate K-Means clusters and determine market state
-		CalculateClusters();
-
-		// Use ATR as a minimal band breach filter to avoid noise around the envelopes.
-		var bandBuffer = Math.Max(_atrValue * 0.1m, Security?.PriceStep ?? 0m);
-
-		// Trading logic
-		if (candle.ClosePrice < bollingerLower - bandBuffer && _currentClusterState == ClusterStates.Oversold && Position <= 0)
-		{
-			// Buy signal - price below lower band and in oversold cluster
-			BuyMarket(Volume);
-			LogInfo($"Buy Signal: Price below lower band ({bollingerLower:F2}) in oversold cluster");
-		}
-		else if (candle.ClosePrice > bollingerUpper + bandBuffer && _currentClusterState == ClusterStates.Overbought && Position >= 0)
-		{
-			// Sell signal - price above upper band and in overbought cluster
-			SellMarket(Volume + Math.Abs(Position));
-			LogInfo($"Sell Signal: Price above upper band ({bollingerUpper:F2}) in overbought cluster");
-		}
-		else if (Position > 0 && candle.ClosePrice > bollingerMiddle)
-		{
-			// Exit long position when price returns to middle band
-			SellMarket(Position);
-			LogInfo($"Exit Long: Price returned to middle band ({bollingerMiddle:F2})");
-		}
-		else if (Position < 0 && candle.ClosePrice < bollingerMiddle)
-		{
-			// Exit short position when price returns to middle band
-			BuyMarket(Math.Abs(Position));
-			LogInfo($"Exit Short: Price returned to middle band ({bollingerMiddle:F2})");
-		}
+		_lastTime = candle.OpenTime;
+		var bands = (BollingerBandsValue)_bands.Process(candle);
+		var rsi = CandleValue(_rsi, candle);
+		var atr = CandleValue(_atr, candle);
+		if (!_rsi.IsFormed)
+			return;
+		_features.Add([candle.ClosePrice, rsi / 100m, candle.TotalVolume]);
+		if (_features.Count > KMeansHistoryLength)
+			_features.RemoveAt(0);
+		if (!_bands.IsFormed || !_atr.IsFormed || _features.Count < KMeansHistoryLength
+			|| bands.MovingAverage is not decimal middle || bands.UpBand is not decimal high || bands.LowBand is not decimal low)
+			return;
+		var cluster = ClusterState();
+		var buffer = Math.Max(atr * .1m, Security.PriceStep ?? 0m);
+		TradeSignals(candle.ClosePrice < low - buffer && cluster < 0, candle.ClosePrice > high + buffer && cluster > 0,
+			candle.ClosePrice > middle, candle.ClosePrice < middle);
 	}
 
-	private void UpdateClusterData(ICandleMessage candle, decimal rsi)
+	private void TradeSignals(bool buy, bool sell, bool closeLong, bool closeShort)
 	{
-		// Add current values to the data series
-		_priceValues.Add(candle.ClosePrice);
-		_rsiValues.Add(rsi);
-		_volumeValues.Add(candle.TotalVolume);
-
-		// Maintain the desired history length
-		while (_priceValues.Count > KMeansHistoryLength)
+		if (!CanTrade)
+			return;
+		var side = buy ? 1 : sell ? -1 : 0;
+		if (side != 0 && Math.Sign(Position) != side)
 		{
-			_priceValues.RemoveAt(0);
-			_rsiValues.RemoveAt(0);
-			_volumeValues.RemoveAt(0);
+			ApplyTarget(side * Volume);
+			return;
 		}
+		if (Position > 0m ? closeLong : Position < 0m && closeShort)
+			ApplyTarget(0m);
 	}
 
-	private void CalculateClusters()
+	private readonly List<decimal[]> _features = [];
+	private int ClusterState()
 	{
-		// Only perform clustering when we have enough data
-		if (_priceValues.Count < KMeansHistoryLength)
-		return;
-
-		// Normalize the data (simple min-max normalization)
-		var priceValues = _priceValues.ToArray();
-		var rsiValues = _rsiValues.ToArray();
-		var normalizedRsi = rsiValues[^1] / 100m;  // RSI is already 0-100
-
-		// Find min/max for price normalization
-		decimal? minPrice = null;
-		decimal? maxPrice = null;
-
-		foreach (var price in priceValues)
+		var rows = _features.Select(row => (decimal[])row.Clone()).ToArray();
+		for (var feature = 0; feature < 3; feature++)
 		{
-			if (minPrice == null || price < minPrice.Value)
-			minPrice = price;
-			if (maxPrice == null || price > maxPrice.Value)
-			maxPrice = price;
+			var min = rows.Min(row => row[feature]);
+			var range = rows.Max(row => row[feature]) - min;
+			foreach (var row in rows)
+				row[feature] = range > 0m ? (row[feature] - min) / range : .5m;
 		}
-
-		// Normalize the last price
-		decimal normalizedPrice = 0.5m;
-		if (minPrice.HasValue && maxPrice.HasValue && maxPrice.Value != minPrice.Value)
+		var sorted = rows.OrderBy(row => row[0] + row[1]).ThenBy(row => row[2]).ToArray();
+		var centers = new[] { (decimal[])sorted[0].Clone(), (decimal[])sorted[sorted.Length / 2].Clone(), (decimal[])sorted[^1].Clone() };
+		int Nearest(decimal[] row)
 		{
-			var priceRange = maxPrice.Value - minPrice.Value;
-			normalizedPrice = (priceValues[^1] - minPrice.Value) / priceRange;
+			var nearest = 0;
+			var distance = decimal.MaxValue;
+			for (var c = 0; c < 3; c++)
+			{
+				var squared = 0m;
+				for (var j = 0; j < 3; j++)
+					squared += (row[j] - centers[c][j]) * (row[j] - centers[c][j]);
+				if (squared < distance)
+				{
+					distance = squared;
+					nearest = c;
+				}
+			}
+			return nearest;
 		}
-
-		// Simple rules-based clustering (simplified K-means approximation)
-		// Oversold: Low RSI (< 30) and price near bottom of range
-		// Overbought: High RSI (> 70) and price near top of range
-		// Neutral: Everything else
-
-		if (normalizedRsi < 0.3m && normalizedPrice < 0.3m)
+		for (var iteration = 0; iteration < 32; iteration++)
 		{
-			_currentClusterState = ClusterStates.Oversold;
+			var sums = new decimal[3, 3];
+			var counts = new int[3];
+			foreach (var row in rows)
+			{
+				var cluster = Nearest(row);
+				counts[cluster]++;
+				for (var j = 0; j < 3; j++)
+					sums[cluster, j] += row[j];
+			}
+			var changed = false;
+			for (var c = 0; c < 3; c++)
+			{
+				if (counts[c] == 0)
+					continue;
+				for (var j = 0; j < 3; j++)
+				{
+					var coordinate = sums[c, j] / counts[c];
+					changed |= coordinate != centers[c][j];
+					centers[c][j] = coordinate;
+				}
+			}
+			if (!changed)
+				break;
 		}
-		else if (normalizedRsi > 0.7m && normalizedPrice > 0.7m)
-		{
-			_currentClusterState = ClusterStates.Overbought;
-		}
-		else
-		{
-			_currentClusterState = ClusterStates.Neutral;
-		}
-
-		LogInfo($"Cluster State: {_currentClusterState}, Normalized RSI: {normalizedRsi:F2}, Normalized Price: {normalizedPrice:F2}");
+		var current = Nearest(rows[^1]);
+		var ranking = Enumerable.Range(0, 3).OrderBy(c => centers[c][0] + centers[c][1]).ThenBy(c => centers[c][2]).ToArray();
+		return current == ranking[0] ? -1 : current == ranking[2] ? 1 : 0;
 	}
+
 }

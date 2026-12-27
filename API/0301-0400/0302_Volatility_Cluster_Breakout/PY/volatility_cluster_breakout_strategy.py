@@ -1,14 +1,16 @@
 import clr
 
 clr.AddReference("StockSharp.Messages")
+clr.AddReference("StockSharp.BusinessEntities")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
 
-from System import TimeSpan, Math, Decimal
+from System import TimeSpan, Math, Decimal, ValueTuple
 from StockSharp.Messages import DataType, CandleStates, OrderStates
 from StockSharp.Algo.Indicators import SimpleMovingAverage, StandardDeviation, AverageTrueRange
 from StockSharp.Algo.Strategies import Strategy
+from StockSharp.BusinessEntities import Security
 from indicator_extensions import *
 
 class volatility_cluster_breakout_strategy(Strategy):
@@ -138,6 +140,9 @@ class volatility_cluster_breakout_strategy(Strategy):
             if price >= sv or not is_high_volatility or price >= self._stop_price:
                 self._pending_order = self.BuyMarket(Math.Abs(self.Position))
                 self._cooldown = cd
+
+    def GetWorkingSecurities(self):
+        return [] if self.Security is None else [ValueTuple[Security, DataType](self.Security, self._candle_type.Value)]
 
     def CreateClone(self):
         return volatility_cluster_breakout_strategy()

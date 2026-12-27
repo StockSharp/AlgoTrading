@@ -1,29 +1,34 @@
 # Estratégia Universal Heikin Ashi
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-Este modelo universal converte velas padrão em velas Heikin Ashi e opera na direção de seu corpo. O método suaviza o ruído do preço, permitindo que as tendências apareçam com mais clareza. É leve e pode servir como base para filtros ou saídas personalizadas.
+## Regras de negociação
 
-O sistema entra comprado quando o fechamento Heikin Ashi está acima de sua abertura e inverte para vendido quando o fechamento cai abaixo da abertura.
+```text
+HA_Close = (O + H + L + C) / 4; HA_Open[0] = (O[0] + C[0]) / 2
+HA_Open[t] = (HA_Open[t-1] + HA_Close[t-1]) / 2
+L: HA_Close > HA_Open; S: HA_Close < HA_Open; opposite_body => reverse_or_flat_during_entry_cooldown
+```
 
-## Detalhes
+São avaliadas novas velas concluídas após formação completa. SMA e desvio populacional incluem o fechamento atual; EMA inicia com SMA e ATR/RSI usam Wilder. As ordens ajustam a posição real para +Volume, -Volume ou zero. Horários duplicados e ordens pendentes impedem envios duplicados.
 
-- **Critérios de entrada**:
-  - **Comprado**: `HA_Close > HA_Open`
-  - **Vendido**: `HA_Close < HA_Open`
-- **Comprado/Vendido**: Ambos
-- **Critérios de saída**:
-  - Sinal oposto
-- **Stops**: Nenhum
-- **Valores padrão**:
-  - `CandleType` = 1 minute
-- **Filtros**:
-  - Categoria: Seguidor de tendência
-  - Direção: Ambos
-  - Indicadores: Heikin Ashi
-  - Stops: Não
-  - Complexidade: Baixo
-  - Período: Curto prazo
-  - Sazonalidade: Não
-  - Redes neurais: Não
-  - Divergência: Não
-  - Nível de risco: Médio
+C, O, H, L e V são fechamento, abertura, máxima, mínima e volume da vela concluída. L / S abrem compras / vendas; X_L / X_S encerram toda a posição correspondente. E é o preço médio real de entrada.
+
+Após uma ordem de sinal, CooldownBars bloqueia novas entradas por esse número de amostras formadas seguintes. As saídas por sinal e a proteção nativa continuam ativas na pausa.
+
+Não há stop ou alvo de lucro separado; os sinais de saída indicados encerram toda a posição a mercado.
+
+`C_d[-n]` é o fechamento n sessões diárias observadas antes de C_d. A classificação usa apenas datas anteriores. `crosses above/below` compara valores formados atuais e anteriores; igualdade isolada não é cruzamento.
+
+## Parâmetros padrão
+
+| Parâmetro | Padrão |
+|---|---|
+| `CandleType` | `30 min` |
+| `CooldownBars` | `15` |
+
+## Dados e execução
+
+[C#](CS/HaUniversalStrategy.cs) · [Python](PY/ha_universal_strategy.py)
+
+São regras executáveis, não promessa de rentabilidade. Os testes de calendário atribuem datas explícitas a velas completas do arquivo BTC/TON para validar a mecânica; não representam retornos históricos de ações, fundos, moedas, commodities ou resultados.

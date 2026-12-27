@@ -1,4 +1,7 @@
 import clr
+clr.AddReference("StockSharp.Charting.Interfaces")
+import StockSharp.Charting
+clr.ImportExtensions(StockSharp.Charting)
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
@@ -13,7 +16,7 @@ from StockSharp.Configuration import Paths
 from StockSharp.Algo.Indicators import *
 from StockSharp.Algo import ProcessStates
 from StockSharp.Algo.Strategies import Strategy
-from StockSharp.BusinessEntities import EntitiesExtensions, Order, Security, Subscription
+from StockSharp.BusinessEntities import IPositionProvider, EntitiesExtensions, Order, Security, Subscription
 from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, OrderTypes, Sides, Unit, UnitTypes
 from indicator_extensions import to_decimal
 
@@ -26,6 +29,7 @@ class short_term_reversal_futures_strategy(Strategy):
         self._pUniverse = self.Param("Universe", Array[String]([])).SetDisplay("Universe", "Universe", "Strategy")
         self._pK = self.Param("K", 1).SetDisplay("K", "K", "Strategy")
         self._pCapital = self.Param("Capital", 10000.0).SetDisplay("Capital", "Capital", "Strategy")
+        self._pStopMultiplier = self.Param("StopMultiplier", 0.0).SetDisplay("Stop multiplier", "Multiple of the mean absolute daily move. Zero disables the stop.", "Risk")
         self._pMinTradeUsd = self.Param("MinTradeUsd", 200.0).SetDisplay("Min Trade Usd", "Min Trade Usd", "Strategy")
 
 
@@ -81,10 +85,20 @@ class short_term_reversal_futures_strategy(Strategy):
     def MinTradeUsd(self, value):
         self._pMinTradeUsd.Value = value
 
+    @property
+    def StopMultiplier(self):
+        return float(self._pStopMultiplier.Value)
+
+    @StopMultiplier.setter
+    def StopMultiplier(self, value):
+        self._pStopMultiplier.Value = value
+
     def GetWorkingSecurities(self):
         return [ValueTuple[Security, DataType](security,self.CandleType) for security in self._resolve_inputs()]
 
     def _reset_state(self):
+        self._stop_distances = {}
+        self._trade_layers = {}
 
 
         self._basket,self._latest,self._history,self._targets,self._pending = [],{},{},{},[]
@@ -102,6 +116,8 @@ class short_term_reversal_futures_strategy(Strategy):
         self._reset_state()
 
 
+        if self.StopMultiplier < 0:
+            raise InvalidOperationException("The stop multiplier cannot be negative.")
         if self.Capital <= 0 or self.MinTradeUsd < 0:
             raise InvalidOperationException("A positive budget and a nonnegative minimum trade value are required.")
         self._basket = list(self._resolve_inputs())
@@ -119,7 +135,13 @@ class short_term_reversal_futures_strategy(Strategy):
         if self.LookbackPeriod < 1:
             raise InvalidOperationException("Positive complete lookback windows are required.")
         for security in self._basket:
-            self.SubscribeCandles(self.CandleType,security=security).Bind(lambda candle,security=security:self._process_basket_candle(security,candle)).Start()
+            candles = self.SubscribeCandles(self.CandleType, security=security)
+            area = self.CreateChartArea()
+            if area is not None:
+                area.Title = security.Id
+                self.DrawCandles(area, candles)
+                self._trade_layers[security.Id] = area.AddTrades()
+            candles.Bind(lambda candle, security=security: self._process_basket_candle(security, candle)).Start()
             self.Subscribe(Subscription(DataType.Level1,security))
 
 
@@ -131,6 +153,15 @@ class short_term_reversal_futures_strategy(Strategy):
             return
         self._latest[identifier] = (candle.OpenTime, candle.ClosePrice)
         self._history[identifier][candle.OpenTime.Date] = candle.ClosePrice
+        distance = self._stop_distances.get(identifier)
+        if self.StopMultiplier > 0 and distance is not None and distance > 0:
+            position = IPositionProvider.GetPosition(self, self.Portfolio, security, None, None)
+            if position is not None and position.AveragePrice is not None and position.AveragePrice > 0 and position.CurrentValue:
+                loss = Decimal.Subtract(position.AveragePrice, candle.ClosePrice)
+                if (loss if position.CurrentValue > 0 else Decimal.Negate(loss)) >= distance:
+                    self._targets[identifier] = Decimal(0)
+                    self._reconcile()
+
         if len(self._latest) != len(self._basket) or any(row[0] != candle.OpenTime for row in self._latest.values()) or self._last_basket_time >= candle.OpenTime or not self.IsFormedAndOnlineAndAllowTrading():
             return
         self._last_basket_time = candle.OpenTime
@@ -160,7 +191,13 @@ class short_term_reversal_futures_strategy(Strategy):
         step = security.VolumeStep
         return Decimal.Multiply(Decimal.Floor(Decimal.Divide(Decimal.Divide(budget, self._contract_value(security)),step)),step)
 
-    def _on_fill(self,subscription,trade):
+    def _on_fill(self, subscription, trade):
+        layer = self._trade_layers.get(trade.Order.Security.Id)
+        if layer is not None:
+            chart = self.GetChart()
+            data = chart.CreateData()
+            StockSharp.Charting.IChartExtensions.Add(data.Group(trade.Trade.ServerTime), layer, trade)
+            chart.Draw(data)
         self._reconcile()
 
     def _reconcile(self):
@@ -200,10 +237,15 @@ class short_term_reversal_futures_strategy(Strategy):
         return list(self.Universe) if self.Universe is not None else []
 
     def _score(self, security, time):
-        closes = [float(value) for day,value in sorted(self._history[security.Id].items()) if day < time.Date]
+        closes = [value for day, value in sorted(self._history[security.Id].items()) if day < time.Date]
         if len(closes) <= self.LookbackPeriod:
             return None
-        score = 1.0-closes[-1]/closes[-self.LookbackPeriod-1]
+        if self.StopMultiplier > 0:
+            movement = Decimal(0)
+            for i in range(-self.LookbackPeriod, 0):
+                movement = Decimal.Add(movement, Decimal.Abs(Decimal.Subtract(closes[i], closes[i-1])))
+            self._stop_distances[security.Id] = Decimal.Divide(Decimal.Multiply(Decimal(self.StopMultiplier), movement), Decimal(self.LookbackPeriod))
+        score = Decimal.Subtract(Decimal(1), Decimal.Divide(closes[-1], closes[-self.LookbackPeriod-1]))
         return score
 
     def _select_targets(self, time):

@@ -1,13 +1,31 @@
-# EMA-Crossover-Short-Fokus-Trailing-Stop-Strategie
+# EMA Crossover Short Focus Trailing Stop — Strategie
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Die Strategie geht long, wenn die 13-EMA über der 33-EMA liegt und keine Short-Position existiert. Sie geht short, wenn die 13-EMA unter der 33-EMA liegt und keine Long-Position offen ist. Positionen werden geschlossen, wenn die 13-EMA die entgegengesetzte EMA kreuzt, und ein Trailing Stop folgt den jüngsten Extremen.
+EMA13≥33 Long, sonst Short; asymmetrische Ausstiege EMA13/33 und EMA13/25 sowie aktivierter Nachlauf in Preisticks.
 
-## Details
-- **Einstiegskriterien:**
-  - **Long:** 13 EMA ≥ 33 EMA und Position ≤ 0.
-  - **Short:** 13 EMA ≤ 33 EMA und Position ≥ 0.
-- **Long/Short:** beide.
-- **Ausstiegskriterien:** Long schließt wenn 13 EMA < 33 EMA; Short schließt wenn 13 EMA > 25 EMA.
-- **Stops:** Trailing Stop mit Abstand `TrailDistance` und Versatz `TrailOffset`.
-- **Standardwerte:** short EMA = 13, mid EMA = 25, long EMA = 33, trail distance = 10, trail offset = 2.
+### Regeln und Formeln
+
+Die Formeln legen bisher offene Details zu Bestätigung, Filtern, Menge und Ausstiegspriorität fest.
+
+```text
+long = EMA13>=EMA33; short = EMA13<EMA33
+exitLong = EMA13<EMA33; exitShort = EMA13>EMA25
+trailActive = favorable(bestClose-A)>=TrailOffset*PriceStep
+trailExit = adverse(bestClose-C)>=TrailDistance*PriceStep
+```
+
+C# und Python verarbeiten abgeschlossene Kerzen. `C/O/H/L/V` sind Schluss/Eröffnung/Hoch/Tief/Volumen; `A` ist der tatsächliche mittlere Einstiegspreis. Kreuzungen benötigen die vorige Beobachtung. Orders erreichen die volle Zielmenge aus der tatsächlichen Position. Absicherung wird am abgeschlossenen Schluss geprüft und als Marktorder gesendet; der Schwellenpreis ist nicht garantiert. Ausstiege haben Vorrang. Daten und Sitzungen verwenden UTC und OpenTime. Prozentwerte: `1 = 1%`.
+
+Mittelwerte verwenden abgeschlossene Beobachtungen; EMA startet mit SMA. SD ist die Populationsabweichung, Regression verwendet Beobachtungsindizes. Höhere Intervalle benötigen vollständige Basisblöcke und behalten den letzten abgeschlossenen Wert. Pivots warten auf alle rechten Bestätigungsbalken.
+
+### Parameter und Standardwerte
+
+| Parameter | Standardwert |
+|---|---|
+| `CandleType` | `1 min` |
+| `ShortEmaLength` | `13` |
+| `MidEmaLength` | `25` |
+| `LongEmaLength` | `33` |
+| `TrailDistance` | `10` |
+| `TrailOffset` | `2` |

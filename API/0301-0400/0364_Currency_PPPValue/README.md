@@ -1,19 +1,43 @@
 # Currency PPP Value Strategy
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-The Currency PPP Value strategy looks for mispricing relative to purchasing power parity (PPP). Currencies that trade below their PPP value are bought, while those trading above their PPP value are shorted. The portfolio is rebalanced monthly to maintain the long/short exposure.
+## Trading rules
 
-Because PPP data updates infrequently, trades are only placed when the required adjustment exceeds a minimum USD amount. The sample code provides the framework for ranking currencies but leaves the actual PPP calculation as a placeholder.
+Buy the K highest scores and short the K lowest, with Capital/(2K) per leg. The groups are disjoint; if all scores tie, the target is flat. Hold targets until the next scheduled decision; no hidden stop or take profit is added.
 
-## Details
+Monthly; the first synchronized eligible finished candle.
 
-- **Universe**: Set of currency pairs with available PPP estimates.
-- **Signal**: Long the `K` most undervalued currencies and short the `K` most overvalued.
-- **Rebalance**: Monthly.
-- **Positioning**: Long/short, equal weight.
-- **Parameters**:
-  - `Universe` – tradable currencies.
-  - `K` – number of currencies to long and short.
-  - `MinTradeUsd` – minimum trade size in USD.
-  - `CandleType` – candle timeframe (default: 1 day).
-- **Note**: PPP deviation retrieval (`TryGetPPPDeviation`) is not implemented and must be supplied by the user.
+```text
+score = PppValue / current_price - 1; L = top(K, score); S = bottom(K, score)
+```
+
+Every distinct input must have a finished candle with the same opening timestamp. C_d denotes the last close of an earlier UTC date; the current date is excluded from price-history scores. Rank ties use security IDs. Capital is a fixed gross budget in the common quote currency; supply prices in USD-compatible units for MinTradeUsd. Targets round down to native volume steps. Small adjustments are skipped, full liquidation is allowed below MinTradeUsd, and sells precede buys. Actual fills and all pending legs are tracked before further submissions.
+
+`C_d[-n]` is the close n observed daily sessions before C_d. Ranking uses only earlier dates. `crosses above/below` compares the current and previous formed values. Equal values alone do not signal a crossover.
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| `CandleType` | `4 h` |
+| `Universe` | `[]` |
+| `K` | `1` |
+| `PppHistoryFile` | `null` — Required path |
+| `MaxAge` | `365 d` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Inputs and execution
+
+`PppHistoryFile`
+
+Supply the CSV header below with UTC timestamps in .NET O format, positive numeric factors and unique publication/security pairs. SharesShort may be zero. A decision reads the latest publication no later than the actual synchronized candle close and no older than MaxAge. Missing eligible inputs defer new allocation and flatten old targets at the rebalance. Files are validated; no factor is inferred from OHLC.
+
+```csv
+PublishedAt,SecurityId,PppValue
+```
+
+[C#](CS/CurrencyPPPValueStrategy.cs) · [Python](PY/currency_ppp_value_strategy.py)
+
+These are executable trading rules, not a claim of profitability. Calendar tests move whole packaged BTC/TON candles onto explicit dates to verify mechanics; they do not represent historical stock, fund, currency, commodity or earnings returns.

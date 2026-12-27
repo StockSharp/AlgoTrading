@@ -1,27 +1,23 @@
-# BullBear Volume Percentile TP Strategy
+# BullBear Volume Percentile TP
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-This strategy uses Bull/Bear Power normalized by a Z-Score.
-Long positions are opened when the Z-Score crosses above the threshold,
-while short positions are opened when it crosses below the negative threshold.
-Take profit levels are based on ATR multipliers adjusted by volume and price percentiles.
+Bull/Bear power is `high + low − 2 × EMA(close)`. Its Z-score uses a current-inclusive `ZLength` mean and population standard deviation after the EMA is formed. A strict upward crossing of `ZThreshold` targets `+Volume`; a downward crossing of `−ZThreshold` targets `−Volume`. An opposite entry reverses the entire filled position. A long closes on a downward zero crossing and a short on an upward zero crossing.
 
-## Details
+Price and volume percentiles are inclusive ranks `count(value ≤ current) / PercentileLength`, including the current candle. At entry, freeze `factor = volume / SMA(volume) × (0.5 + volumeRank) × (0.5 + priceFactor)`, where `priceFactor = 1 − priceRank` for longs and `priceRank` for shorts. Freeze three distances `ATR × factor × Target1/2/3`; targets use the weighted actual entry price.
 
-- **Entry Criteria:**
-  - **Long**: Z-Score crosses above `ZThreshold`.
-  - **Short**: Z-Score crosses below `-ZThreshold`.
-- **Long/Short**: Both.
-- **Exit Criteria**: Z-Score crosses back through zero or take-profit levels.
-- **Stops**: Take profit via ATR multipliers.
-- **Default Values:**
-  - EMA length 21, Z-Score length 252, threshold 1.618.
-  - ATR period 20, multipliers 1.618 / 2.382 / 3.618.
-  - Volume MA period 100, percentile period 100.
-- **Filters:**
-  - Category: Momentum
-  - Direction: Both
-  - Indicators: EMA, ATR
-  - Stops: Yes
-  - Complexity: Medium
-  - Timeframe: Medium-term
+Reached targets close cumulative thirds of the initially filled quantity; the third closes all. Remaining quantities are rounded down to the volume step. All windows must form before an entry. No new entry is allowed with zero power deviation or unusable volume. Existing profit exits remain active without a new crossing. Signal and profit decisions use finished closes; there is no separate stop-loss.
+
+## Parameters and defaults
+
+| Parameter | Default |
+|---|---|
+| `EmaLength` | `21` |
+| `ZLength` | `252` |
+| `ZThreshold` | `1.618` |
+| `AtrLength` | `20` |
+| `VolumeLength` | `100` |
+| `PercentileLength` | `100` |
+| `Target1` | `1.618` |
+| `Target2` | `2.382` |
+| `Target3` | `3.618` |
+| `CandleType` | `00:01:00` |

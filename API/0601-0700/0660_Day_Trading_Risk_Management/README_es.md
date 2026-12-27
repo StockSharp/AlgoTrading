@@ -3,18 +3,33 @@
 
 Esta estrategia entra en largo cuando la EMA rápida cruza por encima de la EMA lenta mientras el RSI está por debajo del nivel de sobrecompra. Entra en corto cuando la EMA rápida cruza por debajo de la EMA lenta mientras el RSI está por encima del nivel de sobreventa. La gestión de riesgo utiliza porcentajes fijos de take profit y stop loss.
 
-### Reglas exactas de entrada y protección
+La tabla define el contrato ejecutable común de C# y Python. Se conservan valores numéricos publicados; los ausentes de la descripción original son decisiones explícitas de implementación. Las reglas precisan cálculos y momentos de ejecución ambiguos.
 
-Predeterminados: `CandleType=1 minuto`, `FastEmaPeriod=20`, `SlowEmaPeriod=50`, `RsiLength=14`, `RsiOverbought=70`, `RsiOversold=30`, `TakeProfitPercent=2`, `StopLossPercent=1`. En **vela terminada**, compra cuando antes `EMA20 <= EMA50`, ahora `EMA20 > EMA50` y `RSI14 < 70`; vende corto cuando antes `EMA20 >= EMA50`, ahora `EMA20 < EMA50` y `RSI14 > 30`. Desde plano o con inversión de posición opuesta, cantidad `Volume + abs(Position)`. **Sin confirmación RSI no hay entrada**. Las posiciones ejecutadas tienen **take profit nativo fijo del 2% y stop loss del 1%**, sin trailing, activos entre cierres de vela. La implementación anterior solo cruzaba EMA120/450 y carecía de RSI y protección. Los valores numéricos se han definido aquí porque el README original no los especificaba.
+## Reglas de cálculo y ejecución
 
+Los indicadores avanzan solo con velas terminadas. Las órdenes cubren toda la diferencia entre el objetivo y la posición realmente ejecutada, esperando a que termine la orden anterior. C# y Python aplican las mismas reglas.
 
+La protección nativa se evalúa en actualizaciones de precio desde ejecuciones reales. Los filtros de entrada no bloquean salidas protectoras. Cero desactiva una protección opcional.
 
-## Parámetros
-- Tipo de vela
-- Longitud de EMA rápida
-- Longitud de EMA lenta
-- Longitud de RSI
-- RSI Sobrecompra
-- RSI Sobreventa
-- Porcentaje de take profit
-- Porcentaje de stop loss
+```text
+F = EMA(Close,FastEmaPeriod); S = EMA(Close,SlowEmaPeriod); R = WilderRSI(Close,RsiLength)
+previousF <= previousS and F > S and R < RsiOverbought and Position <= 0 => target +Volume
+previousF >= previousS and F < S and R > RsiOversold and Position >= 0 => target -Volume
+no RSI confirmation => no entry
+native TakeProfitPercent and StopLossPercent protect actual filled entries on price updates
+protection is fixed percentage distance, without trailing
+reversals order Volume + abs(actual opposing Position)
+```
+
+## Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `CandleType` | `1 Minutes` |
+| `FastEmaPeriod` | `20` |
+| `SlowEmaPeriod` | `50` |
+| `RsiLength` | `14` |
+| `RsiOverbought` | `70` |
+| `RsiOversold` | `30` |
+| `TakeProfitPercent` | `2` |
+| `StopLossPercent` | `1` |

@@ -3,9 +3,29 @@
 
 Rastrea el rendimiento por día de la semana y día del mes mientras opera cambios de dirección del SuperTrend.
 
-## Detalles
+La tabla define el contrato ejecutable común de C# y Python. Se conservan valores numéricos publicados; los ausentes de la descripción original son decisiones explícitas de implementación. Las reglas precisan cálculos y momentos de ejecución ambiguos.
 
-- **Criterios de entrada**: El SuperTrend cambia de dirección hacia abajo (cambio < 0) → Comprar. El SuperTrend cambia de dirección hacia arriba (cambio > 0) → Vender.
-- **Largo/Corto**: Ambos.
-- **Criterios de salida**: Dirección opuesta del SuperTrend.
-- **Indicadores**: SuperTrend.
+## Reglas de cálculo y ejecución
+
+Los indicadores avanzan solo con velas terminadas. Las órdenes cubren toda la diferencia entre el objetivo y la posición realmente ejecutada, esperando a que termine la orden anterior. C# y Python aplican las mismas reglas.
+
+```text
+A = WilderATR(AtrLength); basicU/L = (High+Low)/2 +/- AtrMultiplier*A
+U = basicU if basicU < previousU or previousClose > previousU, else previousU
+L = basicL if basicL > previousL or previousClose < previousL, else previousL
+initial formed direction = bullish; initial formation alone does not trade
+bearish -> bullish when Close > U: target +Volume
+bullish -> bearish when Close < L: target -Volume
+TradingView direction -1 means bullish, +1 bearish (downward sign change buys)
+realizedGross = closedQuantity*(actualExitFill-weightedActualEntryFill)*positionSign
+group gross price profit by UTC closing-fill weekday and day of month
+fees, financing and contract multiplier are excluded; reset clears report totals
+```
+
+## Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `CandleType` | `1 Minutes` |
+| `AtrLength` | `10` |
+| `AtrMultiplier` | `3` |

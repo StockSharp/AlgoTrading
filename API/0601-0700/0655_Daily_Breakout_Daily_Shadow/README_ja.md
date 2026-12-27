@@ -3,25 +3,25 @@
 
 この戦略は直近2本の完成した日足ローソク足を使用して日足ブレイクアウトを取引します。新しい日の開始時に全ての未決済ポジションをクローズします。
 
-## 詳細
+表は C# と Python 共通の実行可能なパラメーター仕様です。公表済みの数値初期値は維持し、元の説明にない値は実装上の選択として明示します。以下の規則で曖昧な計算と執行時刻を定義します。
 
-- **エントリー条件**:
-  - ロング: 前日が前々日のローソク足の実体高値を上回って引け、その水準を下回って始値をつけた場合。
-  - ショート: 前日が前々日のローソク足の実体安値を下回って引け、その水準を上回って始値をつけた場合。
-- **ロング/ショート**: 両方。
-- **エグジット条件**:
-  - 新しい日の開始時にポジションをクローズ。
-- **ストップ**: いいえ。
-- **デフォルト値**:
-  - `CandleType` = 1 Day
-- **フィルター**:
-  - カテゴリ: ブレイクアウト
-  - 方向: 両方
-  - インジケーター: なし
-  - ストップ: いいえ
-  - 複雑さ: 低
-  - 時間軸: 日足
-  - 季節性: いいえ
-  - ニューラルネットワーク: いいえ
-  - ダイバージェンス: いいえ
-  - リスクレベル: 中
+## 計算と執行の規則
+
+指標は確定足だけで更新します。シグナル注文は目標数量と実際の約定建玉との差全量を発注し、前の注文が終了するまで待ちます。C# と Python は同じ規則を実装します。
+
+```text
+CandleType must be one UTC day; only completed daily candles enter the calculation
+on completion of day D (start of next UTC day), first liquidate any previous position
+bodyHigh/Low = max/min(Open,Close) of day D-1
+day D Open < bodyHigh and day D Close > bodyHigh => open +Volume
+day D Open > bodyLow and day D Close < bodyLow => open -Volume
+otherwise remain flat
+a new entry waits for the full exit fill; even a same-side daily signal closes then reopens
+the final position awaits the next daily boundary, not an artificial test-end close
+```
+
+## パラメーターと初期値
+
+| パラメーター | 初期値 |
+|---|---|
+| `CandleType` | `1 Days` |

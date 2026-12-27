@@ -4,26 +4,29 @@
 Strategie, die auf der Wachstumsrate bestätigter COVID-19-Fälle handelt.
 Die Strategie verkauft, wenn das Fallwachstum beschleunigt, und kauft, wenn das Wachstum sich verlangsamt.
 
-## Details
+Die Tabelle definiert den gemeinsamen ausführbaren Parametervertrag von C# und Python. Veröffentlichte Zahlenwerte bleiben erhalten; ursprünglich nicht genannte Werte sind ausdrückliche Implementierungsentscheidungen. Die Regeln präzisieren mehrdeutige Berechnungen und Ausführungszeitpunkte.
 
-- **Einstiegskriterien**:
-  - Long: `growth < 1`
-  - Short: `growth > 1`
-- **Long/Short**: Beide
-- **Ausstiegskriterien**: Gegensignal
-- **Stops**: Nein
-- **Standardwerte**:
-  - `Region` = "US"
-  - `Lookback` = 2
-  - `CandleType` = TimeSpan.FromMinutes(5).TimeFrame()
-- **Filter**:
-  - Kategorie: Sonstige
-  - Richtung: Beide
-  - Indikatoren: Benutzerdefiniert
-  - Stops: Nein
-  - Komplexität: Grundlegend
-  - Zeitrahmen: Täglich
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+## Berechnungs- und Ausführungsregeln
+
+Indikatoren werden nur mit abgeschlossenen Kerzen fortgeschrieben. Signalorders handeln die volle Differenz zwischen Zielmenge und tatsächlich ausgeführter Position und warten auf das Ende der vorherigen Order. C# und Python verwenden dieselben Regeln.
+
+Externe Beobachtungen müssen ausdrücklich bereitgestellt werden. Mechaniktests mit BTC/TON bestätigen weder wirtschaftliche Bedeutung noch Rendite dieser Reihen. Fehlende oder zukünftige Daten werden nicht durch Handelspreise ersetzt.
+
+```text
+PublishCases(region, publishedUtc, cumulativeCases) supplies external observations
+publications for each region must increase in time, with nondecreasing nonnegative cases
+only Region observations with publishedUtc <= candle.OpenTime are visible
+L = Lookback; require 2*L+1 visible observations
+growth = (cases[-1]-cases[-1-L]) / (cases[-1-L]-cases[-1-2*L])
+zero denominator or insufficient publications => no signal
+growth < 1 => target +Volume; growth > 1 => target -Volume; growth == 1 => hold
+market OHLC is execution data only; no automatic COVID download or price proxy
+```
+
+## Parameter und Standardwerte
+
+| Parameter | Standardwert |
+|---|---|
+| `CandleType` | `5 Minutes` |
+| `Region` | `"US"` |
+| `Lookback` | `2` |

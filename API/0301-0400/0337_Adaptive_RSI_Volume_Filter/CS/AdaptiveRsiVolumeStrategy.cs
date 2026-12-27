@@ -1,241 +1,230 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Strategy that trades an ATR-adaptive RSI confirmed by relative volume.
-/// </summary>
+/// <summary>Adaptive RSI Volume Filter strategy.</summary>
 public class AdaptiveRsiVolumeStrategy : Strategy
 {
-	private readonly StrategyParam<int> _minRsiPeriod;
-	private readonly StrategyParam<int> _maxRsiPeriod;
-	private readonly StrategyParam<int> _atrPeriod;
-	private readonly StrategyParam<int> _volumeLookback;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<DataType> _candleType;
+	private readonly StrategyParam<int> _pMinRsiPeriod;
+	private readonly StrategyParam<int> _pMaxRsiPeriod;
+	private readonly StrategyParam<int> _pAtrPeriod;
+	private readonly StrategyParam<int> _pVolumeLookback;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private int _cooldown;
+	private RelativeStrengthIndex _fast, _slow;
+	private AverageTrueRange _atr;
+	private SimpleMovingAverage _mean;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	private RelativeStrengthIndex _fastRsi = null!;
-	private RelativeStrengthIndex _slowRsi = null!;
-	private AverageTrueRange _atr = null!;
-	private SimpleMovingAverage _volumeSma = null!;
-	private decimal _adaptiveRsiValue;
-	private decimal _avgVolume;
-	private decimal _atrValue;
-	private int _cooldownRemaining;
-
-	/// <summary>
-	/// Strategy parameter: Minimum RSI period.
-	/// </summary>
-	public int MinRsiPeriod
-	{
-		get => _minRsiPeriod.Value;
-		set => _minRsiPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Strategy parameter: Maximum RSI period.
-	/// </summary>
-	public int MaxRsiPeriod
-	{
-		get => _maxRsiPeriod.Value;
-		set => _maxRsiPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Strategy parameter: ATR period for volatility normalization.
-	/// </summary>
-	public int AtrPeriod
-	{
-		get => _atrPeriod.Value;
-		set => _atrPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Strategy parameter: Volume lookback period.
-	/// </summary>
-	public int VolumeLookback
-	{
-		get => _volumeLookback.Value;
-		set => _volumeLookback.Value = value;
-	}
-
-	/// <summary>
-	/// Strategy parameter: Closed candles to wait between position changes.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Strategy parameter: Candle type.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Constructor.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public AdaptiveRsiVolumeStrategy()
 	{
-		_minRsiPeriod = Param(nameof(MinRsiPeriod), 10)
+		_pMinRsiPeriod = Param(nameof(MinRsiPeriod), 10)
 			.SetGreaterThanZero()
 			.SetDisplay("Min RSI Period", "Fast RSI period used in high volatility", "Indicator Settings");
-
-		_maxRsiPeriod = Param(nameof(MaxRsiPeriod), 20)
+		_pMaxRsiPeriod = Param(nameof(MaxRsiPeriod), 20)
 			.SetGreaterThanZero()
 			.SetDisplay("Max RSI Period", "Slow RSI period used in low volatility", "Indicator Settings");
-
-		_atrPeriod = Param(nameof(AtrPeriod), 14)
+		_pAtrPeriod = Param(nameof(AtrPeriod), 14)
 			.SetGreaterThanZero()
 			.SetDisplay("ATR Period", "Period for ATR volatility calculation", "Indicator Settings");
-
-		_volumeLookback = Param(nameof(VolumeLookback), 20)
+		_pVolumeLookback = Param(nameof(VolumeLookback), 20)
 			.SetGreaterThanZero()
 			.SetDisplay("Volume Lookback", "Periods used for average volume", "Volume Settings");
-
-		_cooldownBars = Param(nameof(CooldownBars), 8)
+		_pCooldownBars = Param(nameof(CooldownBars), 8)
 			.SetNotNegative()
 			.SetDisplay("Cooldown Bars", "Closed candles to wait before another signal", "Trading");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 			.SetDisplay("Candle Type", "Type of candles to use", "General");
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Min Rsi Period.</summary>
+	public int MinRsiPeriod
+	{
+		get => _pMinRsiPeriod.Value;
+		set => _pMinRsiPeriod.Value = value;
+	}
+
+	/// <summary>Max Rsi Period.</summary>
+	public int MaxRsiPeriod
+	{
+		get => _pMaxRsiPeriod.Value;
+		set => _pMaxRsiPeriod.Value = value;
+	}
+
+	/// <summary>Atr Period.</summary>
+	public int AtrPeriod
+	{
+		get => _pAtrPeriod.Value;
+		set => _pAtrPeriod.Value = value;
+	}
+
+	/// <summary>Volume Lookback.</summary>
+	public int VolumeLookback
+	{
+		get => _pVolumeLookback.Value;
+		set => _pVolumeLookback.Value = value;
+	}
+
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
+		ResetState();
+	}
 
-		_adaptiveRsiValue = 50m;
-		_avgVolume = 0m;
-		_atrValue = 0m;
-		_cooldownRemaining = 0;
-
-		_fastRsi?.Reset();
-		_slowRsi?.Reset();
-		_atr?.Reset();
-		_volumeSma?.Reset();
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_cooldown = 0;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		_fastRsi = new RelativeStrengthIndex
-		{
-			Length = MinRsiPeriod
-		};
-
-		_slowRsi = new RelativeStrengthIndex
-		{
-			Length = MaxRsiPeriod
-		};
-
-		_atr = new AverageTrueRange
-		{
-			Length = AtrPeriod
-		};
-
-		_volumeSma = new SimpleMovingAverage
-		{
-			Length = VolumeLookback
-		};
-
+		ResetState();
+		if (MinRsiPeriod > MaxRsiPeriod)
+			throw new InvalidOperationException("Minimum RSI period must not exceed the maximum.");
+		_fast = new RelativeStrengthIndex { Length = MinRsiPeriod };
+		_slow = new RelativeStrengthIndex { Length = MaxRsiPeriod };
+		_atr = new AverageTrueRange { Length = AtrPeriod };
+		_mean = new SimpleMovingAverage { Length = VolumeLookback };
 		var subscription = SubscribeCandles(CandleType);
-
-		subscription
-			.Bind(ProcessCandle)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(2m, UnitTypes.Percent), new Unit(1m, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quotes = new Subscription(DataType.Level1, Security);
+			quotes.MarketData.BuildField = field;
+			SubscribeLevel1(quotes).Start();
+		}
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _fastRsi);
-			DrawIndicator(area, _slowRsi);
 			DrawOwnTrades(area);
+			var pane = CreateChartArea();
+			Plot(pane, _fast);
+			Plot(pane, _slow);
 		}
+	}
 
-		StartProtection(
-			takeProfit: new Unit(2, UnitTypes.Percent),
-			stopLoss: new Unit(1, UnitTypes.Percent)
-		);
+	private void Plot(IChartArea area, IIndicator indicator)
+	{
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
+		{
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
+	}
+
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
 	}
 
 	private void ProcessCandle(ICandleMessage candle)
 	{
-		if (candle.State != CandleStates.Finished)
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
-
-		if (_cooldownRemaining > 0)
-			_cooldownRemaining--;
-
-		var fastRsiValue = _fastRsi.Process(new DecimalIndicatorValue(_fastRsi, candle.ClosePrice, candle.OpenTime) { IsFinal = true });
-		var slowRsiValue = _slowRsi.Process(new DecimalIndicatorValue(_slowRsi, candle.ClosePrice, candle.OpenTime) { IsFinal = true });
-		var atrValue = _atr.Process(new CandleIndicatorValue(_atr, candle) { IsFinal = true });
-		var volumeValue = _volumeSma.Process(new DecimalIndicatorValue(_volumeSma, candle.TotalVolume, candle.OpenTime) { IsFinal = true });
-
-		if (!_fastRsi.IsFormed || !_slowRsi.IsFormed || !_atr.IsFormed || !_volumeSma.IsFormed ||
-			fastRsiValue.IsEmpty || slowRsiValue.IsEmpty || atrValue.IsEmpty || volumeValue.IsEmpty)
+		_lastTime = candle.OpenTime;
+		var fast = CandleValue(_fast, candle);
+		var slow = CandleValue(_slow, candle);
+		var atr = CandleValue(_atr, candle);
+		var mean = NumberValue(_mean, candle.TotalVolume, candle.OpenTime);
+		if (!_fast.IsFormed || !_slow.IsFormed || !_atr.IsFormed || !_mean.IsFormed)
 			return;
+		var weight = Math.Clamp(atr / Math.Max(candle.ClosePrice * .02m, 1m), 0m, 1m);
+		var adaptive = slow + (fast - slow) * weight;
+		var highVolume = candle.TotalVolume >= mean * .9m;
+		TradeSignals(highVolume && adaptive <= 45m - weight * 5m, highVolume && adaptive >= 55m + weight * 5m,
+			adaptive >= 52m, adaptive <= 48m);
+	}
 
-		_avgVolume = volumeValue.ToDecimal();
-		_atrValue = atrValue.ToDecimal();
-
-		var fastRsi = fastRsiValue.ToDecimal();
-		var slowRsi = slowRsiValue.ToDecimal();
-		var normalizedAtr = Math.Min(Math.Max(_atrValue / Math.Max(candle.ClosePrice * 0.02m, 1m), 0m), 1m);
-
-		// High volatility shifts weight to the faster RSI.
-		_adaptiveRsiValue = slowRsi + ((fastRsi - slowRsi) * normalizedAtr);
-
-		if (!IsFormedAndOnlineAndAllowTrading())
+	private void TradeSignals(bool buy, bool sell, bool closeLong, bool closeShort)
+	{
+		var cooling = _cooldown > 0;
+		if (cooling)
+			_cooldown--;
+		if (!CanTrade)
 			return;
-
-		var isHighVolume = candle.TotalVolume >= (_avgVolume * 0.9m);
-		var oversoldLevel = 45m - (normalizedAtr * 5m);
-		var overboughtLevel = 55m + (normalizedAtr * 5m);
-
-		if (_cooldownRemaining == 0 && isHighVolume && _adaptiveRsiValue <= oversoldLevel && Position <= 0)
+		var side = buy ? 1 : sell ? -1 : 0;
+		if (!cooling && side != 0 && Math.Sign(Position) != side)
 		{
-			BuyMarket(Volume + (Position < 0 ? Math.Abs(Position) : 0m));
-			_cooldownRemaining = CooldownBars;
+			ApplyTarget(side * Volume);
+			_cooldown = CooldownBars;
+			return;
 		}
-		else if (_cooldownRemaining == 0 && isHighVolume && _adaptiveRsiValue >= overboughtLevel && Position >= 0)
+		if (Position != 0m)
 		{
-			SellMarket(Volume + (Position > 0 ? Math.Abs(Position) : 0m));
-			_cooldownRemaining = CooldownBars;
+			if (Position > 0m ? closeLong : closeShort)
+			{
+				ApplyTarget(0m);
+				_cooldown = CooldownBars;
+			}
 		}
-		else if (Position > 0 && _adaptiveRsiValue >= 52m)
+		else if (!cooling && side != 0)
 		{
-			SellMarket(Position);
-			_cooldownRemaining = CooldownBars;
-		}
-		else if (Position < 0 && _adaptiveRsiValue <= 48m)
-		{
-			BuyMarket(Math.Abs(Position));
-			_cooldownRemaining = CooldownBars;
+			ApplyTarget(side * Volume);
+			_cooldown = CooldownBars;
 		}
 	}
+
 }

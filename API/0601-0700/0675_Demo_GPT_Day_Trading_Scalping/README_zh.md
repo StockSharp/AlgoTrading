@@ -1,9 +1,30 @@
-# Demo GPT - 日内剥头皮策略
+# Demo GPT Day Trading Scalping — 策略
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-当连续两根阳线出现且第二根的开盘价高于第一根的收盘价，并且成交量高于20柱平均值时建立多头仓位。当连续两根阴线出现且第二根的开盘价低于第一根的收盘价，并且成交量同样高于平均值时平仓。额外计算EMA(20)、VWAP和Camarilla水平供参考。
+连续两根阳线、严格跳空及前20根平均量确认仅做多；镜像阴线条件全部平仓，EMA、VWAP和前日Camarilla仅供参考。
 
-### 实际条件与默认参数
+### 规则与公式
 
-默认：`EmaLength=20`、`VolumeLookback=20`、`CandleType=1分钟`。收集至少**20根先前已完成K线**后，成交量条件为 `当前 TotalVolume > 先前20根的平均 TotalVolume`（当前K线不参与均值）。仅空仓时、前后两根均阳线（`Close > Open`）、**当前 `Open > 前一根 Close`** 且放量，才**做多**。前后两根均阴线（`Close < Open`）、当前 `Open < 前一根 Close` 且放量时，**全部平掉实际多仓**。若没有严格的跳空开盘或放量，则**不是信号**；从不做空。EMA20 为收盘价指标；日内VWAP按 `sum(典型价 × 成交量)/sum(成交量)` 每日重置；前一日Camarilla `H3/L3 = 前日收盘 ± 1.1 × (前日最高 − 前日最低) / 4`。这些仅供参考，不参与入场过滤。无额外止损。
+公式明确原描述未规定的枢轴确认、过滤组合、数量及退出优先级。
+
+```text
+volumeHigh = V > mean(V[-VolumeLookback:-1])
+long = prior(C>O) && C>O && O>prior(C) && volumeHigh
+exitLong = prior(C<O) && C<O && O<prior(C) && volumeHigh
+VWAP(day) = sum(((H+L+C)/3)*V) / sum(V)
+H3,L3 = priorDayClose +/- 1.1*(priorDayHigh-priorDayLow)/4
+```
+
+C#与Python按下列规则处理已完成K线。`C/O/H/L/V`为收盘/开盘/最高/最低/成交量，`A`为实际平均入场成交价。交叉需前一有效观察。订单将真实仓位调整到完整目标数量。保护在完成收盘时检查并发市场单，不保证在阈值成交；退出优先。日期和时段采用UTC，时段由OpenTime确定。百分比单位为`1 = 1%`。
+
+均线只使用完成的观察，EMA由初始SMA播种。SD为总体标准差，回归横坐标为观察序号。高周期仅由完整基础周期桶组成，保留最近完成值。枢轴信号须等待全部右侧确认柱完成。
+
+### 参数及默认值
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `1 min` |
+| `EmaLength` | `20` |
+| `VolumeLookback` | `20` |
 

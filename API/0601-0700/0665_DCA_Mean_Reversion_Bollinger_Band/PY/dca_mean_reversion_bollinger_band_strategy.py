@@ -1,5 +1,4 @@
 import clr
-import math
 
 clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
@@ -7,7 +6,7 @@ clr.AddReference("StockSharp.BusinessEntities")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
 
-from System import DateTime, TimeSpan, Decimal
+from System import DateTime, TimeSpan, Decimal, Math
 from StockSharp.Messages import DataType, CandleStates
 from StockSharp.Algo.Indicators import BollingerBands
 from StockSharp.Algo.Strategies import Strategy
@@ -101,8 +100,8 @@ class dca_mean_reversion_bollinger_band_strategy(Strategy):
         if lower is None:
             return
 
-        close = float(candle.ClosePrice)
-        low = float(lower)
+        close = candle.ClosePrice
+        low = lower
         cross_below = (self._previous_close is not None and
                        self._previous_lower is not None and
                        self._previous_close >= self._previous_lower and close < low)
@@ -120,22 +119,22 @@ class dca_mean_reversion_bollinger_band_strategy(Strategy):
         if not monthly and not bollinger:
             return
 
-        price = float(candle.ClosePrice)
+        price = candle.ClosePrice
         if price <= 0 or self.Security is None:
             return
 
-        step = float(self.Security.VolumeStep)
-        if step <= 0:
-            step = 0.001
-        max_volume = float(self.Security.MaxVolume)
-        if max_volume <= 0:
-            max_volume = float("inf")
-        volume = math.floor(min(float(self._investment_amount.Value) / price, max_volume) / step) * step
-        min_volume = float(self.Security.MinVolume)
-        if volume <= 0 or (min_volume > 0 and volume < min_volume):
+        step = self.Security.VolumeStep
+        if step is None or step <= 0:
+            step = Decimal(1) / Decimal(1000)
+        max_volume = self.Security.MaxVolume
+        if max_volume is None or max_volume <= 0:
+            max_volume = Decimal.MaxValue
+        volume = Math.Floor(min(Decimal(self._investment_amount.Value) / price, max_volume) / step) * step
+        min_volume = self.Security.MinVolume
+        if volume <= 0 or (min_volume is not None and min_volume > 0 and volume < min_volume):
             return
 
-        self.BuyMarket(Decimal.Parse(str(volume)))
+        self.BuyMarket(volume)
         if monthly:
             self._last_monthly_year = date.Year
             self._last_monthly_month = date.Month

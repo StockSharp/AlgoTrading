@@ -1,262 +1,275 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
-using System.Linq;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Collections;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Strategy that trades based on Hull Moving Average direction with K-Means clustering for market state detection.
-/// </summary>
+/// <summary>Hull MA K-Means Cluster strategy.</summary>
 public class HullKMeansClusterStrategy : Strategy
 {
-	private readonly StrategyParam<int> _hullPeriod;
-	private readonly StrategyParam<int> _clusterDataLength;
-	private readonly StrategyParam<int> _rsiPeriod;
-	private readonly StrategyParam<DataType> _candleType;
-	private static readonly object _sync = new();
+	private readonly StrategyParam<int> _pHullPeriod;
+	private readonly StrategyParam<int> _pClusterDataLength;
+	private readonly StrategyParam<int> _pRsiPeriod;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<int> _pAtrPeriod;
+	private readonly StrategyParam<decimal> _pAtrMultiplier;
+	private HullMovingAverage _hull;
+	private RelativeStrengthIndex _rsi;
+	private AverageTrueRange _atr;
+	private decimal? _previousHull, _previousPrice;
+	private decimal _latestAtr, _fillPrice, _stopDistance;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	private enum MarketStates
-	{
-		Neutral,
-		Bullish,
-		Bearish
-	}
-
-	private decimal _prevHullValue;
-	private MarketStates _currentMarketState = MarketStates.Neutral;
-
-	// Feature data for clustering
-	private readonly Queue<decimal> _priceChangeData = [];
-	private readonly Queue<decimal> _rsiData = [];
-	private readonly Queue<decimal> _volumeRatioData = [];
-
-	private decimal _lastPrice;
-	private decimal _avgVolume;
-
-	/// <summary>
-	/// Strategy parameter: Hull Moving Average period.
-	/// </summary>
-	public int HullPeriod
-	{
-		get => _hullPeriod.Value;
-		set => _hullPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Strategy parameter: Length of data to use for clustering.
-	/// </summary>
-	public int ClusterDataLength
-	{
-		get => _clusterDataLength.Value;
-		set => _clusterDataLength.Value = value;
-	}
-
-	/// <summary>
-	/// Strategy parameter: RSI period for feature calculation.
-	/// </summary>
-	public int RsiPeriod
-	{
-		get => _rsiPeriod.Value;
-		set => _rsiPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Strategy parameter: Candle type.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Constructor.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public HullKMeansClusterStrategy()
 	{
-		_hullPeriod = Param(nameof(HullPeriod), 9)
+		_pHullPeriod = Param(nameof(HullPeriod), 9)
 		.SetGreaterThanZero()
 		.SetDisplay("Hull MA Period", "Period for Hull Moving Average", "Indicator Settings");
-
-		_clusterDataLength = Param(nameof(ClusterDataLength), 50)
+		_pClusterDataLength = Param(nameof(ClusterDataLength), 50)
 		.SetGreaterThanZero()
 		.SetDisplay("Cluster Data Length", "Number of periods to use for clustering", "Clustering Settings");
-
-		_rsiPeriod = Param(nameof(RsiPeriod), 14)
+		_pRsiPeriod = Param(nameof(RsiPeriod), 14)
 		.SetGreaterThanZero()
 		.SetDisplay("RSI Period", "Period for RSI calculation as a clustering feature", "Indicator Settings");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 		.SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pAtrPeriod = Param(nameof(AtrPeriod), 14).SetGreaterThanZero();
+		_pAtrMultiplier = Param(nameof(AtrMultiplier), 2m).SetGreaterThanZero();
+		OrderRegistering += order => _pendingOrder = order;
+		OwnTradeReceived += (_, trade) =>
+		{
+			if (Position != 0m)
+			{
+				_fillPrice = trade.Trade.Price;
+				_stopDistance = _latestAtr * AtrMultiplier;
+			}
+		};
+	}
+
+	/// <summary>Hull Period.</summary>
+	public int HullPeriod
+	{
+		get => _pHullPeriod.Value;
+		set => _pHullPeriod.Value = value;
+	}
+
+	/// <summary>Cluster Data Length.</summary>
+	public int ClusterDataLength
+	{
+		get => _pClusterDataLength.Value;
+		set => _pClusterDataLength.Value = value;
+	}
+
+	/// <summary>Rsi Period.</summary>
+	public int RsiPeriod
+	{
+		get => _pRsiPeriod.Value;
+		set => _pRsiPeriod.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
+
+	/// <summary>Atr Period.</summary>
+	public int AtrPeriod
+	{
+		get => _pAtrPeriod.Value;
+		set => _pAtrPeriod.Value = value;
+	}
+
+	/// <summary>Atr Multiplier.</summary>
+	public decimal AtrMultiplier
+	{
+		get => _pAtrMultiplier.Value;
+		set => _pAtrMultiplier.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
+		ResetState();
+	}
 
-		_prevHullValue = default;
-_currentMarketState = MarketStates.Neutral;
-		_lastPrice = default;
-		_avgVolume = default;
-
-		_priceChangeData.Clear();
-		_rsiData.Clear();
-		_volumeRatioData.Clear();
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_features.Clear();
+		_previousHull = _previousPrice = null;
+		_latestAtr = _fillPrice = _stopDistance = 0m;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-
-
-		// Create Hull Moving Average indicator
-		var hullMa = new HullMovingAverage
-		{
-			Length = HullPeriod
-		};
-
-		// Create RSI indicator for feature calculation
-		var rsi = new RelativeStrengthIndex
-		{
-			Length = RsiPeriod
-		};
-
-		// Create subscription for candles
+		ResetState();
+		if (ClusterDataLength < 3)
+			throw new InvalidOperationException("Clustering requires at least three observations.");
+		_hull = new HullMovingAverage { Length = HullPeriod };
+		_rsi = new RelativeStrengthIndex { Length = RsiPeriod };
+		_atr = new AverageTrueRange { Length = AtrPeriod };
 		var subscription = SubscribeCandles(CandleType);
-
-		// Bind indicators to subscription and start
-		subscription
-		.Bind(hullMa, rsi, ProcessCandle)
-		.Start();
-
-		// Add chart visualization
+		subscription.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, hullMa);
 			DrawOwnTrades(area);
+			Plot(area, _hull);
+			Plot(CreateChartArea(), _atr);
 		}
-
-		// Start position protection with ATR-based stop-loss
-		StartProtection(
-		takeProfit: new Unit(0), // No fixed take profit
-		stopLoss: new Unit(2, UnitTypes.Absolute) // 2 ATR stop-loss
-		);
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal hullValue, decimal rsiValue)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		if (!IsFormedAndOnlineAndAllowTrading())
-			return;
-
-		lock (_sync)
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
 		{
-			UpdateFeatureData(candle, rsiValue);
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
+	}
 
-			if (_priceChangeData.Count >= ClusterDataLength &&
-				_rsiData.Count >= ClusterDataLength &&
-				_volumeRatioData.Count >= ClusterDataLength)
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		var hull = CandleValue(_hull, candle);
+		var rsi = CandleValue(_rsi, candle);
+		_latestAtr = CandleValue(_atr, candle);
+		var priorHull = _previousHull;
+		var priorPrice = _previousPrice;
+		_previousPrice = candle.ClosePrice;
+		if (_hull.IsFormed)
+			_previousHull = hull;
+		if (!_rsi.IsFormed || priorPrice is not decimal price || price <= 0m)
+			return;
+		_features.Add([(candle.ClosePrice - price) / price, rsi / 100m, candle.TotalVolume]);
+		if (_features.Count > ClusterDataLength)
+			_features.RemoveAt(0);
+		if (_features.Count < ClusterDataLength || !_hull.IsFormed || !_atr.IsFormed || priorHull is not decimal previous)
+			return;
+		var cluster = ClusterState();
+		var stopped = _stopDistance > 0m && (Position > 0m ? candle.ClosePrice <= _fillPrice - _stopDistance : candle.ClosePrice >= _fillPrice + _stopDistance);
+		TradeSignals(hull > previous && cluster > 0, hull < previous && cluster < 0, hull < previous || stopped, hull > previous || stopped);
+	}
+
+	private void TradeSignals(bool buy, bool sell, bool closeLong, bool closeShort)
+	{
+		if (!CanTrade)
+			return;
+		var side = buy ? 1 : sell ? -1 : 0;
+		if (side != 0 && Math.Sign(Position) != side)
+		{
+			ApplyTarget(side * Volume);
+			return;
+		}
+		if (Position > 0m ? closeLong : Position < 0m && closeShort)
+			ApplyTarget(0m);
+	}
+
+	private readonly List<decimal[]> _features = [];
+	private int ClusterState()
+	{
+		var rows = _features.Select(row => (decimal[])row.Clone()).ToArray();
+		for (var feature = 0; feature < 3; feature++)
+		{
+			var min = rows.Min(row => row[feature]);
+			var range = rows.Max(row => row[feature]) - min;
+			foreach (var row in rows)
+				row[feature] = range > 0m ? (row[feature] - min) / range : .5m;
+		}
+		var sorted = rows.OrderBy(row => row[0] + row[1]).ThenBy(row => row[2]).ToArray();
+		var centers = new[] { (decimal[])sorted[0].Clone(), (decimal[])sorted[sorted.Length / 2].Clone(), (decimal[])sorted[^1].Clone() };
+		int Nearest(decimal[] row)
+		{
+			var nearest = 0;
+			var distance = decimal.MaxValue;
+			for (var c = 0; c < 3; c++)
 			{
-				_currentMarketState = DetectMarketState();
+				var squared = 0m;
+				for (var j = 0; j < 3; j++)
+					squared += (row[j] - centers[c][j]) * (row[j] - centers[c][j]);
+				if (squared < distance)
+				{
+					distance = squared;
+					nearest = c;
+				}
 			}
-
-			var isHullRising = hullValue > _prevHullValue;
-
-			if (isHullRising && _currentMarketState == MarketStates.Bullish && Position <= 0)
-				BuyMarket(Volume + Math.Abs(Position));
-			else if (!isHullRising && _currentMarketState == MarketStates.Bearish && Position >= 0)
-				SellMarket(Volume + Math.Abs(Position));
-
-			_prevHullValue = hullValue;
-			_lastPrice = candle.ClosePrice;
+			return nearest;
 		}
+		for (var iteration = 0; iteration < 32; iteration++)
+		{
+			var sums = new decimal[3, 3];
+			var counts = new int[3];
+			foreach (var row in rows)
+			{
+				var cluster = Nearest(row);
+				counts[cluster]++;
+				for (var j = 0; j < 3; j++)
+					sums[cluster, j] += row[j];
+			}
+			var changed = false;
+			for (var c = 0; c < 3; c++)
+			{
+				if (counts[c] == 0)
+					continue;
+				for (var j = 0; j < 3; j++)
+				{
+					var coordinate = sums[c, j] / counts[c];
+					changed |= coordinate != centers[c][j];
+					centers[c][j] = coordinate;
+				}
+			}
+			if (!changed)
+				break;
+		}
+		var current = Nearest(rows[^1]);
+		var ranking = Enumerable.Range(0, 3).OrderBy(c => centers[c][0] + centers[c][1]).ThenBy(c => centers[c][2]).ToArray();
+		return current == ranking[0] ? -1 : current == ranking[2] ? 1 : 0;
 	}
 
-	private void UpdateFeatureData(ICandleMessage candle, decimal rsiValue)
-	{
-		// Calculate price change percentage
-		if (_lastPrice != 0)
-		{
-			decimal priceChange = (candle.ClosePrice - _lastPrice) / _lastPrice * 100;
-
-			// Maintain price change data queue
-			_priceChangeData.Enqueue(priceChange);
-			if (_priceChangeData.Count > ClusterDataLength)
-			_priceChangeData.Dequeue();
-		}
-
-		// Maintain RSI data queue
-		_rsiData.Enqueue(rsiValue);
-		if (_rsiData.Count > ClusterDataLength)
-		_rsiData.Dequeue();
-
-		// Calculate volume ratio and maintain queue
-		if (_avgVolume == 0)
-		{
-			_avgVolume = candle.TotalVolume;
-		}
-		else
-		{
-			// Exponential smoothing for average volume
-			_avgVolume = 0.9m * _avgVolume + 0.1m * candle.TotalVolume;
-		}
-
-		decimal volumeRatio = candle.TotalVolume / (_avgVolume == 0 ? 1 : _avgVolume);
-		_volumeRatioData.Enqueue(volumeRatio);
-		if (_volumeRatioData.Count > ClusterDataLength)
-		_volumeRatioData.Dequeue();
-	}
-
-private MarketStates DetectMarketState()
-	{
-		var priceChanges = _priceChangeData.ToArray();
-		var rsiValues = _rsiData.ToArray();
-		var volumeRatios = _volumeRatioData.ToArray();
-		if (priceChanges.Length == 0 || rsiValues.Length == 0 || volumeRatios.Length == 0)
-			return MarketStates.Neutral;
-
-		decimal avgPriceChange = priceChanges.Average();
-		decimal avgRsi = rsiValues.Average();
-		decimal avgVolumeRatio = volumeRatios.Average();
-
-		// Detect market state based on features
-		// Higher RSI, positive price change and higher volume -> Bullish
-		// Lower RSI, negative price change and higher volume -> Bearish
-		// Otherwise -> Neutral
-
-		if (avgRsi > 60 && avgPriceChange > 0.1m && avgVolumeRatio > 1.1m)
-		{
-return MarketStates.Bullish;
-		}
-		else if (avgRsi < 40 && avgPriceChange < -0.1m && avgVolumeRatio > 1.1m)
-		{
-return MarketStates.Bearish;
-		}
-		else
-		{
-return MarketStates.Neutral;
-		}
-	}
 }

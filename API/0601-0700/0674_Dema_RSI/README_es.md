@@ -3,19 +3,36 @@
 
 Esta estrategia opera los cruces entre el RSI de una media móvil exponencial doble y su valor suavizado. Se abre una posición larga cuando el RSI cruza al alza la línea suavizada y una posición corta en el cruce opuesto. Las posiciones pueden protegerse con take profit, stop trailing y un filtro de sesión de trading opcional.
 
-## Parámetros
-- Tipo de vela
-- Longitud de MA
-- Longitud de RSI
-- Longitud de suavizado de RSI
-- Puntos de take profit
-- Puntos de stop trailing
-- Usar sesión
-- Inicio de sesión
-- Fin de sesión
+La tabla define el contrato ejecutable común de C# y Python. Se conservan valores numéricos publicados; los ausentes de la descripción original son decisiones explícitas de implementación. Las reglas precisan cálculos y momentos de ejecución ambiguos.
 
-### Condiciones reales RSI(DEMA)
+## Reglas de cálculo y ejecución
 
-Predeterminados: `CandleType=1m`, `MaLength=20`, `RsiLength=14`, `RsiSmoothingLength=5`, `TakeProfitPoints=0`, `TrailStopPoints=0`, `UseSession=false`, `SessionStart=09:00`, `SessionEnd=17:00`. En vela terminada: `EMA1=EMA(Close,20)`, `EMA2=EMA(EMA1,20)`, `DEMA=2×EMA1−EMA2`, `R=RSI(DEMA,14)`, `S=SMA(R,5)`. Comprar si antes `R <= S` y ahora `R > S`; vender si antes `R >= S` y ahora `R < S`, desde plano o invirtiendo la posición opuesta con `Volume + abs(Position)`. `UseSession=true` limita nuevas entradas a `[SessionStart,SessionEnd)`, incluso cruzando medianoche; las salidas por protección son independientes. Los puntos de `TakeProfitPoints` y `TrailStopPoints` son **ticks mínimos del instrumento**: valores no nulos usan protección nativa a distancia absoluta, cero desactiva cada componente.
+Los indicadores avanzan solo con velas terminadas. Las órdenes cubren toda la diferencia entre el objetivo y la posición realmente ejecutada, esperando a que termine la orden anterior. C# y Python aplican las mismas reglas.
 
-El filtro de sesión usa la hora UTC actual de la decisión: una vela abierta dentro de la sesión no permite entrar después del cierre. Los valores RSI vacíos durante el calentamiento no alimentan la media de suavizado.
+La protección nativa se evalúa en actualizaciones de precio desde ejecuciones reales. Los filtros de entrada no bloquean salidas protectoras. Cero desactiva una protección opcional.
+
+```text
+EMA1 = EMA(Close,MaLength); only formed EMA1 values enter EMA2 = EMA(EMA1,MaLength)
+DEMA = 2*EMA1-EMA2; only formed EMA2 values enter WilderRSI(DEMA,RsiLength)
+only formed, nonempty RSI values enter S = SMA(RSI,RsiSmoothingLength)
+previousRSI <= previousS and RSI > S and Position <= 0 => target +Volume
+previousRSI >= previousS and RSI < S and Position >= 0 => target -Volume
+UseSession=true gates entries by current UTC decision time in [SessionStart,SessionEnd)
+overnight sessions wrap midnight; equal start/end means unrestricted
+TakeProfitPoints/TrailStopPoints are minimum-price ticks; zero disables that protection leg
+enabled native market protection uses actual fills and can exit outside the entry session
+```
+
+## Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `CandleType` | `1 Minutes` |
+| `MaLength` | `20` |
+| `RsiLength` | `14` |
+| `RsiSmoothingLength` | `5` |
+| `TakeProfitPoints` | `0` |
+| `TrailStopPoints` | `0` |
+| `UseSession` | `false` |
+| `SessionStart` | `TimeSpan.FromHours(9)` |
+| `SessionEnd` | `TimeSpan.FromHours(17)` |

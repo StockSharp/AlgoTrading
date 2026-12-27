@@ -4,7 +4,9 @@
 
 ## Trading rules
 
-Buy the K highest scores and short the K lowest, with Capital/(2K) per leg. The groups are disjoint; if all scores tie, the target is flat. Hold targets until the next scheduled decision; no hidden stop or take profit is added.
+Buy the K highest scores and short the K lowest, with Capital/(2K) per leg. The groups are disjoint; if all scores tie, the target is flat.
+
+By default the portfolio holds its targets until the next rebalance. A positive `StopMultiplier` enables a separate stop for each position. The distance is the multiplier times the mean absolute change in daily closes over the last `LookbackPeriod` completed sessions. A candle closing that far against the average fill price closes only that position at market. It stays flat until the next ranking. Zero multiplier or zero distance disables the stop.
 
 Daily; signals use only closes from earlier dates.
 
@@ -26,6 +28,7 @@ Every distinct input must have a finished candle with the same opening timestamp
 | `K` | `1` |
 | `Capital` | `10000` |
 | `MinTradeUsd` | `200` |
+| `StopMultiplier` | `0` |
 
 ## Inputs and execution
 

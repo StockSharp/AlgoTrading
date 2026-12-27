@@ -1,32 +1,50 @@
-# Correlation Mean Reversion 策略
+# Correlation Mean Reversion
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Correlation Mean Reversion 策略关注指标的极端读数以捕捉均值回归。远离正常水平的情况通常不会持续太久。
+需要两个不同证券且蜡烛周期一致。仅 OpenTime 相同的已完成收盘价格进入皮尔逊价格水平相关性；当两个流均越过时间点后，丢弃未匹配旧蜡烛。背离比较相邻已匹配价格对的单步相对收益。仅交易主证券，不建立双腿对冲。第二流是必需输入，并非自动下载的外部指数。统计使用包含当前样本的完整滚动窗口与总体标准差。
 
-当指标大幅偏离均值后开始反转时产生交易信号，可做多也可做空，并带有保护性止损。
+## 交易规则
 
-适合预期震荡行情的交易者，当指标回归平衡时平仓。初始参数 `CorrelationPeriod` = 20.
+C、O、H、L、V 分别为已完成蜡烛的收盘价、开盘价、最高价、最低价和成交量。L / S 为开多 / 开空；X_L / X_S 为全平对应仓位。E 为实际平均成交入场价。
 
-## 详细信息
+信号仅使用新的已完成蜡烛，并等待所需指标与历史观测就绪。必须允许交易且前一订单已完成。
 
-- **入场条件**: Indicator crosses back toward mean.
-- **多空**: Both directions.
-- **出场条件**: Indicator reverts to average.
-- **止损**: Yes.
-- **默认值**:
-  - `CorrelationPeriod` = 20
-  - `LookbackPeriod` = 20
-  - `DeviationThreshold` = 2.0m
-  - `StopLossPercent` = 2.0m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **过滤器**:
-  - 分类: Mean Reversion
-  - 方向: Both
-  - 指标: Correlation
-  - 止损: Yes
-  - 复杂度: Intermediate
-  - 时间框架: Short-term
-  - 季节性: No
-  - 神经网络: No
-  - 背离: No
-  - 风险级别: Medium
+```text
+a[t],b[t]: equal OpenTime
+q = Pearson(a,b,CorrelationPeriod)
+μ = mean(q,LookbackPeriod)
+σ = SD(q,LookbackPeriod)
+z = σ > 0 ? (q-μ)/σ : 0
+D = a[t]/a[t−1] - b[t]/b[t−1]
+R = z[t−1] < -DeviationThreshold ∧ z[t] ≥ -DeviationThreshold
+
+L: R ∧ D ≤ -DivergenceThreshold
+S: R ∧ D ≥ DivergenceThreshold
+X_L: z ≥ -ExitThreshold ∨ D ≥ -DivergenceThreshold/2
+X_S: z ≥ -ExitThreshold ∨ D ≤ DivergenceThreshold/2
+```
+
+仅在空仓且允许交易时入场。市价单根据实际成交仓位调整至 +Volume、-Volume 或零；待处理订单阻止再次提交。
+
+信号订单后，CooldownBars 在指定数量的后续已形成样本内禁止新入场；信号离场和原生保护在暂停期间继续生效。
+
+本地原生止损基于实际入场成交价与下列百分比参数，监控买卖报价并以市价单全平。成交价可能偏离触发价。不设止盈。 `StopLossPercent`.
+
+## 默认参数
+
+```text
+Security2Id = Paths.HistoryDefaultSecurity2
+CorrelationPeriod = 20
+LookbackPeriod = 20
+DeviationThreshold = 2
+ExitThreshold = 0.15
+DivergenceThreshold = 0.003
+StopLossPercent = 2
+CooldownBars = 120
+CandleType = 5 min
+```
+
+## 源代码
+
+[C#](CS/CorrelationMeanReversionStrategy.cs) | [Python](PY/correlation_mean_reversion_strategy.py)

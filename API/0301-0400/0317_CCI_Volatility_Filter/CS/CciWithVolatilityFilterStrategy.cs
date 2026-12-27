@@ -2,136 +2,204 @@ namespace StockSharp.Samples.Strategies;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
+using Ecng.Common;
+
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
 using StockSharp.Messages;
 
-/// <summary>
-/// Strategy based on CCI with an ATR-based volatility filter.
-/// </summary>
+/// <summary>CCI Volatility Filter strategy.</summary>
 public class CciWithVolatilityFilterStrategy : Strategy
 {
-	private readonly StrategyParam<int> _cciPeriod;
-	private readonly StrategyParam<int> _atrPeriod;
-	private readonly StrategyParam<decimal> _cciOversold;
-	private readonly StrategyParam<decimal> _cciOverbought;
-	private readonly StrategyParam<int> _signalCooldownBars;
-	private readonly StrategyParam<DataType> _candleType;
-
+	private readonly StrategyParam<int> _pCciPeriod;
+	private readonly StrategyParam<int> _pAtrPeriod;
+	private readonly StrategyParam<decimal> _pCciOversold;
+	private readonly StrategyParam<decimal> _pCciOverbought;
+	private readonly StrategyParam<int> _pSignalCooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private int _cooldown;
 	private CommodityChannelIndex _cci;
 	private AverageTrueRange _atr;
-	private SimpleMovingAverage _atrSma;
-	private int _cooldownRemaining;
+	private SimpleMovingAverage _mean;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	public int CciPeriod { get => _cciPeriod.Value; set => _cciPeriod.Value = value; }
-	public int AtrPeriod { get => _atrPeriod.Value; set => _atrPeriod.Value = value; }
-	public decimal CciOversold { get => _cciOversold.Value; set => _cciOversold.Value = value; }
-	public decimal CciOverbought { get => _cciOverbought.Value; set => _cciOverbought.Value = value; }
-	public int SignalCooldownBars { get => _signalCooldownBars.Value; set => _signalCooldownBars.Value = value; }
-	public DataType CandleType { get => _candleType.Value; set => _candleType.Value = value; }
-
+	/// <summary>Initializes the strategy parameters.</summary>
 	public CciWithVolatilityFilterStrategy()
 	{
-		_cciPeriod = Param(nameof(CciPeriod), 20)
+		_pCciPeriod = Param(nameof(CciPeriod), 20)
 			.SetGreaterThanZero()
 			.SetDisplay("CCI Period", "Period for CCI calculation", "Indicators");
-
-		_atrPeriod = Param(nameof(AtrPeriod), 14)
+		_pAtrPeriod = Param(nameof(AtrPeriod), 14)
 			.SetGreaterThanZero()
 			.SetDisplay("ATR Period", "Period for ATR calculation", "Indicators");
-
-		_cciOversold = Param(nameof(CciOversold), -100m)
+		_pCciOversold = Param(nameof(CciOversold), -100m)
 			.SetDisplay("CCI Oversold", "CCI oversold level", "Indicators");
-
-		_cciOverbought = Param(nameof(CciOverbought), 100m)
+		_pCciOverbought = Param(nameof(CciOverbought), 100m)
 			.SetDisplay("CCI Overbought", "CCI overbought level", "Indicators");
-
-		_signalCooldownBars = Param(nameof(SignalCooldownBars), 24)
+		_pSignalCooldownBars = Param(nameof(SignalCooldownBars), 24)
 			.SetGreaterThanZero()
 			.SetDisplay("Signal Cooldown", "Bars to wait between entries", "Trading");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 			.SetDisplay("Candle Type", "Type of candles to use", "General");
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Cci Period.</summary>
+	public int CciPeriod
+	{
+		get => _pCciPeriod.Value;
+		set => _pCciPeriod.Value = value;
+	}
+
+	/// <summary>Atr Period.</summary>
+	public int AtrPeriod
+	{
+		get => _pAtrPeriod.Value;
+		set => _pAtrPeriod.Value = value;
+	}
+
+	/// <summary>Cci Oversold.</summary>
+	public decimal CciOversold
+	{
+		get => _pCciOversold.Value;
+		set => _pCciOversold.Value = value;
+	}
+
+	/// <summary>Cci Overbought.</summary>
+	public decimal CciOverbought
+	{
+		get => _pCciOverbought.Value;
+		set => _pCciOverbought.Value = value;
+	}
+
+	/// <summary>Signal Cooldown Bars.</summary>
+	public int SignalCooldownBars
+	{
+		get => _pSignalCooldownBars.Value;
+		set => _pSignalCooldownBars.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-		_cci = null;
-		_atr = null;
-		_atrSma = null;
-		_cooldownRemaining = 0;
+		ResetState();
+	}
+
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_cooldown = 0;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
+		ResetState();
 		_cci = new CommodityChannelIndex { Length = CciPeriod };
 		_atr = new AverageTrueRange { Length = AtrPeriod };
-		_atrSma = new SMA { Length = AtrPeriod };
-		_cooldownRemaining = 0;
-
+		_mean = new SimpleMovingAverage { Length = AtrPeriod };
 		var subscription = SubscribeCandles(CandleType);
 		subscription.Bind(ProcessCandle).Start();
-
+		StartProtection(new Unit(2m, UnitTypes.Percent), new Unit(1m, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quotes = new Subscription(DataType.Level1, Security);
+			quotes.MarketData.BuildField = field;
+			SubscribeLevel1(quotes).Start();
+		}
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
 			DrawOwnTrades(area);
 		}
+	}
 
-		StartProtection(
-			takeProfit: new Unit(2, UnitTypes.Percent),
-			stopLoss: new Unit(1, UnitTypes.Percent)
-		);
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
 	}
 
 	private void ProcessCandle(ICandleMessage candle)
 	{
-		if (candle.State != CandleStates.Finished)
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
-
-		if (_cooldownRemaining > 0)
-			_cooldownRemaining--;
-
-		var cciValue = _cci.Process(candle);
-		var atrValue = _atr.Process(candle);
-		if (!cciValue.IsFormed || !atrValue.IsFormed)
+		_lastTime = candle.OpenTime;
+		var cci = CandleValue(_cci, candle);
+		var atr = CandleValue(_atr, candle);
+		if (!_atr.IsFormed)
 			return;
-
-		var atrAverage = _atrSma.Process(new DecimalIndicatorValue(_atrSma, atrValue.ToDecimal(), candle.ServerTime) { IsFinal = true });
-		if (!atrAverage.IsFormed)
+		var mean = NumberValue(_mean, atr, candle.OpenTime);
+		if (!_cci.IsFormed || !_mean.IsFormed)
 			return;
+		var allowed = mean <= 0m || atr <= mean * 10m;
+		ExecuteSignals(allowed && cci <= CciOversold, allowed && cci >= CciOverbought, false, false);
+	}
 
-		var cci = cciValue.ToDecimal();
-		var atr = atrValue.ToDecimal();
-		var averageAtr = atrAverage.ToDecimal();
-		var isTradableVolatility = averageAtr <= 0m || atr <= averageAtr * 10m;
-
-		if (_cooldownRemaining > 0 || !isTradableVolatility)
+	private void ExecuteSignals(bool longSignal, bool shortSignal, bool closeLong, bool closeShort)
+	{
+		var cooling = _cooldown > 0;
+		if (cooling)
+			_cooldown--;
+		if (!CanTrade)
 			return;
-
-		if (Position == 0 && cci <= CciOversold)
+		if (Position != 0m)
 		{
-			BuyMarket();
-			_cooldownRemaining = SignalCooldownBars;
+			if (Position > 0m ? closeLong : closeShort)
+			{
+				ApplyTarget(0m);
+				_cooldown = SignalCooldownBars;
+			}
+			return;
 		}
-		else if (Position == 0 && cci >= CciOverbought)
+		if (cooling)
+			return;
+		var side = longSignal ? 1 : shortSignal ? -1 : 0;
+		if (side != 0)
 		{
-			SellMarket();
-			_cooldownRemaining = SignalCooldownBars;
+			ApplyTarget(side * Volume);
+			_cooldown = SignalCooldownBars;
 		}
 	}
+
 }

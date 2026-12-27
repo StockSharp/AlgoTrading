@@ -1,33 +1,23 @@
-# Estrategia Bitcoin Sentimiento de Apalancamiento
+# Bitcoin Leverage Sentiment
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-La estrategia analiza el Z-Score de la relación entre posiciones largas y cortas en Bitcoin. Se abre una operación larga cuando el Z-Score cruza por encima de un umbral configurable y se cierra cuando cruza por debajo del nivel de salida largo. Las operaciones cortas utilizan umbrales espejados. La dirección de trading puede limitarse a largo, corto o ambos lados.
+Opera cruces del Z-score del cociente publicado entre posiciones largas y cortas de Bitcoin. Configure `RatioHistoryFile` como CSV UTF-8 real con cabecera `Time,LongShortRatio`. Las publicaciones deben tener horas UTC estrictamente crecientes y cocientes positivos con punto decimal. Debe configurar la ruta vacía antes de iniciar. Las velas de precio no sustituyen los datos de sentimiento.
 
-## Detalles
+Cada vela terminada consume únicamente observaciones publicadas hasta su cierre. Las filas futuras no están disponibles y las ya consumidas no repiten señales. La media y desviación poblacional de `ZLength` observaciones incluyen la publicación actual. Sin ventana completa o con desviación cero no hay señal.
 
-- **Criterios de entrada**:
-  - Z-Score cruza por encima del umbral de entrada largo → largo.
-  - Z-Score cruza por debajo del umbral de entrada corto → corto.
-- **Largo/Corto**: Configurable
-- **Criterios de salida**:
-  - Z-Score cruza por debajo del umbral de salida largo.
-  - Z-Score cruza por encima del umbral de salida corto.
-- **Stops**: Ninguno
-- **Valores predeterminados**:
-  - Longitud Z-Score = 252
-  - Entrada largo = 1.0
-  - Salida largo = -1.618
-  - Entrada corto = -1.618
-  - Salida corto = 1.0
-  - Tipo de vela = 1 día
-- **Filtros**:
-  - Categoría: Sentiment
-  - Dirección: Ambos
-  - Indicadores: SMA, StdDev
-  - Stops: Ninguno
-  - Complejidad: Bajo
-  - Marco temporal: Largo plazo
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Medio
+Cruzar `LongEntry` al alza fija `+Volume`; cruzar `ShortEntry` a la baja fija `−Volume`. Los largos cierran bajo `LongExit` y los cortos sobre `ShortExit`, mediante cruces. `TradeDirection = null` permite ambos lados, `Buy` solo largos y `Sell` solo cortos. Una entrada opuesta prohibida puede cerrar la posición existente, pero no abrir exposición prohibida. Se negocia la diferencia completa respecto a la posición ejecutada. No hay stops protectores.
+
+Si llegan varios cocientes durante una vela, todos entran en la ventana y el Z-score final se compara con el de la vela de precio anterior. Las publicaciones intermedias no borran un cruce que sigue válido al cierre.
+
+## Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `RatioHistoryFile` | `""` |
+| `ZLength` | `252` |
+| `LongEntry` | `1` |
+| `LongExit` | `-1.618` |
+| `ShortEntry` | `-1.618` |
+| `ShortExit` | `1` |
+| `TradeDirection` | `null` |
+| `CandleType` | `1.00:00:00` |

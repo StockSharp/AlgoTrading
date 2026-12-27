@@ -1,33 +1,46 @@
-# Supertrend RSI Divergence 策略
+# Supertrend RSI Divergence
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-**Supertrend RSI Divergence** 策略基于 that uses Supertrend indicator along with RSI divergence to identify trading opportunities。
+该策略的 C# 与 Python 实现均按以下确立的收盘规则交易。
 
-测试表明年均收益约为 67%，该策略在股票市场表现最佳。
+## 交易规则
 
-当 Divergence confirms divergence setups 在日内（15m）数据上得到确认时触发信号，适合积极交易者。
+C、O、H、L、V 分别为已完成蜡烛的收盘价、开盘价、最高价、最低价和成交量。L_entry / S_entry 为开多 / 开空；X_L / X_S 为全平对应仓位。E 为实际平均成交入场价。
 
-止损依赖于 ATR 倍数以及 SupertrendPeriod, SupertrendMultiplier 等参数，可根据需要调整以平衡风险与收益。
+仅处理新的已完成蜡烛。所有必要指标和二级统计窗口必须完全形成。SMA 和 SD 包含当前样本；SD 为总体标准差。重复及旧蜡烛被忽略。
 
-## 详情
-- **入场条件**：参见指标条件实现.
-- **多空方向**：双向.
-- **退出条件**：反向信号或止损逻辑.
-- **止损**：是，基于指标计算.
-- **默认值**:
-  - `SupertrendPeriod = 10`
-  - `SupertrendMultiplier = 3.0m`
-  - `RsiPeriod = 14`
-  - `CandleType = TimeSpan.FromMinutes(15).TimeFrame()`
-- **过滤器**:
-  - 分类: 趋势跟随
-  - 方向: 双向
-  - 指标: Divergence
-  - 止损: 是
-  - 复杂度: 中等
-  - 时间框架: 日内 (15m)
-  - 季节性: 否
-  - 神经网络: 否
-  - 背离: 是
-  - 风险等级: 中等
+```text
+s = Supertrend(SupertrendPeriod,SupertrendMultiplier); r = RSI(RsiPeriod)
+div = divergence(H,L,r,DivergenceLookback)
 
+L_entry: div > 0 AND C > s AND r < 60
+S_entry: div < 0 AND C < s AND r > 40
+X_L: C < s OR r >= 60
+X_S: C > s OR r <= 40
+```
+
+背离比较当前蜡烛之前两个互不重叠的 DivergenceLookback 窗口。更低的价格低点配合该点更高的振荡值为看涨；更高的价格高点配合该点更低的振荡值为看跌。相同极值取较早者，看涨背离优先。
+
+有效的反向入场信号通过一张市价单将实际仓位完整反转至反向 Volume 目标；否则按列出的退出规则全平。未完成订单阻止再次提交，入场还须具备交易权限。
+
+本地原生保护以实际入场成交价为基准，监控买卖报价，并以市价全平。以下 SL 和 TP 距离为百分比；未列出 TP 表示不设止盈。
+
+```text
+SL = 1 %
+TP = 2 %
+```
+
+## 默认参数
+
+| 参数 | 默认值 |
+|---|---|
+| `SupertrendPeriod` | `10` |
+| `SupertrendMultiplier` | `3.0m` |
+| `RsiPeriod` | `14` |
+| `CandleType` | `TimeSpan.FromMinutes(15).TimeFrame()` |
+| `DivergenceLookback` | `5` |
+
+## 源代码
+
+[C#](CS/SupertrendRsiDivergenceStrategy.cs) | [Python](PY/supertrend_rsi_divergence_strategy.py)

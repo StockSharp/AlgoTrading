@@ -1,26 +1,28 @@
-# Earnings, Splits, Dividends
+# Earnings Splits Dividends — Strategy
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Demonstrates how to receive earnings, split and dividend information from the news feed.
+A market news subscription filters complete headline words for earnings, splits and dividends, supports independent category switches, deduplicates announcements and records matching headlines. It never submits trading orders.
 
-The strategy subscribes to market news and writes a log entry when a headline related to earnings, stock splits or dividends appears.
-It does not perform trading operations but serves as an example of handling corporate action data.
+### Rules and formulas
 
-## Details
+The formulas define choices that the original description left unspecified, including pivot confirmation, filter composition, sizing and exit priority.
 
-- **Entry Criteria**: None.
-- **Long/Short**: No trading.
-- **Exit Criteria**: Not applicable.
-- **Stops**: No.
-- **Filters**:
-  - Category: Data
-  - Direction: None
-  - Indicators: None
-  - Stops: No
-  - Complexity: Basic
-  - Timeframe: Daily
-  - Seasonality: No
-  - Neural Networks: No
-  - Divergence: No
-  - Risk Level: Low
+```text
+categories = earnings/earning | split/splits | dividend/dividends
+tokenization = lowercase ASCII letters, whole words
+accept = enabled category && (market-wide || same Security)
+identity = news.Id ?? (ServerTime,Security,Headline)
+EvaluateNews -> bool; AnnouncementCount; LastHeadline; information log; no orders
+```
+
+C# and Python expose the same calculated outputs. Finished observations are synchronized by their published time. This module reports data and submits no trading orders.
+
+### Parameters and defaults
+
+| Parameter | Default |
+|---|---|
+| `IsEarningsEnabled` | `true` |
+| `IsSplitsEnabled` | `true` |
+| `IsDividendsEnabled` | `true` |
 

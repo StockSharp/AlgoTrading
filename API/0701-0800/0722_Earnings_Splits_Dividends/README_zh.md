@@ -1,26 +1,28 @@
-# 财报、拆股、分红
+# Earnings Splits Dividends — 策略
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-演示如何通过新闻源获取财报、拆股与分红信息。
+订阅市场新闻，按完整单词过滤财报、拆股及股息；支持独立开关、去重与日志，不发送交易订单。
 
-策略订阅市场新闻，当标题包含与财报、拆股或分红相关的词语时在日志中记录。
-本示例仅用于处理公司行为数据，不执行交易。
+### 规则与公式
 
-## 详情
+公式明确原描述未规定的枢轴确认、过滤组合、数量及退出优先级。
 
-- **入场条件**：无。
-- **多空方向**：无交易。
-- **出场条件**：不适用。
-- **止损**：无。
-- **过滤器**：
-  - 分类：数据
-  - 方向：无
-  - 指标：无
-  - 止损：无
-  - 复杂度：基础
-  - 时间框架：日线
-  - 季节性：无
-  - 神经网络：无
-  - 背离：无
-  - 风险等级：低
+```text
+categories = earnings/earning | split/splits | dividend/dividends
+tokenization = lowercase ASCII letters, whole words
+accept = enabled category && (market-wide || same Security)
+identity = news.Id ?? (ServerTime,Security,Headline)
+EvaluateNews -> bool; AnnouncementCount; LastHeadline; information log; no orders
+```
+
+C#与Python输出相同计算结果。完成的观察按发布时间同步。该模块生成报告数据，不发送交易订单。
+
+### 参数及默认值
+
+| 参数 | 默认值 |
+|---|---|
+| `IsEarningsEnabled` | `true` |
+| `IsSplitsEnabled` | `true` |
+| `IsDividendsEnabled` | `true` |
 

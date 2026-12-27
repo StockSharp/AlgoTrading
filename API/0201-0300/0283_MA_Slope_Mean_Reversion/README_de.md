@@ -1,32 +1,52 @@
-# MA-Steigungs-Mean-Reversion-Strategie
+# MA Slope Mean Reversion
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Die MA-Steigungs-Mean-Reversion-Strategie konzentriert sich auf extreme Ablesungen des MA-Indikators, um Rückkehrpotenziale zu nutzen. Starke Abweichungen vom jüngsten Niveau halten selten an.
+Handelt die Rückkehr von SMA in das gleitende Abweichungsband; Richtung und Ausstiege stehen in den Formeln.
 
-Trades werden ausgelöst, wenn der Indikator weit von seinem Mittelwert abweicht und dann beginnt, sich umzukehren. Sowohl Long- als auch Short-Setups beinhalten einen Schutz-Stop.
+## Handelsregeln
 
-Geeignet für Swing-Trader, die Schwankungen erwarten. Die Strategie schließt Positionen, sobald der MA wieder zum Gleichgewicht zurückkehrt. Ausgangsparameter `MaPeriod` = 20.
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L / S eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
 
-## Details
+Nur neue abgeschlossene Kerzen werden verarbeitet. Indikatoren und das gesamte Statistikfenster müssen ausgebildet sein; Einstiege erfordern eine Standardabweichung ungleich null. Die Statistik enthält den aktuellen Wert und nutzt die Standardabweichung der Grundgesamtheit.
 
-- **Einstiegskriterien**: Indikator kreuzt zurück zum Mittelwert.
-- **Long/Short**: Beide Richtungen.
-- **Ausstiegskriterien**: Indikator kehrt zum Durchschnitt zurück.
-- **Stops**: Ja.
-- **Standardwerte**:
-  - `MaPeriod` = 20
-  - `SlopeLookback` = 20
-  - `ThresholdMultiplier` = 2m
-  - `StopLossPercent` = 2m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **Filter**:
-  - Kategorie: Mean Reversion
-  - Richtung: Beide
-  - Indikatoren: MA
-  - Stops: Ja
-  - Komplexität: Mittel
-  - Zeitrahmen: Kurzfristig
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+```text
+n = SlopeLookback
+k = ThresholdMultiplier
+I[t] = SMA(C, MaPeriod)
+x[t] = I[t] - I[t−1]
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
+R−[t] = (x[t−1] < B−[t−1]) ∧ (x[t] ≥ B−[t])
+R+[t] = (x[t−1] > B+[t−1]) ∧ (x[t] ≤ B+[t])
+
+L: R−
+S: R+
+X_L: x ≥ μ
+X_S: x ≤ μ
+```
+
+n und k sind die unten angegebenen Fenster- und Faktorparameter. R− / R+ bedeuten die Rückkehr von unterhalb / oberhalb des vorherigen Bands in das aktuelle Band, keinen Einstieg im anhaltenden Extrem.
+
+Einstiege sind nur ohne bestehende Position und mit Handelserlaubnis möglich. Marktorders bringen die tatsächlich ausgeführte Position auf +Volume, -Volume oder null; eine ausstehende Order verhindert weitere Aufträge.
+
+Nach einer Signalorder blockiert CooldownBars neue Einstiege für diese Anzahl nachfolgender ausgebildeter Werte. Signalausstiege und nativer Schutz bleiben während der Pause aktiv.
+
+Der lokale native Stopp beruht auf dem tatsächlichen Ausführungskurs und dem unten angegebenen Prozentsatz. Er überwacht Geld/Brief und schließt vollständig per Marktorder; Ausführungs- und Auslösekurs können abweichen. Es gibt kein Gewinnziel. `StopLossPercent`.
+
+## Standardparameter
+
+```text
+MaPeriod = 20
+SlopeLookback = 20
+ThresholdMultiplier = 2
+StopLossPercent = 2
+CooldownBars = 1200
+CandleType = 5 min
+```
+
+## Quellcode
+
+[C#](CS/MaSlopeMeanReversionStrategy.cs) | [Python](PY/ma_slope_mean_reversion_strategy.py)

@@ -1,112 +1,214 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
+clr.AddReference("StockSharp.Charting.Interfaces")
+import StockSharp.Charting
+clr.ImportExtensions(StockSharp.Charting)
 clr.AddReference("StockSharp.Algo")
+clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
+clr.AddReference("StockSharp.Configuration")
 
-from System import TimeSpan
-from StockSharp.Messages import DataType, CandleStates
+from System import Array, String, Int32, DateTimeKind, DayOfWeek, DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from System.Globalization import CultureInfo, DateTimeStyles, NumberStyles
+from System.IO import File
+from StockSharp.Configuration import Paths
+from StockSharp.Algo.Indicators import *
+from StockSharp.Algo import ProcessStates
 from StockSharp.Algo.Strategies import Strategy
+from StockSharp.BusinessEntities import EntitiesExtensions, Order, Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, OrderTypes, Sides, Unit, UnitTypes
+from indicator_extensions import process_candle, process_float, to_decimal
 
 
 class january_barometer_strategy(Strategy):
-    """
-    January barometer strategy generalized to any month.
-    Measures the return over the first N candles of each evaluation period,
-    then goes long if bullish or short if bearish for the remainder.
-    Re-evaluates at the start of each new period.
-    """
-
     def __init__(self):
         super(january_barometer_strategy, self).__init__()
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._pCashSecurityId = self.Param("CashSecurityId", None).SetDisplay("Cash Security Id", "Cash Security Id", "Strategy")
+        self._pCapital = self.Param("Capital", 10000.0).SetDisplay("Capital", "Capital", "Strategy")
+        self._pMinTradeUsd = self.Param("MinTradeUsd", 200.0).SetDisplay("Min Trade Usd", "Min Trade Usd", "Strategy")
 
-        self._measure_candles = self.Param("MeasureCandles", 50) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Measure Candles", "Number of candles for barometer measurement", "General")
 
-        self._period_candles = self.Param("PeriodCandles", 200) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Period Candles", "Total candles per evaluation period", "General")
+        self.OwnTradeReceived += self._on_fill
 
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-
-        self._candle_count = 0
-        self._period_open = 0
-        self._measure_close = 0
-        self._measured = False
-
-    @property
-    def MeasureCandles(self):
-        return self._measure_candles.Value
-
-    @property
-    def PeriodCandles(self):
-        return self._period_candles.Value
+        self._reset_state()
 
     @property
     def CandleType(self):
-        return self._candle_type.Value
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    @property
+    def CashSecurityId(self):
+        return self._pCashSecurityId.Value
+
+    @CashSecurityId.setter
+    def CashSecurityId(self, value):
+        self._pCashSecurityId.Value = value
+
+    @property
+    def Capital(self):
+        return float(self._pCapital.Value)
+
+    @Capital.setter
+    def Capital(self, value):
+        self._pCapital.Value = value
+
+    @property
+    def MinTradeUsd(self):
+        return float(self._pMinTradeUsd.Value)
+
+    @MinTradeUsd.setter
+    def MinTradeUsd(self, value):
+        self._pMinTradeUsd.Value = value
+
+    def GetWorkingSecurities(self):
+        return [ValueTuple[Security, DataType](security,self.CandleType) for security in self._resolve_inputs()]
+
+    def _reset_state(self):
+        self._trade_layers = {}
+
+
+        self._basket,self._latest,self._history,self._targets,self._pending = [],{},{},{},[]
+        self._last_basket_time,self._last_period = DateTime.MinValue,0
+
+        self._year,self._january_open,self._is_measured,self._selected_id = 0,0.0,False,None
 
     def OnReseted(self):
         super(january_barometer_strategy, self).OnReseted()
-        self._candle_count = 0
-        self._period_open = 0
-        self._measure_close = 0
-        self._measured = False
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(january_barometer_strategy, self).OnStarted2(time)
+        self._reset_state()
 
-        subscription = self.SubscribeCandles(self.CandleType)
-        subscription.Bind(self.ProcessCandle).Start()
 
-        area = self.CreateChartArea()
-        if area is not None:
-            self.DrawCandles(area, subscription)
-            self.DrawOwnTrades(area)
+        if self.Capital <= 0 or self.MinTradeUsd < 0:
+            raise InvalidOperationException("A positive budget and a nonnegative minimum trade value are required.")
+        self._basket = list(self._resolve_inputs())
+        if not self._basket or any(s.VolumeStep is None or s.VolumeStep <= 0 or s.MinVolume is None or s.MinVolume <= 0 or s.MaxVolume is None or s.MaxVolume <= 0 for s in self._basket):
+            raise InvalidOperationException("Configured instruments need positive native volume metadata.")
+        for security in self._basket:
+            self._history[security.Id] = {}
 
-    def ProcessCandle(self, candle):
-        if candle.State != CandleStates.Finished:
+        for security in self._basket:
+            candles = self.SubscribeCandles(self.CandleType, security=security)
+            area = self.CreateChartArea()
+            if area is not None:
+                area.Title = security.Id
+                self.DrawCandles(area, candles)
+                self._trade_layers[security.Id] = area.AddTrades()
+            candles.Bind(lambda candle, security=security: self._process_basket_candle(security, candle)).Start()
+            self.Subscribe(Subscription(DataType.Level1,security))
+
+
+    def _process_basket_candle(self,security,candle):
+        if candle.State != CandleStates.Finished or candle.ClosePrice <= 0:
             return
+        identifier = security.Id
+        if identifier in self._latest and self._latest[identifier][0] >= candle.OpenTime:
+            return
+        self._latest[identifier] = (candle.OpenTime,candle.CloseTime,candle.OpenPrice,candle.ClosePrice)
+        self._history[identifier][candle.OpenTime.Date] = candle.ClosePrice
+        if len(self._latest) != len(self._basket) or any(row[0] != candle.OpenTime for row in self._latest.values()) or self._last_basket_time >= candle.OpenTime or not self.IsFormedAndOnlineAndAllowTrading():
+            return
+        self._last_basket_time = candle.OpenTime
+        cutoff = min(row[1] for row in self._latest.values())
+        self._select_targets(candle.OpenTime,cutoff)
+        self._reconcile()
 
-        self._candle_count += 1
+    def _resolve_inputs(self):
+        result,seen = [],set()
+        for identifier in self._input_ids():
+            if not identifier or identifier.upper() in seen:
+                continue
+            seen.add(identifier.upper())
+            security = self.Security if self.Security is not None and self.Security.Id.upper() == identifier.upper() else (None if self.Connector is None else EntitiesExtensions.LookupById(self,identifier))
+            if security is None:
+                security = Security()
+                security.Id = identifier
+            result.append(security)
+        return result
 
-        # Start of a new period
-        if self._candle_count == 1:
-            self._period_open = candle.OpenPrice
-            self._measured = False
+    def _units(self,security,budget):
+        step = security.VolumeStep
+        return Decimal.Multiply(Decimal.Floor(Decimal.Divide(Decimal.Divide(max(Decimal(0),Decimal(budget)),self._latest[security.Id][3]),step)),step)
 
-        # End of measurement window
-        if self._candle_count == self.MeasureCandles and not self._measured:
-            self._measure_close = candle.ClosePrice
-            self._measured = True
+    def _on_fill(self, subscription, trade):
+        layer = self._trade_layers.get(trade.Order.Security.Id)
+        if layer is not None:
+            chart = self.GetChart()
+            data = chart.CreateData()
+            data.Group(trade.Trade.ServerTime).Add(layer, trade)
+            chart.Draw(data)
+        self._reconcile()
 
-            if self._period_open > 0:
-                barometer_return = (self._measure_close - self._period_open) / self._period_open
-                bullish = barometer_return > 0
+    def _reconcile(self):
+        if self.ProcessState != ProcessStates.Started or not self.IsFormedAndOnlineAndAllowTrading() or any(order.State not in (OrderStates.Done,OrderStates.Failed) for order in self._pending):
+            return
+        self._pending = []
+        changes = []
+        for security in self._basket:
+            identifier = security.Id
+            if identifier not in self._targets or identifier not in self._latest:
+                continue
+            target = self._targets[identifier]
+            position = self.GetPositionValue(security,self.Portfolio) or Decimal(0)
+            delta = Decimal.Subtract(target,position)
+            if delta == 0 or target != 0 and Decimal.Multiply(Decimal.Abs(delta),self._latest[identifier][3]) < Decimal(self.MinTradeUsd):
+                continue
+            if Decimal.Abs(delta) >= security.MinVolume:
+                changes.append((security,delta))
+        selling = any(delta < 0 for security,delta in changes)
+        submissions = []
+        for security,delta in changes:
+            if selling and delta >= 0:
+                continue
+            quantity = Decimal.Multiply(Decimal.Floor(Decimal.Divide(min(Decimal.Abs(delta),security.MaxVolume),security.VolumeStep)),security.VolumeStep)
+            if quantity < security.MinVolume:
+                continue
+            order = Order()
+            order.Security,order.Portfolio,order.Type = security,self.Portfolio,OrderTypes.Market
+            order.Side,order.Volume = Sides.Buy if delta > 0 else Sides.Sell,quantity
+            submissions.append(order)
+        self._pending.extend(submissions)
+        for order in submissions:
+            self.RegisterOrder(order)
 
-                # Enter position based on barometer reading
-                if bullish and self.Position <= 0:
-                    if self.Position < 0:
-                        self.BuyMarket()
-                    self.BuyMarket()
-                elif not bullish and self.Position >= 0:
-                    if self.Position > 0:
-                        self.SellMarket()
-                    self.SellMarket()
 
-        # End of period: close position and reset for next period
-        if self._candle_count >= self.PeriodCandles:
-            if self.Position > 0:
-                self.SellMarket()
-            elif self.Position < 0:
-                self.BuyMarket()
+    def _input_ids(self):
+        return [self.Security.Id if self.Security is not None else None,self.CashSecurityId]
 
-            self._candle_count = 0
-            self._period_open = 0
-            self._measure_close = 0
-            self._measured = False
+    def _select_targets(self,time,cutoff):
+        if time.DayOfWeek in (DayOfWeek.Saturday,DayOfWeek.Sunday):
+            return False
+        if self._year != time.Year:
+            self._year,self._january_open,self._is_measured,self._selected_id = time.Year,0.0,False,self.CashSecurityId
+        first = DateTime(time.Year,1,1)
+        while first.DayOfWeek in (DayOfWeek.Saturday,DayOfWeek.Sunday):
+            first = first.AddDays(1)
+        if time.Date == first and self._january_open == 0:
+            self._january_open = float(self._latest[self.Security.Id][2])
+        if not self._is_measured and time.Month >= 2:
+            january = sorted((day,value) for day,value in self._history[self.Security.Id].items() if day.Year == time.Year and day.Month == 1 and day.DayOfWeek not in (DayOfWeek.Saturday,DayOfWeek.Sunday))
+            self._selected_id = self.Security.Id if self._january_open > 0 and january and float(january[-1][1]) > self._january_open else self.CashSecurityId
+            self._is_measured = True
+        next_day = time.Date.AddDays(1)
+        while next_day.DayOfWeek in (DayOfWeek.Saturday,DayOfWeek.Sunday):
+            next_day = next_day.AddDays(1)
+        if time.Month == 12 and next_day.Year != time.Year:
+            self._selected_id = self.CashSecurityId
+        for security in self._basket:
+            position = self.GetPositionValue(security,self.Portfolio) or Decimal(0)
+            selected = self._selected_id is not None and security.Id.upper() == self._selected_id.upper()
+            self._targets[security.Id] = (position if position > 0 else self._units(security,Decimal(self.Capital))) if selected else Decimal(0)
+        return True
 
     def CreateClone(self):
         return january_barometer_strategy()

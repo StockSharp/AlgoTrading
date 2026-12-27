@@ -118,6 +118,17 @@ class zscore_volume_filter_strategy(Strategy):
         if area is not None:
             self.DrawCandles(area, subscription)
             self.DrawOwnTrades(area)
+            self._plot(self.CreateChartArea(), self._volume)
+
+    def _plot(self, area, indicator):
+        element = self.DrawIndicator(area, indicator)
+
+        def draw(_, value):
+            data = area.Chart.CreateData()
+            data.Group(value.Time).Add(element, value)
+            area.Chart.Draw(data)
+
+        indicator.Changed += draw
 
     @property
     def _can_trade(self):

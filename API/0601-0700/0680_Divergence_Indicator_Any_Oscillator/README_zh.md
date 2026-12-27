@@ -1,21 +1,33 @@
-# 背离指标（任意振荡器）
+# Divergence Indicator Any Oscillator — 策略
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-检测价格与 RSI 之间的常规和隐藏背离。策略在看涨背离时买入，在看跌背离时卖出。
+在指定距离内的确认枢轴识别价格与RSI的普通及可选隐藏背离；更高价格低点配更低RSI为隐藏看涨。
 
-## 参数
-- **Pivot Left** – 枢轴左侧柱数
-- **Pivot Right** – 枢轴右侧柱数
-- **Min Range** – 枢轴之间的最小柱数
-- **Max Range** – 枢轴之间的最大柱数
-- **RSI Length** – RSI 周期
-- **Candle Type** – K 线类型
+### 规则与公式
 
-## 指标
-- RSI
+公式明确原描述未规定的枢轴确认、过滤组合、数量及退出优先级。
 
-## 规则
-- **入场**：
-  - 当价格出现更低低点而 RSI 出现更高低点时买入
-  - 当价格出现更高高点而 RSI 出现更低高点时卖出
-  - 隐藏背离执行相反方向交易
+```text
+regularBull = pivotLow<previousLow && RSI>previousRSI
+hiddenBull = pivotLow>previousLow && RSI<previousRSI
+regularBear = pivotHigh>previousHigh && RSI<previousRSI
+hiddenBear = pivotHigh<previousHigh && RSI>previousRSI
+MinRange<=distance<=MaxRange; hidden signals require IsHiddenEnabled
+```
+
+C#与Python按下列规则处理已完成K线。`C/O/H/L/V`为收盘/开盘/最高/最低/成交量，`A`为实际平均入场成交价。交叉需前一有效观察。订单将真实仓位调整到完整目标数量。保护在完成收盘时检查并发市场单，不保证在阈值成交；退出优先。日期和时段采用UTC，时段由OpenTime确定。百分比单位为`1 = 1%`。
+
+均线只使用完成的观察，EMA由初始SMA播种。SD为总体标准差，回归横坐标为观察序号。高周期仅由完整基础周期桶组成，保留最近完成值。枢轴信号须等待全部右侧确认柱完成。
+
+### 参数及默认值
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `1 min` |
+| `PivotLeft` | `5` |
+| `PivotRight` | `5` |
+| `MinRange` | `5` |
+| `MaxRange` | `60` |
+| `RsiLength` | `14` |
+| `IsHiddenEnabled` | `true` |

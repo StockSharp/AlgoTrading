@@ -1,36 +1,54 @@
-# Stochastic 斜率突破策略
+# Stochastic Slope Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-本策略跟踪随机指标斜率的变化。当斜率异常陡峭时，意味着可能形成新的趋势。
+交易 Stochastic 的统计突破；方向与离场条件见公式。
 
-测试表明年均收益约为 91%，该策略在股票市场表现最佳。
+## 交易规则
 
-当斜率超过常态水平若干标准差时顺势开仓，并配以保护止损。斜率回到正常水平后平仓。默认 `StochPeriod` = 14。
+C、O、H、L、V 分别为已完成蜡烛的收盘价、开盘价、最高价、最低价和成交量。L / S 为开多 / 开空；X_L / X_S 为全平对应仓位。E 为实际平均成交入场价。
 
-适合积极交易者在趋势初期入场。
-## 详细信息
+仅处理新的已完成蜡烛。指标与完整统计窗口均须形成；入场要求标准差非零。统计包含当前样本，采用总体标准差。
 
-- **入场条件**: Indicator exceeds average by deviation multiplier.
-- **Long/Short**: 双向 directions.
-- **退出条件**: Indicator reverts to average.
-- **止损**: 是
-- **默认值**:
-  - `StochPeriod` = 14
-  - `KPeriod` = 3
-  - `DPeriod` = 3
-  - `LookbackPeriod` = 20
-  - `DeviationMultiplier` = 2m
-  - `StopLossPercent` = 2m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **筛选条件**:
-  - 类别: 突破
-  - 方向: 双向
-  - 指标: Stochastic
-  - 止损: 是
-  - 复杂度: 中等
-  - 时间框架: 短期
-  - 季节性: 否
-  - 神经网络: 否
-  - 背离: 否
-  - 风险等级: 中等
+```text
+n = LookbackPeriod
+k = DeviationMultiplier
+I[t] = SMA(StochasticK(StochPeriod), KPeriod)
+x[t] = I[t] - I[t−1]
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
 
+L: x > 0 ∧ x > B+
+S: x < 0 ∧ x < B−
+X_L: x ≤ μ
+X_S: x ≥ μ
+```
+
+n 和 k 分别为下列窗口与倍数参数。
+
+原始 %K 使用 StochPeriod，慢速 %K 使用 KPeriod，%D 使用 DPeriod。两个平滑阶段均形成后才允许交易；斜率取自慢速 %K。
+
+仅在空仓且允许交易时入场。市价单根据实际成交仓位调整至 +Volume、-Volume 或零；待处理订单阻止再次提交。
+
+信号订单后，CooldownBars 在指定数量的后续已形成样本内禁止新入场；信号离场和原生保护在暂停期间继续生效。
+
+本地原生止损基于实际入场成交价与下列百分比参数，监控买卖报价并以市价单全平。成交价可能偏离触发价。不设止盈。 `StopLossPercent`.
+
+## 默认参数
+
+```text
+StochPeriod = 14
+KPeriod = 3
+DPeriod = 3
+LookbackPeriod = 20
+DeviationMultiplier = 2
+StopLossPercent = 2
+CooldownBars = 2400
+CandleType = 5 min
+```
+
+## 源代码
+
+[C#](CS/StochasticSlopeBreakoutStrategy.cs) | [Python](PY/stochastic_slope_breakout_strategy.py)

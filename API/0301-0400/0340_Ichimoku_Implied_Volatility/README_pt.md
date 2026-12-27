@@ -1,34 +1,55 @@
-# Estratégia Ichimoku de Volatilidade Implícita
+# Ichimoku Implied Volatility
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
- 
-A estratégia **Ichimoku Implied Volatility** é construída em torno da volatilidade implícita do Ichimoku.
 
-Os testes indicam um retorno anual médio de aproximadamente 109%. Funciona melhor no mercado de criptomoedas.
+A estratégia aplica as regras de velas concluídas abaixo em C# e Python.
 
-Os sinais são acionados quando seus indicadores confirmam mudanças de tendência em dados intradiários (15m). Isso torna o método adequado para traders ativos.
+## Regras de negociação
 
-Os stops dependem de múltiplos de ATR e fatores como TenkanPeriod, KijunPeriod. Ajuste esses valores padrão para equilibrar risco e recompensa.
+C, O, H, L e V são fechamento, abertura, máxima, mínima e volume da vela concluída. L_entry / S_entry abrem compras / vendas; X_L / X_S encerram toda a posição correspondente. E é o preço médio real de entrada.
 
-## Detalhes
-- **Critérios de entrada**: ver implementação para condições de indicadores.
-- **Comprado/Vendido**: Ambos as direções.
-- **Critérios de saída**: sinal oposto ou lógica de stop.
-- **Stops**: Sim, usando cálculos baseados em indicadores.
-- **Valores padrão**:
-  - `TenkanPeriod = 9`
-  - `KijunPeriod = 26`
-  - `SenkouSpanBPeriod = 52`
-  - `IVPeriod = 20`
-  - `CandleType = TimeSpan.FromMinutes(15).TimeFrame()`
-- **Filtros**:
-  - Categoria: Seguidor de tendência
-  - Direção: Ambos
-  - Indicadores: Múltiplos indicadores
-  - Stops: Sim
-  - Complexidade: Intermediário
-  - Período: Intradiário (15m)
-  - Sazonalidade: Não
-  - Redes neurais: Não
-  - Divergência: Não
-  - Nível de risco: Médio
+Somente novas velas concluídas são processadas. Todos os indicadores e janelas estatísticas secundárias devem estar formados. SMA e SD incluem a amostra atual; SD é o desvio padrão populacional. Velas repetidas ou antigas são ignoradas.
 
+```text
+T,K,A,B=Ichimoku(TenkanPeriod,KijunPeriod,SenkouSpanBPeriod)
+v=published ImpliedVolatility; active=v > SMA(v,IVPeriod)
+bull=C>max(A,B) AND T>K AND active; bear=C<min(A,B) AND T<K AND active
+
+L_entry: bull AND NOT bull[t-1]
+S_entry: bear AND NOT bear[t-1]
+X_L: C <= max(A,B) OR C < K
+X_S: C >= min(A,B) OR C > K
+```
+
+A e B são os valores Senkou deslocados do indicador Ichimoku do StockSharp. Não há entrada com o preço dentro da nuvem.
+
+Forneça SignalHistoryFile com o cabeçalho CSV abaixo. PublishedAt usa UTC no formato .NET O, com sete casas fracionárias e Z. Só vale a última publicação não posterior a OpenTime e com idade máxima SignalMaxAge. Sentiment fica em [-1,1], IV é positiva, OI e razões put/call são não negativos. Linhas inválidas ou pares instrumento/publicação duplicados impedem a inicialização. Dados ausentes ou antigos bloqueiam entradas e encerram posições; fatores não são simulados de OHLC.
+
+```csv
+PublishedAt,SecurityId,ImpliedVolatility
+```
+
+Um sinal contrário elegível reverte toda a posição executada para o alvo Volume oposto com uma ordem a mercado. Caso contrário, as regras de saída zeram a posição. Ordens pendentes bloqueiam novos envios; entradas exigem permissão para negociar.
+
+Após uma ordem de sinal, CooldownBars bloqueia novas entradas por esse número de amostras formadas seguintes. As saídas por sinal e a proteção nativa continuam ativas na pausa.
+
+`CooldownBars`
+
+Não há stop ou alvo de lucro separado; os sinais de saída indicados encerram toda a posição a mercado.
+
+## Parâmetros padrão
+
+| Parâmetro | Valor |
+|---|---|
+| `TenkanPeriod` | `9` |
+| `KijunPeriod` | `26` |
+| `SenkouSpanBPeriod` | `52` |
+| `IVPeriod` | `20` |
+| `CooldownBars` | `24` |
+| `CandleType` | `TimeSpan.FromMinutes(15).TimeFrame()` |
+| `SignalHistoryFile` | `(string)null` |
+| `SignalMaxAge` | `TimeSpan.FromDays(1)` |
+
+## Código-fonte
+
+[C#](CS/IchimokuWithImpliedVolatilityStrategy.cs) | [Python](PY/ichimoku_implied_volatility_strategy.py)

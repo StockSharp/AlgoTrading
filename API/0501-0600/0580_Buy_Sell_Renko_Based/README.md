@@ -1,22 +1,15 @@
-# Buy Sell Renko Based Strategy
+# Buy Sell Renko Based
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-This strategy trades Renko bricks created with an ATR based size. A long position is opened when the Renko close crosses above its open. A short position is opened when the close crosses below the open.
+Builds Renko bricks from finished source closes. Brick size for the current source interval is the **preceding formed Wilder ATR**, avoiding use of the current candle's future range. The first eligible close establishes the anchor; no trade is made until price travels a full brick.
 
-## Details
+Continuation requires one full brick from the last Renko close. Reversing an established direction requires two bricks; subsequent full bricks continue from that reversal. A large source move can complete several bricks, computed in constant time. The size is updated between source intervals, and incomplete distances do not change direction.
 
-- **Entry Criteria**:
-  - **Long**: Close crosses above open.
-  - **Short**: Close crosses below open.
-- **Long/Short**: Both.
-- **Exit Criteria**: Opposite signal.
-- **Stops**: None.
-- **Default Values**:
-  - ATR length 10.
-- **Filters**:
-  - Category: Reversal
-  - Direction: Both
-  - Indicators: Renko
-  - Stops: No
-  - Complexity: Simple
-  - Timeframe: Not time based
+Completed upward bricks target `+Volume`, downward bricks `−Volume`. Opposite direction trades the full difference from the actual filled position. Source candle colour alone cannot enter or reverse. There are no take-profit or protective stop orders; an opposite completed Renko signal closes and reverses exposure.
+
+## Parameters and defaults
+
+| Parameter | Default |
+|---|---|
+| `AtrLength` | `10` |
+| `CandleType` | `00:01:00` |

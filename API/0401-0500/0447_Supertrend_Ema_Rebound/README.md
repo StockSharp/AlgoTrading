@@ -1,39 +1,42 @@
 # SuperTrend + EMA Rebound Strategy
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-The system trades in the direction of SuperTrend and looks for pullbacks to an
-exponential moving average. A position is opened either when the SuperTrend line
-flips direction or when price rebounds from the EMA while remaining in the
-prevailing SuperTrend bias. This combination attempts to capture the first leg
-of a new move and subsequent retracements within an established trend.
+## Trading rules
 
-A percentage based take profit can be enabled via the built‑in protection module
-by setting the take profit type to "%". The defaults favor long trades but short
-entries can also be activated. Because the strategy relies on direction changes,
-it is most effective in trending markets where SuperTrend reacts quickly to
-momentum shifts.
+```text
+ema = EMA(C, EmaLength); ST = SuperTrend(AtrPeriod, AtrFactor)
+L: IsLongEnabled AND (ST flips up OR (ST.up AND C[t-1] < ema[t-1] AND C > ema))
+S: IsShortEnabled AND (ST flips down OR (NOT ST.up AND C[t-1] > ema[t-1] AND C < ema))
+X_L: ST flips down; X_S: ST flips up; exits take priority
+native take profit = TakeProfitPercent%; zero disables it; no separate stop loss
+```
 
-## Details
+Only new finished candles are evaluated after complete indicator warmup. SMA and population standard deviation include the current close; EMA uses an SMA seed, and ATR/RSI use Wilder smoothing. Orders target the actual position at +Volume, -Volume or zero. Duplicate timestamps and pending orders cannot produce duplicate submissions.
 
-- **Entry Criteria**:
-  - SuperTrend flips to uptrend, or price rebounds above EMA during uptrend.
-  - SuperTrend flips to downtrend, or price rebounds below EMA during downtrend.
-- **Long/Short**: Long enabled by default, short optional.
-- **Exit Criteria**:
-  - Opposite SuperTrend flip.
-  - Optional take profit handled by protection module.
-- **Stops**: Percentage take profit via protection; no stop loss included.
-- **Default Values**:
-  - ATR period = 10, ATR factor = 3.0.
-  - EMA length = 20, TP = 1.5%.
-- **Filters**:
-  - Category: Trend following
-  - Direction: Both (long default)
-  - Indicators: SuperTrend, EMA
-  - Stops: Optional TP
-  - Complexity: Moderate
-  - Timeframe: Short/medium
-  - Seasonality: No
-  - Neural networks: No
-  - Divergence: No
-  - Risk level: Medium
+C, O, H, L and V denote the finished candle's close, open, high, low and volume. L / S are long / short entries; X_L / X_S close the entire corresponding position. E is the actual average entry price.
+
+After a signal order, CooldownBars blocks new entries for that many subsequent formed samples. Signal exits and native protection remain active during the pause.
+
+`C_d[-n]` is the close n observed daily sessions before C_d. Ranking uses only earlier dates. `crosses above/below` compares the current and previous formed values. Equal values alone do not signal a crossover.
+
+Enabled native percentage protection measures from the actual average fill price, monitors bid/ask and liquidates the full filled position at market. Trigger and execution prices may differ.
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| `CandleType` | `30 min` |
+| `AtrPeriod` | `10` |
+| `AtrFactor` | `3.0` |
+| `EmaLength` | `20` |
+| `CooldownBars` | `10` |
+| `IsLongEnabled` | `true` |
+| `IsShortEnabled` | `false` |
+| `TakeProfitPercent` | `0` |
+
+## Inputs and execution
+
+[C#](CS/SupertrendEmaReboundStrategy.cs) · [Python](PY/supertrend_ema_rebound_strategy.py)
+
+These are executable trading rules, not a claim of profitability. Calendar tests move whole packaged BTC/TON candles onto explicit dates to verify mechanics; they do not represent historical stock, fund, currency, commodity or earnings returns.

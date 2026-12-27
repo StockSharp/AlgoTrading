@@ -3,24 +3,29 @@
 
 Bitcoinのボラティリティが上昇してBVOL7Dインデックスとともに上がり、価格がEMAより高い場合にロングポジションに入る戦略。価格がEMAを下回るとエグジットする。
 
-## 詳細
+表は C# と Python 共通の実行可能なパラメーター仕様です。公表済みの数値初期値は維持し、元の説明にない値は実装上の選択として明示します。以下の規則で曖昧な計算と執行時刻を定義します。
 
-- **エントリー条件**: VIXFixが前の値より大きく、BVOL7Dが前の値より大きく、終値がEMAを上回る。
-- **ロング/ショート**: ロングのみ。
-- **エグジット条件**: 終値がEMAを下回る。
-- **ストップ**: いいえ。
-- **デフォルト値**:
-  - `VixFixLength` = 22
-  - `EmaLength` = 50
-  - `CandleType` = TimeSpan.FromMinutes(1)
-- **フィルター**:
-  - カテゴリ: ボラティリティ
-  - 方向: ロングのみ
-  - インジケーター: Highest、EMA
-  - ストップ: いいえ
-  - 複雑さ: 初心者
-  - 時間軸: イントラデイ
-  - 季節性: いいえ
-  - ニューラルネットワーク: いいえ
-  - ダイバージェンス: いいえ
-  - リスクレベル: 中
+## 計算と執行の規則
+
+指標は確定足だけで更新します。シグナル注文は目標数量と実際の約定建玉との差全量を発注し、前の注文が終了するまで待ちます。C# と Python は同じ規則を実装します。
+
+外部観測値を明示的に入力してください。BTC/TON による動作検証は、それらの系列の経済的な意味や収益性を検証しません。欠損値や将来公表値を取引価格で代用しません。
+
+```text
+VolatilitySecurity must explicitly supply BVOL7D (or the declared external volatility series)
+both securities must have finished candles at exactly the same UTC timestamp
+VIXFix = 100*(highest(market.Close,VixFixLength)-market.Low)/highest(market.Close,VixFixLength)
+E = EMA(market.Close,EmaLength), seeded by SMA
+flat and VIXFix > previousVIXFix and external.Close > previousExternalClose and market.Close > E => target +Volume
+held long and market.Close < E => target 0
+no short entry; no implicit price substitute for the external index
+```
+
+## パラメーターと初期値
+
+| パラメーター | 初期値 |
+|---|---|
+| `CandleType` | `1 Minutes` |
+| `VixFixLength` | `22` |
+| `EmaLength` | `50` |
+| `VolatilitySecurity` | `null` |

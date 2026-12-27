@@ -1,34 +1,39 @@
 # RSI + EMA-Trendstrategie
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Dieses System kombiniert einen klassischen Relative Strength Index (RSI) Oszillator mit einem Doppel-Moving-Average-Trendfilter. Der RSI liefert kurzfristige Überkauft- und Überverkauft-Werte, während die beiden exponentiellen gleitenden Durchschnitte (EMAs) den übergeordneten Trend definieren. Die Strategie nimmt nur Trades in Richtung der schnellen EMA relativ zur langsamen EMA, um Gegentrend-Setups bei starken Richtungsbewegungen zu vermeiden.
+## Handelsregeln
 
-Wenn der Kurs-Momentum RSI unter die Überverkauft-Schwelle drückt und die schnelle EMA über der langsamen EMA liegt, wird angenommen, dass der Markt in einem Aufwärtstrend ist und eine Long-Position eröffnet. Umgekehrt, wenn RSI über das Überkauft-Level steigt, während die schnelle EMA noch die langsame EMA überschreitet, initiiert die Strategie einen Short-Trade und erwartet einen kurzfristigen Rücksetzer innerhalb des größeren Trendkanals.
+```text
+rsi = RSI(C, RsiLength); fast = EMA(C, Ma1Length); slow = EMA(C, Ma2Length)
+L: rsi < RsiOversold AND fast > slow; S: rsi > RsiOverbought AND fast > slow
+X_L: rsi > RsiOverbought; X_S: rsi < RsiOversold; exits take priority
+```
 
-Positionen werden geschlossen, wenn RSI die Extremzone auf der entgegengesetzten Seite verlässt, was signalisiert, dass die Mean-Reversion-Bewegung wahrscheinlich erschöpft ist. Die Methode ist einfach, aber effektiv für das Erfassen kurzer Momentum-Schwingungen in Trendumgebungen. Sie funktioniert gut bei liquiden Instrumenten, wo RSI-Extreme häufig auftreten, aber die Trendrichtung intakt bleibt.
+Neue abgeschlossene Kerzen werden nach vollständigem Aufwärmen ausgewertet. SMA und Populationsstandardabweichung enthalten den aktuellen Schluss; EMA beginnt mit SMA, ATR/RSI nutzen Wilder. Orders bringen die tatsächliche Position auf +Volume, -Volume oder null. Doppelte Zeitstempel und offene Orders erzeugen keine Doppelaufträge.
 
-## Details
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L / S eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
 
-- **Einstiegskriterien**:
-  - **Long**: `RSI < oversold` und `EMA1 > EMA2`.
-  - **Short**: `RSI > overbought` und `EMA1 > EMA2`.
-- **Long/Short**: Beide Seiten.
-- **Ausstiegskriterien**:
-  - **Long**: `RSI > overbought`.
-  - **Short**: `RSI < oversold`.
-- **Stops**: Keine eingebaut.
-- **Standardwerte**:
-  - `RSI Length` = 14.
-  - `Overbought/Oversold` = 70 / 30.
-  - `EMA Lengths` = 150 / 600.
-- **Filter**:
-  - Kategorie: Momentum
-  - Richtung: Beide
-  - Indikatoren: Mehrere
-  - Stops: Nein
-  - Komplexität: Grundlegend
-  - Zeitrahmen: Intraday
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+Nach einer Signalorder blockiert CooldownBars neue Einstiege für diese Anzahl nachfolgender ausgebildeter Werte. Signalausstiege und nativer Schutz bleiben während der Pause aktiv.
+
+Ein separater Stopp oder ein Gewinnziel ist nicht eingerichtet; die angegebenen Ausstiegssignale schließen die Position vollständig am Markt.
+
+`C_d[-n]` ist der Schluss n beobachtete Tagessitzungen vor C_d. Rangfolgen nutzen nur frühere Tage. `crosses above/below` vergleicht aktuelle und vorherige ausgebildete Werte; Gleichheit allein ist keine Kreuzung.
+
+## Standardparameter
+
+| Parameter | Standard |
+|---|---|
+| `CandleType` | `30 min` |
+| `RsiLength` | `14` |
+| `RsiOverbought` | `70` |
+| `RsiOversold` | `30` |
+| `Ma1Length` | `20` |
+| `Ma2Length` | `50` |
+| `CooldownBars` | `10` |
+
+## Daten und Ausführung
+
+[C#](CS/RsiEmaStrategy.cs) · [Python](PY/rsi_ema_strategy.py)
+
+Dies sind ausführbare Regeln, keine Renditezusage. Kalendertests datieren vollständige archivierte BTC/TON-Kerzen um und prüfen Mechanik; sie belegen keine historischen Aktien-, Fonds-, Währungs-, Rohstoff- oder Ereignisrenditen.

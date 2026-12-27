@@ -1,302 +1,259 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Strategy based on Stochastic %K slope breakout.
-/// Opens positions when Stochastic slope deviates from its recent average by a multiple of standard deviation.
-/// </summary>
+/// <summary>Stochastic Slope Breakout strategy.</summary>
 public class StochasticSlopeBreakoutStrategy : Strategy
 {
-	private readonly StrategyParam<int> _stochPeriod;
-	private readonly StrategyParam<int> _kPeriod;
-	private readonly StrategyParam<int> _dPeriod;
-	private readonly StrategyParam<int> _lookbackPeriod;
-	private readonly StrategyParam<decimal> _deviationMultiplier;
-	private readonly StrategyParam<DataType> _candleType;
-	private readonly StrategyParam<decimal> _stopLossPercent;
-	private readonly StrategyParam<int> _cooldownBars;
-
-	private StochasticOscillator _stochastic;
-	private decimal _prevStochKValue;
-	private decimal _currentSlope;
-	private decimal _avgSlope;
-	private decimal _stdDevSlope;
-	private decimal[] _slopes;
-	private int _currentIndex;
-	private int _filledCount;
+	private readonly StrategyParam<int> _pStochPeriod;
+	private readonly StrategyParam<int> _pKPeriod;
+	private readonly StrategyParam<int> _pDPeriod;
+	private readonly StrategyParam<int> _pLookbackPeriod;
+	private readonly StrategyParam<decimal> _pDeviationMultiplier;
+	private readonly StrategyParam<decimal> _pStopLossPercent;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private StochasticK _stochastic;
+	private SimpleMovingAverage _slowK;
+	private SimpleMovingAverage _slowD;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
+	private readonly Queue<decimal> _samples = [];
 	private int _cooldown;
-	private bool _isInitialized;
+	private decimal? _previousValue;
 
-	/// <summary>
-	/// Stochastic period.
-	/// </summary>
-	public int StochPeriod
-	{
-		get => _stochPeriod.Value;
-		set => _stochPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// %K smoothing period.
-	/// </summary>
-	public int KPeriod
-	{
-		get => _kPeriod.Value;
-		set => _kPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// %D period.
-	/// </summary>
-	public int DPeriod
-	{
-		get => _dPeriod.Value;
-		set => _dPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Lookback period for slope statistics calculation.
-	/// </summary>
-	public int LookbackPeriod
-	{
-		get => _lookbackPeriod.Value;
-		set => _lookbackPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Standard deviation multiplier for breakout detection.
-	/// </summary>
-	public decimal DeviationMultiplier
-	{
-		get => _deviationMultiplier.Value;
-		set => _deviationMultiplier.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Stop loss percentage.
-	/// </summary>
-	public decimal StopLossPercent
-	{
-		get => _stopLossPercent.Value;
-		set => _stopLossPercent.Value = value;
-	}
-
-	/// <summary>
-	/// Cooldown bars between orders.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Initializes a new instance of <see cref="StochasticSlopeBreakoutStrategy"/>.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public StochasticSlopeBreakoutStrategy()
 	{
-		_stochPeriod = Param(nameof(StochPeriod), 14)
+		_pStochPeriod = Param(nameof(StochPeriod), 14)
 			.SetGreaterThanZero()
 			.SetDisplay("Stochastic Period", "Period for Stochastic Oscillator", "Indicator Parameters")
 			.SetOptimize(7, 21, 7);
-
-		_kPeriod = Param(nameof(KPeriod), 3)
+		_pKPeriod = Param(nameof(KPeriod), 3)
 			.SetGreaterThanZero()
 			.SetDisplay("K Period", "Smoothing period for %K line", "Indicator Parameters")
 			.SetOptimize(1, 5, 1);
-
-		_dPeriod = Param(nameof(DPeriod), 3)
+		_pDPeriod = Param(nameof(DPeriod), 3)
 			.SetGreaterThanZero()
 			.SetDisplay("D Period", "Period for %D line", "Indicator Parameters")
 			.SetOptimize(1, 5, 1);
-
-		_lookbackPeriod = Param(nameof(LookbackPeriod), 20)
+		_pLookbackPeriod = Param(nameof(LookbackPeriod), 20)
 			.SetGreaterThanZero()
 			.SetDisplay("Lookback Period", "Period for slope statistics calculation", "Strategy Parameters")
 			.SetOptimize(10, 50, 5);
-
-		_deviationMultiplier = Param(nameof(DeviationMultiplier), 2m)
+		_pDeviationMultiplier = Param(nameof(DeviationMultiplier), 2m)
 			.SetGreaterThanZero()
 			.SetDisplay("Deviation Multiplier", "Standard deviation multiplier for breakout detection", "Strategy Parameters")
 			.SetOptimize(1m, 3m, 0.5m);
-
-		_stopLossPercent = Param(nameof(StopLossPercent), 2m)
+		_pStopLossPercent = Param(nameof(StopLossPercent), 2m)
 			.SetGreaterThanZero()
 			.SetDisplay("Stop Loss %", "Stop loss percentage", "Risk Management");
-
-		_cooldownBars = Param(nameof(CooldownBars), 2400)
+		_pCooldownBars = Param(nameof(CooldownBars), 2400)
 			.SetRange(1, 5000)
 			.SetDisplay("Cooldown Bars", "Bars to wait between orders", "Risk Management");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 			.SetDisplay("Candle Type", "Type of candles to use", "General");
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Stoch Period.</summary>
+	public int StochPeriod
+	{
+		get => _pStochPeriod.Value;
+		set => _pStochPeriod.Value = value;
+	}
+
+	/// <summary>KPeriod.</summary>
+	public int KPeriod
+	{
+		get => _pKPeriod.Value;
+		set => _pKPeriod.Value = value;
+	}
+
+	/// <summary>DPeriod.</summary>
+	public int DPeriod
+	{
+		get => _pDPeriod.Value;
+		set => _pDPeriod.Value = value;
+	}
+
+	/// <summary>Lookback Period.</summary>
+	public int LookbackPeriod
+	{
+		get => _pLookbackPeriod.Value;
+		set => _pLookbackPeriod.Value = value;
+	}
+
+	/// <summary>Deviation Multiplier.</summary>
+	public decimal DeviationMultiplier
+	{
+		get => _pDeviationMultiplier.Value;
+		set => _pDeviationMultiplier.Value = value;
+	}
+
+	/// <summary>Stop Loss Percent.</summary>
+	public decimal StopLossPercent
+	{
+		get => _pStopLossPercent.Value;
+		set => _pStopLossPercent.Value = value;
+	}
+
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-		_stochastic = null;
-		_prevStochKValue = default;
-		_currentSlope = default;
-		_avgSlope = default;
-		_stdDevSlope = default;
-		_currentIndex = default;
-		_filledCount = default;
+		ResetState();
+	}
+
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_samples.Clear();
 		_cooldown = default;
-		_isInitialized = default;
-		_slopes = new decimal[LookbackPeriod];
+		_previousValue = default;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		_stochastic = new StochasticOscillator
-		{
-			K = { Length = KPeriod },
-			D = { Length = DPeriod },
-		};
-
-		_slopes = new decimal[LookbackPeriod];
-		_cooldown = 0;
-
+		ResetState();
+		_stochastic = new StochasticK { Length = StochPeriod };
+		_slowK = new SimpleMovingAverage { Length = KPeriod };
+		_slowD = new SimpleMovingAverage { Length = DPeriod };
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.BindEx(_stochastic, ProcessCandle)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(0m, UnitTypes.Absolute), new Unit(StopLossPercent, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quote = new Subscription(DataType.Level1, Security);
+			quote.MarketData.BuildField = field;
+			SubscribeLevel1(quote).Start();
+		}
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _stochastic);
 			DrawOwnTrades(area);
+			Plot(CreateChartArea(), _stochastic);
 		}
-
-		StartProtection(new(), new Unit(StopLossPercent, UnitTypes.Percent));
 	}
 
-	private void ProcessCandle(ICandleMessage candle, IIndicatorValue stochValue)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
+		{
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
+	}
 
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		var k = CandleValue(_stochastic, candle);
 		if (!_stochastic.IsFormed)
 			return;
-
-		var typedValue = (StochasticOscillatorValue)stochValue;
-		if (typedValue.K is not decimal kValue)
+		var indicatorValue = NumberValue(_slowK, k, candle.OpenTime);
+		if (!_slowK.IsFormed)
 			return;
-
-		if (!_isInitialized)
-		{
-			_prevStochKValue = kValue;
-			_isInitialized = true;
+		NumberValue(_slowD, indicatorValue, candle.OpenTime);
+		if (!_slowD.IsFormed)
 			return;
-		}
-
-		_currentSlope = kValue - _prevStochKValue;
-		_prevStochKValue = kValue;
-
-		_slopes[_currentIndex] = _currentSlope;
-		_currentIndex = (_currentIndex + 1) % LookbackPeriod;
-
-		if (_filledCount < LookbackPeriod)
-			_filledCount++;
-
-		if (_filledCount < LookbackPeriod)
+		var previous = _previousValue;
+		_previousValue = indicatorValue;
+		if (previous is null)
 			return;
-
-		CalculateStatistics();
-
-		if (!IsFormedAndOnlineAndAllowTrading())
+		var value = indicatorValue - previous.Value;
+		_samples.Enqueue(value);
+		if (_samples.Count > LookbackPeriod)
+			_samples.Dequeue();
+		if (_samples.Count < LookbackPeriod)
 			return;
-
-		if (_stdDevSlope <= 0)
-			return;
-
-		if (_cooldown > 0)
-		{
+		var mean = _samples.Average();
+		var sd = (decimal)Math.Sqrt((double)_samples.Average(v => (v - mean) * (v - mean)));
+		var lower = mean - DeviationMultiplier * sd;
+		var upper = mean + DeviationMultiplier * sd;
+		var cooling = _cooldown > 0;
+		if (cooling)
 			_cooldown--;
+		if (!CanTrade)
+			return;
+		if (Position != 0m)
+		{
+			if (Position > 0m ? value <= mean : value >= mean)
+			{
+				ApplyTarget(0m);
+				_cooldown = CooldownBars;
+			}
 			return;
 		}
-
-		var upperThreshold = _avgSlope + DeviationMultiplier * _stdDevSlope;
-		var lowerThreshold = _avgSlope - DeviationMultiplier * _stdDevSlope;
-
-		if (Position == 0)
-		{
-			if (_currentSlope > upperThreshold)
-			{
-				BuyMarket();
-				_cooldown = CooldownBars;
-			}
-			else if (_currentSlope < lowerThreshold)
-			{
-				SellMarket();
-				_cooldown = CooldownBars;
-			}
-		}
-		else if (Position > 0)
-		{
-			if (_currentSlope <= _avgSlope)
-			{
-				SellMarket(Math.Abs(Position));
-				_cooldown = CooldownBars;
-			}
-		}
-		else if (Position < 0)
-		{
-			if (_currentSlope >= _avgSlope)
-			{
-				BuyMarket(Math.Abs(Position));
-				_cooldown = CooldownBars;
-			}
-		}
-	}
-
-	private void CalculateStatistics()
-	{
-		_avgSlope = 0;
-		var sumSquaredDiffs = 0m;
-
-		for (var i = 0; i < LookbackPeriod; i++)
-			_avgSlope += _slopes[i];
-
-		_avgSlope /= LookbackPeriod;
-
-		for (var i = 0; i < LookbackPeriod; i++)
-		{
-			var diff = _slopes[i] - _avgSlope;
-			sumSquaredDiffs += diff * diff;
-		}
-
-		_stdDevSlope = (decimal)Math.Sqrt((double)(sumSquaredDiffs / LookbackPeriod));
+		if (cooling || sd <= 0m)
+			return;
+		var side = value > 0m && value > upper ? 1 : value < 0m && value < lower ? -1 : 0;
+		if (side == 0)
+			return;
+		ApplyTarget(side * Volume);
+		_cooldown = CooldownBars;
 	}
 }

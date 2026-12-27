@@ -1,34 +1,39 @@
 # Estratégia de Tendência RSI + EMA
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-Este sistema combina um oscilador clássico de Relative Strength Index (RSI) com um filtro de tendência de dupla média móvel. O RSI fornece leituras de curto prazo de sobrecompra e sobrevenda enquanto as duas médias móvies exponenciais (EMAs) definem a tendência mais ampla. A estratégia só faz operações na direção da EMA rápida em relação à EMA lenta, ajudando a evitar configurações contratendência durante movimentos direcionais fortes.
+## Regras de negociação
 
-Quando o momentum do preço empurra o RSI abaixo do limiar de sobrevenda e a EMA rápida está acima da EMA lenta, assume-se que o mercado está em tendência de alta e uma posição comprada é aberta. Ao contrário, se RSI sobe acima do nível de sobrecompra enquanto a EMA rápida ainda supera a EMA lenta, a estratégia inicia uma operação vendida, esperando um recuo de curto prazo dentro do canal de tendência maior.
+```text
+rsi = RSI(C, RsiLength); fast = EMA(C, Ma1Length); slow = EMA(C, Ma2Length)
+L: rsi < RsiOversold AND fast > slow; S: rsi > RsiOverbought AND fast > slow
+X_L: rsi > RsiOverbought; X_S: rsi < RsiOversold; exits take priority
+```
 
-As posições são fechadas quando RSI sai da zona extrema para o lado oposto, sinalizando que o movimento de reversão à média provavelmente se esgotou. O método é simples mas eficaz para capturar breves oscilações de momentum em ambientes de tendência. Funciona bem em instrumentos líquidos onde extremos de RSI ocorrem frequentemente mas a direção da tendência permanece intacta.
+São avaliadas novas velas concluídas após formação completa. SMA e desvio populacional incluem o fechamento atual; EMA inicia com SMA e ATR/RSI usam Wilder. As ordens ajustam a posição real para +Volume, -Volume ou zero. Horários duplicados e ordens pendentes impedem envios duplicados.
 
-## Detalhes
+C, O, H, L e V são fechamento, abertura, máxima, mínima e volume da vela concluída. L / S abrem compras / vendas; X_L / X_S encerram toda a posição correspondente. E é o preço médio real de entrada.
 
-- **Critérios de entrada**:
-  - **Comprado**: `RSI < oversold` e `EMA1 > EMA2`.
-  - **Vendido**: `RSI > overbought` e `EMA1 > EMA2`.
-- **Comprado/Vendido**: Ambos os lados.
-- **Critérios de saída**:
-  - **Comprado**: `RSI > overbought`.
-  - **Vendido**: `RSI < oversold`.
-- **Stops**: Nenhum integrado.
-- **Valores padrão**:
-  - `RSI Length` = 14.
-  - `Overbought/Oversold` = 70 / 30.
-  - `EMA Lengths` = 150 / 600.
-- **Filtros**:
-  - Categoria: Momentum
-  - Direção: Ambos
-  - Indicadores: Múltiplos
-  - Stops: Não
-  - Complexidade: Básico
-  - Período: Intradiário
-  - Sazonalidade: Não
-  - Redes neurais: Não
-  - Divergência: Não
-  - Nível de risco: Médio
+Após uma ordem de sinal, CooldownBars bloqueia novas entradas por esse número de amostras formadas seguintes. As saídas por sinal e a proteção nativa continuam ativas na pausa.
+
+Não há stop ou alvo de lucro separado; os sinais de saída indicados encerram toda a posição a mercado.
+
+`C_d[-n]` é o fechamento n sessões diárias observadas antes de C_d. A classificação usa apenas datas anteriores. `crosses above/below` compara valores formados atuais e anteriores; igualdade isolada não é cruzamento.
+
+## Parâmetros padrão
+
+| Parâmetro | Padrão |
+|---|---|
+| `CandleType` | `30 min` |
+| `RsiLength` | `14` |
+| `RsiOverbought` | `70` |
+| `RsiOversold` | `30` |
+| `Ma1Length` | `20` |
+| `Ma2Length` | `50` |
+| `CooldownBars` | `10` |
+
+## Dados e execução
+
+[C#](CS/RsiEmaStrategy.cs) · [Python](PY/rsi_ema_strategy.py)
+
+São regras executáveis, não promessa de rentabilidade. Os testes de calendário atribuem datas explícitas a velas completas do arquivo BTC/TON para validar a mecânica; não representam retornos históricos de ações, fundos, moedas, commodities ou resultados.

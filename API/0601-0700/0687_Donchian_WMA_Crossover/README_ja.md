@@ -1,31 +1,32 @@
-# Donchian WMA クロスオーバー戦略
+# Donchian WMA Crossover — 戦略
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
 
-Donchianチャネルの安値が加重移動平均線を上回るクロスが、2025年のカレンダー年の間のみロングエントリーを発動します。テイクプロフィットレベルに到達したとき、WMAが下落する中でクロスオーバーが逆転したとき、または日付が2025年外になったときにポジションを決済します。
+2025年のみロング。Donchian下限のWMA上抜けで入り、0.01%利益、WMA下降を伴う逆交差、対象年外で決済します。
 
-## 詳細
+### 規則と数式
 
-- **エントリー条件**:
-  - ロング: `DonchianLow`が`WMA`を上抜けし、日付が2025年内
-- **ロング/ショート**: ロングのみ
-- **エグジット条件**:
-  - `TakeProfitPercent`によるテイクプロフィット
-  - `WMA`が下降中に`DonchianLow`が`WMA`を下抜け
-  - 日付が2025年外
-- **ストップ**: テイクプロフィットのみ
-- **デフォルト値**:
-  - `DonchianLength` = 7
-  - `WmaLength` = 62
-  - `TakeProfitPercent` = 0.01m
-  - `CandleType` = TimeSpan.FromMinutes(5).TimeFrame()
-- **フィルター**:
-  - カテゴリ: ブレイクアウト
-  - 方向: ロング
-  - インジケーター: Donchianチャネル、加重移動平均
-  - ストップ: はい
-  - 複雑さ: 初心者
-  - 時間軸: 中期
-  - 季節性: 2025年のみ
-  - ニューラルネットワーク: いいえ
-  - ダイバージェンス: いいえ
-  - リスクレベル: 中
+数式は元の説明で未確定だった確認方法、フィルター、数量、決済優先順位を定義します。
+
+```text
+D = min(L,DonchianLength); W = WMA(C,WmaLength)
+long = year(OpenTime)==TradingYear && crossUp(D,W)
+exit = C>=A*(1+TakeProfitPercent/100)
+    || (crossDown(D,W) && W<prior(W)) || year(OpenTime)!=TradingYear
+```
+
+C#とPythonは確定足を処理します。`C/O/H/L/V`は終値・始値・高値・安値・出来高、`A`は実際の平均約定価格です。交差には直前観測が必要で、注文は実建玉から目標全数量へ調整します。保護は確定終値で判定して成行注文を送り、閾値での約定は保証しません。決済優先。日付・時間帯はUTCとOpenTimeで判定し、割合は`1 = 1%`です。
+
+平均は確定観測のみで計算し、EMA初期値はSMAです。SDは母標準偏差、回帰は観測番号を使います。上位足は完全な基準足集合から生成し、最後の完成値を保持します。ピボットは右側の確認足が全て確定してから利用します。
+
+公開既定値を保持。内蔵2024年1か月では2025年限定日程や12×30日・200週の準備期間を満たせません。専用テストで制約を確認し、短縮足・日付移動の機構用設定を明示します。
+
+### パラメーターと初期値
+
+| パラメーター | 初期値 |
+|---|---|
+| `CandleType` | `5 min` |
+| `DonchianLength` | `7` |
+| `WmaLength` | `62` |
+| `TakeProfitPercent` | `0.01` |
+| `TradingYear` | `2025` |

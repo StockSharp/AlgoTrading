@@ -3,20 +3,35 @@
 
 This strategy buys a fixed quote amount at regular intervals, either on a chosen weekday or after a set number of candles. It optionally closes all positions after a specified end date.
 
-### Executable schedule and sizing
+The table is the executable parameter contract shared by C# and Python. Published numerical defaults are preserved; values absent from the original description are explicit implementation choices. The rules below define ambiguous calculations and execution timing.
 
-Default values: `CandleType=5m`, `CapitalToInvest=200` **quote-currency units**, `StartDate=DateTime.MinValue`, `EndDate=DateTime.MaxValue`, `CloseAllOnLastCandle=false`, `UseDayOfWeek=false`, `DayOfWeek=Wednesday`, `EveryXCandles=72`.
+## Calculation and execution rules
 
-On a finished candle inside `StartDate <= candle date < EndDate`, in interval mode purchase after every **72 eligible finished candles**. In weekday mode purchase on the **first eligible finished candle each Wednesday**, at most once per calendar date. Compute `rawVolume = 200 / Close` and **floor** to `Security.VolumeStep`, honoring instrument minimum and maximum volume. Each purchase is a market **buy**; subsequent purchases add to the same accumulated long (no EMA signal and no shorts). At or after EndDate, stop buying; if `CloseAllOnLastCandle=true`, send one **sell** for the actual remaining position on the first eligible candle on/after that date. There is no independent price stop. A market fill can differ in quote value due to slippage. These defaults are implementation choices because the original README did not specify numerical values.
+Indicators advance only on finished candles. Signal orders use the full difference between the target quantity and the actually filled position, and wait for the previous order to finish. C# and Python implement the same rules.
 
+Quote budgets assume an instrument quoted in the budget currency. Quantity is rounded down to the security volume step and checked against its limits. Market fills can change the actual notional. A short archive or an unreachable profit threshold does not establish default exit behavior.
 
+```text
+dates: StartDate.Date <= candle.OpenTime.Date < EndDate.Date
+UseDayOfWeek=false: buy after every EveryXCandles eligible online finished candles
+UseDayOfWeek=true: buy at most once on each selected UTC weekday date
+quantity = floor(min(CapitalToInvest/Close,MaxVolume)/VolumeStep)*VolumeStep
+skip quantities below MinVolume; decimal arithmetic preserves exact step multiples
+each order adds to the actual held long; no shorts or EMA signal
+at/after EndDate stop buying
+CloseAllOnLastCandle=true liquidates the actual remaining long once at/after EndDate
+false leaves the accumulated holding; no forced test-end liquidation
+```
 
-## Parameters
-- Candle Type
-- Capital to invest per trade
-- Start date
-- End date
-- Close all on last candle
-- Use day of week mode
-- Day of week
-- Every X candles
+## Parameters and defaults
+
+| Parameter | Default |
+|---|---|
+| `CandleType` | `5 Minutes` |
+| `CapitalToInvest` | `200` |
+| `StartDate` | `DateTime.MinValue` |
+| `EndDate` | `DateTime.MaxValue` |
+| `CloseAllOnLastCandle` | `false` |
+| `UseDayOfWeek` | `false` |
+| `DayOfWeek` | `DayOfWeek.Wednesday` |
+| `EveryXCandles` | `72` |

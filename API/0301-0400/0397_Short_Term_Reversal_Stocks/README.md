@@ -1,25 +1,37 @@
 # Short-Term Reversal Stocks
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-The **Short-Term Reversal Stocks** strategy applies mean reversion principles to equities. Each day the stocks with the largest losses over the prior week are bought while recent winners are shorted, betting on a short-lived reversal.
+## Trading rules
 
-Positions are held for only a few days before re-evaluating.
+Buy the K highest scores and short the K lowest, with Capital/(2K) per leg. The groups are disjoint; if all scores tie, the target is flat.
 
-## Details
-- **Entry Criteria**: Daily ranking by one-week return.
-- **Long/Short**: Both directions.
-- **Exit Criteria**: Positions closed after several days or when rankings update.
-- **Stops**: Volatility-based stop may be used.
-- **Default Values**:
-  - `CandleType = TimeSpan.FromMinutes(5).TimeFrame()`
-- **Filters**:
-  - Category: Mean reversion
-  - Direction: Both
-  - Indicators: Price based
-  - Stops: Yes
-  - Complexity: Basic
-  - Timeframe: Short-term
-  - Seasonality: No
-  - Neural Networks: No
-  - Divergence: No
-  - Risk Level: Medium
+By default the portfolio holds its targets until the next rebalance. A positive `StopMultiplier` enables a separate stop for each position. The distance is the multiplier times the mean absolute change in daily closes over the last `LookbackPeriod` completed sessions. A candle closing that far against the average fill price closes only that position at market. It stays flat until the next ranking. Zero multiplier or zero distance disables the stop.
+
+Daily; signals use only closes from earlier dates.
+
+```text
+score = -(C_d / C_d[-LookbackPeriod] - 1); L = top(K, score); S = bottom(K, score)
+```
+
+Every distinct input must have a finished candle with the same opening timestamp. C_d denotes the last close of an earlier UTC date; the current date is excluded from price-history scores. Rank ties use security IDs. Capital is a fixed gross budget in the common quote currency; supply prices in USD-compatible units for MinTradeUsd. Targets round down to native volume steps. Small adjustments are skipped, full liquidation is allowed below MinTradeUsd, and sells precede buys. Actual fills and all pending legs are tracked before further submissions.
+
+`C_d[-n]` is the close n observed daily sessions before C_d. Ranking uses only earlier dates. `crosses above/below` compares the current and previous formed values. Equal values alone do not signal a crossover.
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| `LookbackPeriod` | `5` |
+| `CandleType` | `5 min` |
+| `Universe` | `[]` |
+| `K` | `1` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+| `StopMultiplier` | `0` |
+
+## Inputs and execution
+
+[C#](CS/ShortTermReversalStocksStrategy.cs) · [Python](PY/short_term_reversal_stocks_strategy.py)
+
+These are executable trading rules, not a claim of profitability. Calendar tests move whole packaged BTC/TON candles onto explicit dates to verify mechanics; they do not represent historical stock, fund, currency, commodity or earnings returns.

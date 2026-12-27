@@ -1,25 +1,35 @@
 # Estrategia de Número Retroactivo de Barras
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Esta estrategia mantiene una posición larga solo durante las barras más recientes contadas hacia atrás desde el tiempo actual. Demuestra cómo restringir el trading a una ventana histórica móvil.
+AnchorTime debe estar en UTC; DateTime.MinValue toma la hora de inicio.
 
-## Detalles
+## Reglas de negociación
 
-- **Criterios de entrada**: El tiempo de la vela está dentro de las últimas *N* barras desde el tiempo de inicio.
-- **Criterios de salida**: El tiempo de la vela cae fuera de esta ventana.
-- **Largo/Corto**: Solo largos.
-- **Stops**: Ninguno.
-- **Valores predeterminados**:
-  - `Bar count` = 50
-  - `Candle type` = velas de 1 minuto
-- **Filtros**:
-  - Categoría: Basado en tiempo
-  - Dirección: Largo
-  - Indicadores: Ninguno
-  - Stops: No
-  - Complejidad: Simple
-  - Marco temporal: Corto plazo
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Bajo
+Las fórmulas siguientes definen entradas, salidas y gestión de posiciones. Los nombres corresponden a los ajustes públicos de ambas implementaciones.
+
+C, O, H, L y V son el cierre, apertura, máximo, mínimo y volumen de la vela terminada. L / S abren largos / cortos; X_L / X_S cierran toda la posición correspondiente. E es el precio medio real de entrada.
+
+```text
+anchor := AnchorTime=DateTime.MinValue ? startup_UTC : AnchorTime
+inside := OpenTime in [anchor-BarCount*CandleType,anchor]
+target := inside ? Volume : 0
+!inside => target=0
+```
+
+## Datos y ejecución
+
+Las señales usan velas terminadas e historia formada. La cantidad parte de la posición realmente ejecutada; una inversión completa incluye liquidar la exposición existente. Se respetan límites y pasos de volumen del instrumento.
+
+## Parámetros predeterminados
+
+| Parámetro | Predeterminado |
+|---|---|
+| CandleType | 1 min |
+| BarCount | 50 |
+| AnchorTime | DateTime.MinValue |
+
+## Código fuente
+
+- [C#](CS/BackwardNumberOfBarsStrategy.cs)
+- [Python](PY/backward_number_of_bars_strategy.py)

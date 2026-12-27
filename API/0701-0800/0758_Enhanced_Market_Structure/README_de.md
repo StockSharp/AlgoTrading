@@ -1,25 +1,51 @@
-# Verbesserte Marktstruktur-Strategie
+# Enhanced Market Structure Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Die verbesserte Marktstruktur kombiniert Swing-Hoch-/Tief-Analyse mit ATR-, RSI-, Volumen-, MACD- und EMA-Filtern. Die Strategie tritt bei Ausbrüchen oder Sweep-Umkehrungen ein, wenn mehrere Filter den Impuls bestätigen.
+Swingextreme schließen die aktuelle Kerze aus. Ein Sweep überschreitet intrabar ein vorheriges Extrem und schließt zurück. EMA-Richtung, RSI relativ zu 50, MACD-Histogramm, überdurchschnittliches Volumen und die Mindestspanne relativ zum ATR müssen gemeinsam passen.
 
-## Details
+## Handelsregeln
 
-- **Einstiegskriterien**: Ausbruch oder Sweep eines aktuellen Swings mit Filtern
-- **Long/Short**: Beide
-- **Ausstiegskriterien**: Entgegengesetztes Signal
-- **Stops**: Nein
-- **Standardwerte**:
-  - `CandleType` = 1 Stunde
-- **Filter**:
-  - Kategorie: Trendfolge
-  - Richtung: Beide
-  - Indikatoren: ATR, RSI, MACD, EMA, Volumen
-  - Stops: Nein
-  - Komplexität: Fortgeschritten
-  - Zeitrahmen: Intraday
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Ja
-  - Risikolevel: Mittel
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L / S eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
 
+Signale verwenden nur neue abgeschlossene Kerzen bei verfügbaren Indikatoren und Vorwerten. Handelserlaubnis und eine abgeschlossene vorherige Order sind erforderlich.
+
+```text
+P_H = max(H[t−SwingLength .. t−1])
+P_L = min(L[t−SwingLength .. t−1])
+F = EMA(C,FastEmaPeriod)
+Q = EMA(C,SlowEmaPeriod)
+R = RSI(C,RsiPeriod)
+M = MACD(MacdFast,MacdSlow) - Signal(MacdSignal)
+A = ATR(AtrPeriod)
+G = V > SMA(V,VolumePeriod) ∧ H-L ≥ MinimumAtrRatio × A
+
+L: G ∧ (C > P_H ∨ (L < P_L ∧ C > P_L)) ∧ F > Q ∧ R > 50 ∧ M > 0
+S: G ∧ (C < P_L ∨ (H > P_H ∧ C < P_H)) ∧ F < Q ∧ R < 50 ∧ M < 0
+X_L: S ⇒ -Volume
+X_S: L ⇒ +Volume
+```
+
+Ein Gegensignal zielt auf das volle entgegengesetzte Volume; der Wechsel von +Volume zu -Volume erfordert 2 × Volume. Gleichgerichtete Signale erhöhen die Position nicht.
+
+Ein separater Stopp oder ein Gewinnziel ist nicht eingerichtet; die angegebenen Ausstiegssignale schließen die Position vollständig am Markt.
+
+## Standardparameter
+
+```text
+SwingLength = 10
+AtrPeriod = 14
+RsiPeriod = 14
+FastEmaPeriod = 12
+SlowEmaPeriod = 26
+MacdFast = 12
+MacdSlow = 26
+MacdSignal = 9
+VolumePeriod = 20
+MinimumAtrRatio = 0.5
+CandleType = 1 h
+```
+
+## Quellcode
+
+[C#](CS/EnhancedMarketStructureStrategy.cs) | [Python](PY/enhanced_market_structure_strategy.py)

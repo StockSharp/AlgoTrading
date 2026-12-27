@@ -1,33 +1,23 @@
-# Bitcoin Hebel-Sentiment-Strategie
+# Bitcoin Leverage Sentiment
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Die Strategie analysiert den Z-Score des Verhältnisses zwischen Bitcoin-Long- und Short-Positionen. Ein Long-Trade wird eröffnet, wenn der Z-Score einen konfigurierbaren Schwellenwert nach oben kreuzt, und geschlossen, wenn er unter das Long-Exit-Niveau fällt. Short-Trades verwenden gespiegelte Schwellenwerte. Die Handelsrichtung kann auf long, short oder beides beschränkt werden.
+Handelt Kreuzungen des Z-Scores veröffentlichter Bitcoin-Long/Short-Positionsverhältnisse. `RatioHistoryFile` muss eine echte UTF-8-CSV mit Kopfzeile `Time,LongShortRatio` sein. Veröffentlichungszeiten müssen streng aufsteigend und UTC sein, Verhältnisse positive Dezimalzahlen mit Punkt. Der leere Standardpfad muss vor dem Start gesetzt werden. Kurskerzen ersetzen keine Stimmungsdaten.
 
-## Details
+Jede abgeschlossene Kurskerze verarbeitet nur bis zu ihrem Schluss veröffentlichte Beobachtungen. Zukünftige Zeilen bleiben unverfügbar; verarbeitete Zeilen lösen nicht erneut aus. Mittelwert und Populationsabweichung über `ZLength` Beobachtungen schließen die aktuelle Veröffentlichung ein. Ohne vollständiges Fenster oder bei Abweichung null erfolgt kein Signal.
 
-- **Einstiegskriterien**:
-  - Z-Score kreuzt den Long-Einstiegsschwellenwert nach oben → long.
-  - Z-Score kreuzt den Short-Einstiegsschwellenwert nach unten → short.
-- **Long/Short**: Konfigurierbar
-- **Ausstiegskriterien**:
-  - Z-Score kreuzt den Long-Ausstiegsschwellenwert nach unten.
-  - Z-Score kreuzt den Short-Ausstiegsschwellenwert nach oben.
-- **Stops**: Keine
-- **Standardwerte**:
-  - Z-Score-Länge = 252
-  - Long-Einstieg = 1.0
-  - Long-Ausstieg = -1.618
-  - Short-Einstieg = -1.618
-  - Short-Ausstieg = 1.0
-  - Kerzentyp = 1 Tag
-- **Filter**:
-  - Kategorie: Sentiment
-  - Richtung: Beide
-  - Indikatoren: SMA, StdDev
-  - Stops: Keine
-  - Komplexität: Niedrig
-  - Zeitrahmen: Langfristig
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+Aufwärtskreuzen von `LongEntry` setzt `+Volume`, Abwärtskreuzen von `ShortEntry` setzt `−Volume`. Long schließt beim Abwärtskreuzen von `LongExit`, Short beim Aufwärtskreuzen von `ShortExit`. `TradeDirection = null` erlaubt beide Seiten, `Buy` nur Long, `Sell` nur Short. Ein verbotener Gegeneinstieg darf eine vorhandene Position schließen, aber keine verbotene Position eröffnen. Gehandelt wird die volle Differenz zur ausgeführten Position. Es gibt keine Schutzstopps.
+
+Werden innerhalb einer Kurskerze mehrere Verhältnisse verfügbar, gehen alle ins Fenster ein; der endgültige Z-Score wird mit dem der vorherigen Kurskerze verglichen. Zwischenveröffentlichungen löschen keine beim Schluss weiterhin gültige Kreuzung.
+
+## Parameter und Standardwerte
+
+| Parameter | Standardwert |
+|---|---|
+| `RatioHistoryFile` | `""` |
+| `ZLength` | `252` |
+| `LongEntry` | `1` |
+| `LongExit` | `-1.618` |
+| `ShortEntry` | `-1.618` |
+| `ShortExit` | `1` |
+| `TradeDirection` | `null` |
+| `CandleType` | `1.00:00:00` |

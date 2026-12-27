@@ -1,204 +1,200 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
-clr.AddReference("StockSharp.BusinessEntities")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan, Math
-from StockSharp.Messages import DataType, CandleStates, Unit, UnitTypes
-from StockSharp.Algo.Indicators import RateOfChange, ExponentialMovingAverage, SimpleMovingAverage, StandardDeviation, CandleIndicatorValue
+from System import DateTimeKind, DayOfWeek, DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from System.Globalization import CultureInfo, DateTimeStyles, NumberStyles
+from System.IO import File
+from StockSharp.Algo.Indicators import *
 from StockSharp.Algo.Strategies import Strategy
-from StockSharp.BusinessEntities import Security
-from indicator_extensions import *
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, Sides, Unit, UnitTypes
+from indicator_extensions import process_candle, process_float, to_decimal
+
 
 class overnight_sentiment_anomaly_strategy(Strategy):
-    """Overnight sentiment anomaly strategy that trades the primary instrument when its opening gap diverges from benchmark sentiment."""
-
     def __init__(self):
         super(overnight_sentiment_anomaly_strategy, self).__init__()
+        self._pEntryThreshold = self.Param("EntryThreshold", 0.4).SetDisplay("Entry Threshold", "Entry Threshold", "Strategy")
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromHours(4))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._pSignalHistoryFile = self.Param("SignalHistoryFile", None).SetDisplay("Signal History File", "Signal History File", "Strategy")
+        self._pMaxAge = self.Param("MaxAge", TimeSpan.FromDays(1)).SetDisplay("Max Age", "Max Age", "Strategy")
+        self._pSessionOpen = self.Param("SessionOpen", TimeSpan.FromHours(9)).SetDisplay("Session Open", "Session Open", "Strategy")
+        self._pSessionClose = self.Param("SessionClose", TimeSpan.FromHours(16)).SetDisplay("Session Close", "Session Close", "Strategy")
+        self.OrderRegistering += self._record_pending
 
-        self._security2_id = self.Param("Security2Id", "TONUSDT@BNBFT") \
-            .SetDisplay("Benchmark Security Id", "Identifier of the benchmark security used as a sentiment proxy", "General")
 
-        self._sentiment_period = self.Param("SentimentPeriod", 4) \
-            .SetRange(2, 80) \
-            .SetDisplay("Sentiment Period", "Lookback period used to estimate benchmark sentiment", "Indicators")
-
-        self._normalization_period = self.Param("NormalizationPeriod", 8) \
-            .SetRange(5, 120) \
-            .SetDisplay("Normalization Period", "Lookback period used to normalize the anomaly signal", "Indicators")
-
-        self._entry_threshold = self.Param("EntryThreshold", 0.4) \
-            .SetRange(0.2, 5.0) \
-            .SetDisplay("Entry Threshold", "Z-score threshold required to open a position", "Signals")
-
-        self._exit_threshold = self.Param("ExitThreshold", 0.1) \
-            .SetRange(0.0, 2.0) \
-            .SetDisplay("Exit Threshold", "Z-score threshold required to close a position", "Signals")
-
-        self._cooldown_bars = self.Param("CooldownBars", 8) \
-            .SetRange(0, 120) \
-            .SetDisplay("Cooldown Bars", "Closed candles to wait before another position change", "Risk")
-
-        self._stop_loss = self.Param("StopLoss", 3.0) \
-            .SetRange(0.5, 10.0) \
-            .SetDisplay("Stop Loss %", "Stop loss percentage", "Risk")
-
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromHours(4))) \
-            .SetDisplay("Candle Type", "Time frame for candles", "General")
-
-        self._benchmark = None
-        self._benchmark_sentiment = None
-        self._gap_average = None
-        self._signal_average = None
-        self._signal_deviation = None
-        self._latest_benchmark_sentiment = 0.0
-        self._latest_gap = 0.0
-        self._primary_updated = False
-        self._benchmark_updated = False
-        self._cooldown_remaining = 0
+        self._reset_state()
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def EntryThreshold(self):
+        return float(self._pEntryThreshold.Value)
+
+    @EntryThreshold.setter
+    def EntryThreshold(self, value):
+        self._pEntryThreshold.Value = value
+
+    @property
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    @property
+    def SignalHistoryFile(self):
+        return self._pSignalHistoryFile.Value
+
+    @SignalHistoryFile.setter
+    def SignalHistoryFile(self, value):
+        self._pSignalHistoryFile.Value = value
+
+    @property
+    def MaxAge(self):
+        return self._pMaxAge.Value
+
+    @MaxAge.setter
+    def MaxAge(self, value):
+        self._pMaxAge.Value = value
+
+    @property
+    def SessionOpen(self):
+        return self._pSessionOpen.Value
+
+    @SessionOpen.setter
+    def SessionOpen(self, value):
+        self._pSessionOpen.Value = value
+
+    @property
+    def SessionClose(self):
+        return self._pSessionClose.Value
+
+    @SessionClose.setter
+    def SessionClose(self, value):
+        self._pSessionClose.Value = value
 
     def GetWorkingSecurities(self):
-        result = []
-        if self.Security is not None:
-            result.append((self.Security, self.candle_type))
-        sec2_id = str(self._security2_id.Value)
-        if sec2_id:
-            s = Security()
-            s.Id = sec2_id
-            result.append((s, self.candle_type))
-        return result
+        if self.Security is None:
+            return []
+        return [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+
+
+        self._observations = []
+        self._observation_index = -1
+
+        self._holding_date,self._last_entry_date = None,DateTime.MinValue
 
     def OnReseted(self):
         super(overnight_sentiment_anomaly_strategy, self).OnReseted()
-        self._benchmark = None
-        self._benchmark_sentiment = None
-        self._gap_average = None
-        self._signal_average = None
-        self._signal_deviation = None
-        self._latest_benchmark_sentiment = 0.0
-        self._latest_gap = 0.0
-        self._primary_updated = False
-        self._benchmark_updated = False
-        self._cooldown_remaining = 0
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(overnight_sentiment_anomaly_strategy, self).OnStarted2(time)
+        self._reset_state()
 
-        sec2_id = str(self._security2_id.Value)
-        if not sec2_id:
-            raise Exception("Benchmark security identifier is not specified.")
+        self._load_observations()
 
-        s = Security()
-        s.Id = sec2_id
-        self._benchmark = s
-
-        sentiment_period = int(self._sentiment_period.Value)
-        norm_period = int(self._normalization_period.Value)
-
-        self._benchmark_sentiment = RateOfChange()
-        self._benchmark_sentiment.Length = sentiment_period
-        self._gap_average = ExponentialMovingAverage()
-        self._gap_average.Length = max(2, sentiment_period)
-        self._signal_average = SimpleMovingAverage()
-        self._signal_average.Length = norm_period
-        self._signal_deviation = StandardDeviation()
-        self._signal_deviation.Length = norm_period
-
-        primary_subscription = self.SubscribeCandles(self.candle_type, True, self.Security)
-        benchmark_subscription = self.SubscribeCandles(self.candle_type, True, self._benchmark)
-
-        primary_subscription.Bind(self.ProcessPrimaryCandle).Start()
-        benchmark_subscription.Bind(self.ProcessBenchmarkCandle).Start()
-
+        if self.SessionOpen < TimeSpan.Zero or self.SessionClose <= self.SessionOpen or self.SessionClose >= TimeSpan.FromDays(1):
+            raise InvalidOperationException("UTC session times must be ordered within one day.")
+        subscription = self.SubscribeCandles(self.CandleType)
+        subscription.Bind(self._process_candle).Start()
         area = self.CreateChartArea()
         if area is not None:
-            self.DrawCandles(area, primary_subscription)
-            self.DrawCandles(area, benchmark_subscription)
+            self.DrawCandles(area, subscription)
             self.DrawOwnTrades(area)
 
-        self.StartProtection(
-            Unit(2, UnitTypes.Percent),
-            Unit(float(self._stop_loss.Value), UnitTypes.Percent)
-        )
+    def _record_pending(self, order):
+        self._pending_order = order
 
-    def ProcessPrimaryCandle(self, candle):
-        if candle.State != CandleStates.Finished:
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _number_value(self, indicator, number, time):
+        value = process_float(indicator, number, time, True)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
+        self._last_time = candle.OpenTime
 
-        gap = (float(candle.OpenPrice) - float(candle.LowPrice)) / max(float(candle.LowPrice), 1.0)
-        smoothed_gap = float(process_float(self._gap_average, gap, candle.OpenTime, True))
 
-        if not self._gap_average.IsFormed:
+
+        time = candle.CloseTime.AddTicks(1)
+        if time.DayOfWeek in (DayOfWeek.Saturday,DayOfWeek.Sunday) or not self._can_trade:
             return
-
-        self._latest_gap = smoothed_gap
-        self._primary_updated = True
-        self.TryProcessSignal(candle)
-
-    def ProcessBenchmarkCandle(self, candle):
-        if candle.State != CandleStates.Finished:
+        if self.Position > 0 and self._holding_date is not None and time.Date > self._holding_date and time.TimeOfDay >= self.SessionOpen:
+            self._apply_target(0)
+            self._holding_date = None
             return
-
-        sent_iv = CandleIndicatorValue(self._benchmark_sentiment, candle)
-        sent_iv.IsFinal = True
-        sent_result = self._benchmark_sentiment.Process(sent_iv)
-        if sent_result.IsEmpty or not self._benchmark_sentiment.IsFormed:
+        if self.Position != 0 or time.TimeOfDay < self.SessionClose or time.TimeOfDay >= self.SessionClose+self.CandleType.Arg or self._last_entry_date == time.Date:
             return
-
-        self._latest_benchmark_sentiment = float(sent_result)
-        self._benchmark_updated = True
-        self.TryProcessSignal(candle)
-
-    def TryProcessSignal(self, candle):
-        if not self._primary_updated or not self._benchmark_updated:
+        self._last_entry_date = time.Date
+        row = self._read_observation(candle.CloseTime)
+        if row is None or row[0] <= self.EntryThreshold:
             return
+        self._holding_date = time.Date
+        self._apply_target(self.Volume)
 
-        self._primary_updated = False
-        self._benchmark_updated = False
 
-        signal = self._latest_benchmark_sentiment - (self._latest_gap * 10.0)
+    def _load_observations(self):
+        if not self.SignalHistoryFile or not File.Exists(self.SignalHistoryFile) or self.MaxAge <= TimeSpan.Zero:
+            raise InvalidOperationException("SignalHistoryFile and a positive MaxAge are required.")
+        lines = list(File.ReadAllLines(self.SignalHistoryFile))
+        if len(lines) < 2 or lines[0].strip() != "PublishedAt,SecurityId,Sentiment":
+            raise InvalidOperationException("SignalHistoryFile has an invalid header or contains no observations.")
+        keys = set()
+        for line in lines[1:]:
+            cells = [cell.strip() for cell in line.split(",")]
+            if len(cells) != 3:
+                raise InvalidOperationException("SignalHistoryFile contains an invalid row.")
+            try:
+                published = DateTime.ParseExact(cells[0],"O",CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind)
+                values = [float(Decimal.Parse(cell,NumberStyles.Float,CultureInfo.InvariantCulture)) for cell in cells[2:]]
+            except:
+                raise InvalidOperationException("SignalHistoryFile contains an invalid UTC publication or numeric factor.")
+            key = (published.Ticks,cells[1].upper())
+            if published.Kind != DateTimeKind.Utc or not cells[1] or key in keys:
+                raise InvalidOperationException("SignalHistoryFile contains an invalid UTC publication or duplicate observation.")
+            keys.add(key)
+            if values[0] < -1 or values[0] > 1:
+                raise InvalidOperationException("SignalHistoryFile contains an out-of-range factor.")
+            if cells[1].upper() == self.Security.Id.upper():
+                self._observations.append((published,values))
+        self._observations.sort(key=lambda row:row[0].Ticks)
 
-        mean = float(process_float(self._signal_average, signal, candle.OpenTime, True))
+    def _read_observation(self,time):
+        while self._observation_index+1 < len(self._observations) and self._observations[self._observation_index+1][0] <= time:
+            self._observation_index += 1
+        if self._observation_index < 0:
+            return None
+        row = self._observations[self._observation_index]
+        return row[1] if time-row[0] <= self.MaxAge else None
 
-        deviation = float(process_float(self._signal_deviation, signal, candle.OpenTime, True))
-
-        if not self._signal_average.IsFormed or not self._signal_deviation.IsFormed or deviation <= 0:
-            return
-
-        if not self.IsFormedAndOnlineAndAllowTrading():
-            return
-
-        if self._cooldown_remaining > 0:
-            self._cooldown_remaining -= 1
-
-        z_score = (signal - mean) / deviation
-        entry_thresh = float(self._entry_threshold.Value)
-        exit_thresh = float(self._exit_threshold.Value)
-        cooldown = int(self._cooldown_bars.Value)
-
-        bullish_entry = z_score >= entry_thresh
-        bearish_entry = z_score <= -entry_thresh
-
-        if self._cooldown_remaining == 0 and self.Position == 0:
-            if bullish_entry:
-                self.BuyMarket()
-                self._cooldown_remaining = cooldown
-            elif bearish_entry:
-                self.SellMarket()
-                self._cooldown_remaining = cooldown
-        elif self.Position > 0 and z_score <= exit_thresh:
-            self.SellMarket(self.Position)
-            self._cooldown_remaining = cooldown
-        elif self.Position < 0 and z_score >= -exit_thresh:
-            self.BuyMarket(Math.Abs(self.Position))
-            self._cooldown_remaining = cooldown
 
     def CreateClone(self):
         return overnight_sentiment_anomaly_strategy()

@@ -3,18 +3,33 @@
 
 该策略在快速 EMA 上穿慢速 EMA 且 RSI 低于超买水平时做多，在快速 EMA 下穿慢速 EMA 且 RSI 高于超卖水平时做空。风险管理通过固定百分比的止盈和止损实现。
 
-### 精确交易与保护规则
+此表是 C# 与 Python 共用的可执行参数契约。保留已公布的数值默认值；原说明未给出的值是明确的实现选择。以下规则明确有歧义的计算和执行时机。
 
-默认：`CandleType=1分钟`、`FastEmaPeriod=20`、`SlowEmaPeriod=50`、`RsiLength=14`、`RsiOverbought=70`、`RsiOversold=30`、`TakeProfitPercent=2`、`StopLossPercent=1`。在**已完成K线**上，如果先前 `EMA20 <= EMA50`、当前 `EMA20 > EMA50` 且 `RSI14 < 70` 则做多；如果先前 `EMA20 >= EMA50`、当前 `EMA20 < EMA50` 且 `RSI14 > 30` 则做空。可从空仓入场或以 `Volume + abs(Position)` 反转相反持仓。**没有RSI确认就不进场**。成交后使用**原生固定2%止盈与1%止损**，不启用追踪止损；保护随市场价格更新，不依赖K线收盘。旧版本只有EMA120/450交叉、缺少RSI和保护。原README未提供数值默认值，以上为明确选定的实现配置。
+## 计算与执行规则
 
+指标仅在 K 线完成后更新。信号订单数量为目标数量与实际成交仓位的完整差额，并等待上一订单结束。C# 与 Python 实现相同规则。
 
+原生保护基于实际成交并在价格更新时检查。入场过滤器不阻止保护退出。零值关闭对应可选保护。
 
-## 参数
-- K线类型
-- 快速 EMA 长度
-- 慢速 EMA 长度
-- RSI 周期
-- RSI 超买水平
-- RSI 超卖水平
-- 止盈百分比
-- 止损百分比
+```text
+F = EMA(Close,FastEmaPeriod); S = EMA(Close,SlowEmaPeriod); R = WilderRSI(Close,RsiLength)
+previousF <= previousS and F > S and R < RsiOverbought and Position <= 0 => target +Volume
+previousF >= previousS and F < S and R > RsiOversold and Position >= 0 => target -Volume
+no RSI confirmation => no entry
+native TakeProfitPercent and StopLossPercent protect actual filled entries on price updates
+protection is fixed percentage distance, without trailing
+reversals order Volume + abs(actual opposing Position)
+```
+
+## 参数及默认值
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `1 Minutes` |
+| `FastEmaPeriod` | `20` |
+| `SlowEmaPeriod` | `50` |
+| `RsiLength` | `14` |
+| `RsiOverbought` | `70` |
+| `RsiOversold` | `30` |
+| `TakeProfitPercent` | `2` |
+| `StopLossPercent` | `1` |

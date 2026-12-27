@@ -1,26 +1,19 @@
-# Estratégia de Bollinger EMA Stats
+# Bollinger EMA Stats Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-Esta estratégia utiliza dois conjuntos de Bandas de Bollinger para definir zonas de entrada e stop, e uma EMA como alvo de saída.
+Dois conjuntos Bollinger compartilham SMA e desvio populacional de `BollingerLength` fechamentos, incluindo o atual. Sem posição, compra abaixo de `mean − EntryMultiplier × sd` ou vende acima de `mean + EntryMultiplier × sd`. `StopMultiplier` deve superar o multiplicador de entrada. Ignora entradas cujo fechamento já passou a banda externa de stop.
 
-## Detalhes
-- **Critérios de entrada**:
-  - **Comprado**: Close < banda inferior de Bollinger (multiplicador de entrada).
-  - **Vendido**: Close > banda superior de Bollinger (multiplicador de entrada).
-- **Comprado/Vendido**: Ambos.
-- **Critérios de saída**:
-  - Alvo de lucro na EMA.
-  - Stop loss na Banda de Bollinger mais ampla.
-- **Stops**: Sim.
-- **Valores padrão**:
-  - `BB Length` = 20
-  - `Entry StdDev Mult` = 2.0
-  - `Stop StdDev Mult` = 3.0
-  - `EMA Exit Period` = 20
-- **Filtros**:
-  - Categoria: Volatilidade
-  - Direção: Ambos
-  - Indicadores: Bollinger Bands, EMA
-  - Stops: Sim
-  - Complexidade: Baixo
-  - Período: Médio prazo
+O stop externo é fixado no sinal de entrada. Nas velas seguintes concluídas, encerra toda a compra se a mínima atingir o stop ou o fechamento alcançar a EMA atual de `EmaPeriod`; a venda usa máximas e desigualdade oposta da EMA. O stop não se alarga com bandas futuras. Os extremos são verificados após concluir a vela, seguidos de saída a mercado; o alvo EMA acompanha fechamentos concluídos.
+
+Os indicadores avançam apenas com velas concluídas. As ordens cobrem toda a diferença entre o alvo e a posição realmente executada, aguardando o término da ordem anterior. C# e Python usam as mesmas regras.
+
+## Parâmetros e valores padrão
+
+| Parâmetro | Valor padrão |
+|---|---|
+| `BollingerLength` | `20` |
+| `EntryMultiplier` | `2` |
+| `StopMultiplier` | `3` |
+| `EmaPeriod` | `20` |
+| `CandleType` | `00:01:00` |

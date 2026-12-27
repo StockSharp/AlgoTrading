@@ -1,25 +1,35 @@
 # Prêmio por Anúncio de Resultados
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-A estratégia de **Prêmio por Anúncio de Resultados** compra ações alguns dias antes dos anúncios de resultados e sai logo após a divulgação.
+## Regras de negociação
 
-## Detalhes
-- **Critérios de entrada**: Comprar `DaysBefore` dias antes dos resultados.
-- **Comprado/Vendido**: Somente comprado.
-- **Critérios de saída**: Vender `DaysAfter` dias após os resultados.
-- **Stops**: Não.
-- **Valores padrão**:
-  - `DaysBefore = 5`
-  - `DaysAfter = 1`
-  - `CandleType = TimeSpan.FromMinutes(5).TimeFrame()`
-- **Filtros**:
-  - Categoria: Event-driven
-  - Direção: Comprado
-  - Indicadores: Calendar
-  - Stops: Não
-  - Complexidade: Iniciante
-  - Período: Diário
-  - Sazonalidade: Não
-  - Redes neurais: Não
-  - Divergência: Não
-  - Nível de risco: Médio
+```text
+L: EventDate - DaysBefore <= date <= EventDate
+X_L: date >= EventDate + DaysAfter
+```
+
+EarningsCalendarFile é obrigatório: PublishedAt em UTC .NET O, EventDate em yyyy-MM-dd e BuybackActive 0 ou 1. Usa-se a última atualização publicada até o fechamento real. Prazos contam segunda–sexta. Uma entrada por evento com Volume; a saída programada liquida toda a posição e ordens pendentes evitam duplicatas. Não há ciclos sintéticos nem recompra deduzida do preço.
+
+`C_d[-n]` é o fechamento n sessões diárias observadas antes de C_d. A classificação usa apenas datas anteriores. `crosses above/below` compara valores formados atuais e anteriores; igualdade isolada não é cruzamento.
+
+Não há stop ou alvo de lucro separado; os sinais de saída indicados encerram toda a posição a mercado.
+
+## Parâmetros padrão
+
+| Parâmetro | Padrão |
+|---|---|
+| `DaysBefore` | `5` |
+| `DaysAfter` | `1` |
+| `CandleType` | `5 min` |
+| `EarningsCalendarFile` | `null` — Caminho obrigatório |
+
+## Dados e execução
+
+```csv
+PublishedAt,SecurityId,EventDate,BuybackActive
+```
+
+[C#](CS/EarningsAnnouncementPremiumStrategy.cs) · [Python](PY/earnings_announcement_premium_strategy.py)
+
+São regras executáveis, não promessa de rentabilidade. Os testes de calendário atribuem datas explícitas a velas completas do arquivo BTC/TON para validar a mecânica; não representam retornos históricos de ações, fundos, moedas, commodities ou resultados.

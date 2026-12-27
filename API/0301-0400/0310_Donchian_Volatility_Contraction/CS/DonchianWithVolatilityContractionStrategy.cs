@@ -1,5 +1,8 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
@@ -7,261 +10,236 @@ using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Breakout strategy that waits for Donchian channel contraction before trading a break of the previous channel.
-/// </summary>
+/// <summary>Donchian Volatility Contraction strategy.</summary>
 public class DonchianWithVolatilityContractionStrategy : Strategy
 {
-	private readonly StrategyParam<int> _donchianPeriod;
-	private readonly StrategyParam<int> _atrPeriod;
-	private readonly StrategyParam<decimal> _volatilityFactor;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<decimal> _stopLossPercent;
-	private readonly StrategyParam<DataType> _candleType;
-
-	private Highest _donchianHigh;
-	private Lowest _donchianLow;
-	private AverageTrueRange _atr;
-	private SimpleMovingAverage _widthAverage;
-	private StandardDeviation _widthStdDev;
-	private decimal _previousHigh;
-	private decimal _previousLow;
-	private decimal _previousWidth;
-	private decimal _widthAverageValue;
-	private decimal _widthStdDevValue;
-	private bool _isInitialized;
+	private readonly StrategyParam<int> _pDonchianPeriod;
+	private readonly StrategyParam<int> _pAtrPeriod;
+	private readonly StrategyParam<decimal> _pVolatilityFactor;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private readonly StrategyParam<decimal> _pStopLossPercent;
+	private readonly StrategyParam<DataType> _pCandleType;
 	private int _cooldown;
+	private Highest _high;
+	private Lowest _low;
+	private AverageTrueRange _atr;
+	private SimpleMovingAverage _mean;
+	private StandardDeviation _sd;
+	private decimal _upper, _lower, _width, _average, _deviation;
+	private bool _previousReady;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	/// <summary>
-	/// Donchian channel period.
-	/// </summary>
-	public int DonchianPeriod
-	{
-		get => _donchianPeriod.Value;
-		set => _donchianPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// ATR period.
-	/// </summary>
-	public int AtrPeriod
-	{
-		get => _atrPeriod.Value;
-		set => _atrPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Standard deviation multiplier for contraction detection.
-	/// </summary>
-	public decimal VolatilityFactor
-	{
-		get => _volatilityFactor.Value;
-		set => _volatilityFactor.Value = value;
-	}
-
-	/// <summary>
-	/// Bars to wait after each order.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Stop loss percentage.
-	/// </summary>
-	public decimal StopLossPercent
-	{
-		get => _stopLossPercent.Value;
-		set => _stopLossPercent.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Initializes strategy parameters.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public DonchianWithVolatilityContractionStrategy()
 	{
-		_donchianPeriod = Param(nameof(DonchianPeriod), 20)
+		_pDonchianPeriod = Param(nameof(DonchianPeriod), 20)
 			.SetRange(2, 100)
 			.SetDisplay("Donchian Period", "Period for the Donchian channel", "Indicators");
-
-		_atrPeriod = Param(nameof(AtrPeriod), 14)
+		_pAtrPeriod = Param(nameof(AtrPeriod), 14)
 			.SetRange(2, 100)
 			.SetDisplay("ATR Period", "Period for the ATR", "Indicators");
-
-		_volatilityFactor = Param(nameof(VolatilityFactor), 2m)
+		_pVolatilityFactor = Param(nameof(VolatilityFactor), 2m)
 			.SetRange(0.1m, 5m)
 			.SetDisplay("Volatility Factor", "Standard deviation multiplier for contraction detection", "Signals");
-
-		_cooldownBars = Param(nameof(CooldownBars), 72)
+		_pCooldownBars = Param(nameof(CooldownBars), 72)
 			.SetRange(1, 500)
 			.SetDisplay("Cooldown Bars", "Bars to wait after each order", "Risk");
-
-		_stopLossPercent = Param(nameof(StopLossPercent), 2m)
+		_pStopLossPercent = Param(nameof(StopLossPercent), 2m)
 			.SetRange(0.5m, 10m)
 			.SetDisplay("Stop Loss %", "Stop loss percentage", "Risk");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 			.SetDisplay("Candle Type", "Type of candles to use", "General");
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Donchian Period.</summary>
+	public int DonchianPeriod
+	{
+		get => _pDonchianPeriod.Value;
+		set => _pDonchianPeriod.Value = value;
+	}
+
+	/// <summary>Atr Period.</summary>
+	public int AtrPeriod
+	{
+		get => _pAtrPeriod.Value;
+		set => _pAtrPeriod.Value = value;
+	}
+
+	/// <summary>Volatility Factor.</summary>
+	public decimal VolatilityFactor
+	{
+		get => _pVolatilityFactor.Value;
+		set => _pVolatilityFactor.Value = value;
+	}
+
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
+	}
+
+	/// <summary>Stop Loss Percent.</summary>
+	public decimal StopLossPercent
+	{
+		get => _pStopLossPercent.Value;
+		set => _pStopLossPercent.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		if (Security != null)
-			yield return (Security, CandleType);
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
+		ResetState();
+	}
 
-		_donchianHigh = null;
-		_donchianLow = null;
-		_atr = null;
-		_widthAverage = null;
-		_widthStdDev = null;
-		_previousHigh = 0m;
-		_previousLow = 0m;
-		_previousWidth = 0m;
-		_widthAverageValue = 0m;
-		_widthStdDevValue = 0m;
-		_isInitialized = false;
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
 		_cooldown = 0;
+		_upper = _lower = _width = _average = _deviation = 0m;
+		_previousReady = false;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		if (Security == null)
-			throw new InvalidOperationException("Security is not specified.");
-
-		_donchianHigh = new Highest { Length = DonchianPeriod };
-		_donchianLow = new Lowest { Length = DonchianPeriod };
+		ResetState();
+		_high = new Highest { Length = DonchianPeriod };
+		_low = new Lowest { Length = DonchianPeriod };
 		_atr = new AverageTrueRange { Length = AtrPeriod };
-		_widthAverage = new SimpleMovingAverage { Length = DonchianPeriod };
-		_widthStdDev = new StandardDeviation { Length = DonchianPeriod };
-		_isInitialized = false;
-		_cooldown = 0;
-
+		_mean = new SimpleMovingAverage { Length = DonchianPeriod };
+		_sd = new StandardDeviation { Length = DonchianPeriod };
 		var subscription = SubscribeCandles(CandleType);
-
-		subscription
-			.Bind(_donchianHigh, _donchianLow, _atr, ProcessCandle)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(0m, UnitTypes.Absolute), new Unit(StopLossPercent, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quotes = new Subscription(DataType.Level1, Security);
+			quotes.MarketData.BuildField = field;
+			SubscribeLevel1(quotes).Start();
+		}
 		var area = CreateChartArea();
-
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _atr);
 			DrawOwnTrades(area);
+			Plot(area, _high);
+			Plot(area, _low);
+			Plot(CreateChartArea(), _atr);
 		}
-
-		StartProtection(new Unit(0, UnitTypes.Absolute), new Unit(StopLossPercent, UnitTypes.Percent), false);
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal donchianHigh, decimal donchianLow, decimal atrValue)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		if (!_donchianHigh.IsFormed || !_donchianLow.IsFormed || !_atr.IsFormed)
-			return;
-
-		if (!_isInitialized)
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
 		{
-			_previousHigh = donchianHigh;
-			_previousLow = donchianLow;
-			_previousWidth = donchianHigh - donchianLow;
-			_widthAverageValue = _widthAverage.Process(_previousWidth, candle.OpenTime, true).ToDecimal();
-			_widthStdDevValue = _widthStdDev.Process(_previousWidth, candle.OpenTime, true).ToDecimal();
-			_isInitialized = true;
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
+	}
+
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
+		_lastTime = candle.OpenTime;
+		var upper = NumberValue(_high, candle.HighPrice, candle.OpenTime);
+		var lower = NumberValue(_low, candle.LowPrice, candle.OpenTime);
+		var atr = CandleValue(_atr, candle);
+		var width = upper - lower;
+		var mean = 0m;
+		var deviation = 0m;
+		if (_high.IsFormed && _low.IsFormed)
+		{
+			mean = NumberValue(_mean, width, candle.OpenTime);
+			deviation = NumberValue(_sd, width, candle.OpenTime);
 		}
+		var ready = _previousReady && _atr.IsFormed;
+		var contraction = _width <= Math.Max(_average - VolatilityFactor * _deviation, Security.PriceStep ?? 0m);
+		var middle = (_upper + _lower) / 2m;
+		var goLong = contraction && candle.ClosePrice >= _upper + atr * .05m;
+		var goShort = contraction && candle.ClosePrice <= _lower - atr * .05m;
+		_upper = upper;
+		_lower = lower;
+		_width = width;
+		_average = mean;
+		_deviation = deviation;
+		_previousReady = _mean.IsFormed && _sd.IsFormed;
+		if (ready)
+			ExecuteSignals(goLong, goShort, candle.ClosePrice <= middle, candle.ClosePrice >= middle);
+	}
 
-		if (!_widthAverage.IsFormed || !_widthStdDev.IsFormed)
-		{
-			_previousHigh = donchianHigh;
-			_previousLow = donchianLow;
-			_previousWidth = donchianHigh - donchianLow;
-			_widthAverageValue = _widthAverage.Process(_previousWidth, candle.OpenTime, true).ToDecimal();
-			_widthStdDevValue = _widthStdDev.Process(_previousWidth, candle.OpenTime, true).ToDecimal();
-			return;
-		}
-
-		if (ProcessState != ProcessStates.Started)
-			return;
-
-		if (_cooldown > 0)
-		{
+	private void ExecuteSignals(bool longSignal, bool shortSignal, bool closeLong, bool closeShort)
+	{
+		var cooling = _cooldown > 0;
+		if (cooling)
 			_cooldown--;
-			UpdateChannelStatistics(candle, donchianHigh, donchianLow);
+		if (!CanTrade)
+			return;
+		if (Position != 0m)
+		{
+			if (Position > 0m ? closeLong : closeShort)
+			{
+				ApplyTarget(0m);
+				_cooldown = CooldownBars;
+			}
 			return;
 		}
-
-		var price = candle.ClosePrice;
-		var channelMiddle = (_previousHigh + _previousLow) / 2m;
-		var volatilityThreshold = Math.Max(_widthAverageValue - VolatilityFactor * _widthStdDevValue, Security.PriceStep ?? 1m);
-		var isVolatilityContracted = _previousWidth <= volatilityThreshold;
-
-		if (Position == 0)
+		if (cooling)
+			return;
+		var side = longSignal ? 1 : shortSignal ? -1 : 0;
+		if (side != 0)
 		{
-			if (isVolatilityContracted && price >= _previousHigh + atrValue * 0.05m)
-			{
-				BuyMarket();
-				_cooldown = CooldownBars;
-			}
-			else if (isVolatilityContracted && price <= _previousLow - atrValue * 0.05m)
-			{
-				SellMarket();
-				_cooldown = CooldownBars;
-			}
+			ApplyTarget(side * Volume);
+			_cooldown = CooldownBars;
 		}
-		else if (Position > 0)
-		{
-			if (price <= channelMiddle)
-			{
-				SellMarket(Math.Abs(Position));
-				_cooldown = CooldownBars;
-			}
-		}
-		else if (Position < 0)
-		{
-			if (price >= channelMiddle)
-			{
-				BuyMarket(Math.Abs(Position));
-				_cooldown = CooldownBars;
-			}
-		}
-
-		UpdateChannelStatistics(candle, donchianHigh, donchianLow);
 	}
 
-	private void UpdateChannelStatistics(ICandleMessage candle, decimal donchianHigh, decimal donchianLow)
-	{
-		_previousHigh = donchianHigh;
-		_previousLow = donchianLow;
-		_previousWidth = donchianHigh - donchianLow;
-		_widthAverageValue = _widthAverage.Process(_previousWidth, candle.OpenTime, true).ToDecimal();
-		_widthStdDevValue = _widthStdDev.Process(_previousWidth, candle.OpenTime, true).ToDecimal();
-	}
 }

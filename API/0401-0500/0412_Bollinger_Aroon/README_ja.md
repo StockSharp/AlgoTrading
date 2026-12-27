@@ -1,40 +1,37 @@
 # Bollinger Aroon戦略
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
 
-Bollinger Aroon戦略は、強い上昇トレンド内の押し目を探します。
-価格がBollinger Bandsの下限バンドを下回っても、Aroon Upの値が
-高い水準を維持している場合、システムはトレンドが継続していると判断し、
-平均への回帰を狙います。ロングのみ取引し、一時的な下落後の
-反発を捉えることを目指します。
+## 売買ルール
 
-確定した足が下限バンドを下回って終値を付け、かつ *Aroon Up* が
-確認レベルを超えた後にセットアップが発動します。Aroon の値が
-ストップ閾値を下回るか、価格が上限バンドまで上昇するまで、
-ポジションは保持されます。バンド幅はボラティリティに応じて適応するため、
-この戦略は静かな市場と活発な市場の両方で取引できます。
+```text
+middle = SMA(C, BBLength); lower/upper = middle +/- BBMultiplier * SD_population(C, BBLength)
+age = bars_since_most_recent_maximum(H, AroonLength); AroonUp = 100 * (AroonLength - age) / AroonLength
+L: C < lower AND AroonUp > AroonConfirmation; X_L: C >= upper OR AroonUp < AroonStop
+S = disabled
+```
 
-主要な暗号通貨ペアでのバックテストでは、このアプローチが
-時折のシェイクアウトを伴う強いトレンド時に優れた成績を示しています。
-エントリーにはボラティリティ拡大と持続的なAroon Up の読みの両方が
-必要なため、単純なBollinger リバーサルと比べてダマシのシグナルが減少します。
+指標が完全に形成された後、新しい確定足だけを評価します。SMA と母標準偏差には現在の終値を含め、EMA は SMA で初期化し、ATR/RSI は Wilder 平滑を使います。実際の建玉を +Volume、-Volume、ゼロへ調整し、重複時刻や未完了注文で再発注しません。
 
-## 詳細
-- **データ**: 価格ローソク足。
-- **エントリー条件**:
-  - **ロング**: 終値が下限バンドを下回り、かつ `Aroon Up` > 確認レベル。
-  - **ショート**: 使用しない。
-- **エグジット条件**:
-  - 終値が上限バンドに触れる、または `Aroon Up` < ストップレベル。
-- **ストップ**: インジケーターベース；デフォルトでは固定ストップなし。
-- **デフォルト値**:
-  - `BBLength` = 20
-  - `BBMultiplier` = 2.0
-  - `AroonLength` = 288
-  - `AroonConfirmation` = 90
-  - `AroonStop` = 70
-- **フィルター**:
-  - カテゴリ: トレンド内の平均回帰
-  - 方向: ロングのみ
-  - インジケーター: Bollinger Bands, Aroon
-  - 複雑さ: 中程度
-  - リスクレベル: 中
+C、O、H、L、V は確定足の終値、始値、高値、安値、出来高です。L / S は買い / 売りの新規建て、X_L / X_S は対応する建玉の全決済です。E は実際の平均約定建値です。
+
+独立したストップや利食いは設定しません。記載の決済シグナルで成行の全決済を行います。
+
+`C_d[-n]` は C_d より n 個前の観測日次セッションの終値です。順位は過去の日付だけで計算し、`crosses above/below` は現在と前回の形成済み値を比較します。同値だけでは交差としません。
+
+## 既定のパラメーター
+
+| パラメーター | 既定値 |
+|---|---|
+| `CandleType` | `15 min` |
+| `BBLength` | `20` |
+| `BBMultiplier` | `2.0` |
+| `AroonLength` | `288` |
+| `AroonConfirmation` | `90` |
+| `AroonStop` | `70` |
+
+## データと約定
+
+[C#](CS/BollingerAroonStrategy.cs) · [Python](PY/bollinger_aroon_strategy.py)
+
+実行可能な売買ルールであり、収益を保証しません。カレンダーテストは保存済み BTC/TON の足を丸ごと指定日へ移して仕組みを検証し、株式・ファンド・通貨・商品・決算イベントの過去の収益を示しません。

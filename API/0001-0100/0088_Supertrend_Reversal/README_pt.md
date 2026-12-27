@@ -1,33 +1,36 @@
-# Estratégia de Reversão Supertrend
+# Supertrend Reversal Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-O indicador Supertrend combina ATR e preço para produzir suporte ou resistência de trailing. Quando a linha Supertrend passa de acima para abaixo do preço ou vice-versa, sugere uma possível mudança de tendência. Esta estratégia opera essas mudanças.
+Somente a mudança de lado do Supertrend formado gera sinal. CooldownBars=500 bloqueia entradas nas próximas 500 velas concluídas após uma ordem de sinal; o período padrão de 15 minutos é mantido. Durante a pausa um sinal oposto encerra a posição existente, sem abrir a inversa. Fora da pausa atinge o Volume completo contrário.
 
-Os testes indicam um retorno anual médio de aproximadamente 151%. Funciona melhor no mercado de ações.
+## Regras de negociação
 
-Em cada candle, um cálculo baseado em ATR atualiza o nível Supertrend. Uma mudança de acima do preço para abaixo aciona uma entrada comprada, enquanto um movimento de abaixo para acima cria uma posição vendida. O código de amostra omite stops explícitos, portanto as saídas são discricionárias ou gerenciadas por um módulo de risco separado.
+C, O, H, L e V são fechamento, abertura, máxima, mínima e volume da vela concluída. L / S abrem compras / vendas; X_L / X_S encerram toda a posição correspondente. E é o preço médio real de entrada.
 
-O indicador pode reagir rapidamente à volatilidade, portanto os traders frequentemente o combinam com filtros adicionais para reduzir sinais falsos.
+Os sinais usam apenas novas velas concluídas, após a formação dos indicadores e do histórico necessário. Exigem permissão para negociar e conclusão da ordem anterior.
 
-## Detalhes
+```text
+P = SuperTrend(Period,Multiplier)
+u[t] = C[t] > P[t]
 
-- **Critérios de entrada**: O Supertrend muda de lado em relação ao preço.
-- **Comprado/Vendido**: Ambos.
-- **Critérios de saída**: Stop manual ou externo.
-- **Stops**: Não definido.
-- **Valores padrão**:
-  - `Period` = 10
-  - `Multiplier` = 3.0
-  - `CandleType` = 15 minute
-- **Filtros**:
-  - Categoria: Seguidor de tendência
-  - Direção: Ambos
-  - Indicadores: Supertrend
-  - Stops: Opcional
-  - Complexidade: Básico
-  - Período: Intradiário
-  - Sazonalidade: Não
-  - Redes neurais: Não
-  - Divergência: Não
-  - Nível de risco: Médio
+L: ¬u[t−1] ∧ u[t]
+S: u[t−1] ∧ ¬u[t]
+X_L: S ⇒ cooldown ? 0 : -Volume
+X_S: L ⇒ cooldown ? 0 : +Volume
+```
 
+Não há stop ou alvo de lucro separado; os sinais de saída indicados encerram toda a posição a mercado.
+
+## Parâmetros padrão
+
+```text
+Period = 10
+Multiplier = 3.0
+CandleType = 15 min
+CooldownBars = 500
+```
+
+## Código-fonte
+
+[C#](CS/SupertrendReversalStrategy.cs) | [Python](PY/supertrend_reversal_strategy.py)

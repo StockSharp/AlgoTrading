@@ -1,31 +1,21 @@
-# Estratégia de Momentum de Bitcoin
+# Bitcoin Momentum
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-Estratégia de momentum para Bitcoin que opera apenas quando o preço está acima de uma EMA de período superior e evita condições de precaução. Um stop trailing baseado em ATR protege os lucros.
+Estratégia de momentum apenas comprada com EMA de intervalos superiores concluídos. O intervalo superior deve ser múltiplo inteiro do base. Só entram intervalos UTC com todas as velas e a fronteira de fechamento; períodos de sete dias começam na segunda-feira. O padrão exige 20 semanas completas, portanto um mês de arquivo não permite verificar entradas padrão.
 
-## Detalhes
+A entrada exige EMA, ATR e janela de máximas formadas, fechamento base concluído acima da EMA superior e abertura dentro do intervalo UTC inclusivo. A cautela é definida como vela base de baixa **e** ATR crescente em relação ao valor formado anterior. Ela impede a entrada. Sem posição, o alvo é `+Volume`.
 
-- **Critérios de entrada**: Preço acima da EMA semanal e sem condição de precaução.
-- **Comprado/Vendido**: Somente comprado.
-- **Critérios de saída**: Preço abaixo do stop trailing ou da EMA semanal.
-- **Stops**: Stop trailing baseado em ATR.
-- **Valores padrão**:
-  - `CandleType` = TimeSpan.FromDays(1)
-  - `HigherCandleType` = TimeSpan.FromDays(7)
-  - `EmaLength` = 20
-  - `AtrLength` = 5
-  - `TrailStopLookback` = 7
-  - `TrailStopMultiplier` = 0.2m
-  - `StartTime` = 2000-01-01
-  - `EndTime` = 2099-01-01
-- **Filtros**:
-  - Categoria: Momentum
-  - Direção: Comprado
-  - Indicadores: EMA, ATR, Highest
-  - Stops: Sim
-  - Complexidade: Intermediário
-  - Período: Diário
-  - Sazonalidade: Não
-  - Redes neurais: Não
-  - Divergência: Não
-  - Nível de risco: Médio
+O trailing inicial é `highest(high, TrailStopLookback) − ATR × TrailStopMultiplier`. A posição verifica primeiro o nível da vela anterior; só depois ele pode subir com `max(previousTrail, newLevel)`. Nunca afrouxa. Toda a posição real encerra no fechamento concluído igual ou inferior ao trailing, abaixo da EMA superior concluída ou após `EndTime`. São saídas por fechamento, não stops nativos intravela.
+
+## Parâmetros e valores padrão
+
+| Parâmetro | Valor padrão |
+|---|---|
+| `CandleType` | `1.00:00:00` |
+| `HigherCandleType` | `7.00:00:00` |
+| `EmaLength` | `20` |
+| `AtrLength` | `5` |
+| `TrailStopLookback` | `7` |
+| `TrailStopMultiplier` | `0.2` |
+| `StartTime` | `2000-01-01T00:00:00Z` |
+| `EndTime` | `2099-01-01T00:00:00Z` |

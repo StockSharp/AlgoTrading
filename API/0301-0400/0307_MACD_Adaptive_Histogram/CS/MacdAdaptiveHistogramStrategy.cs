@@ -1,5 +1,8 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
@@ -7,259 +10,230 @@ using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// MACD strategy that adapts entry thresholds to the rolling distribution of the histogram.
-/// </summary>
+/// <summary>MACD Adaptive Histogram strategy.</summary>
 public class MacdAdaptiveHistogramStrategy : Strategy
 {
-	private readonly StrategyParam<int> _fastPeriod;
-	private readonly StrategyParam<int> _slowPeriod;
-	private readonly StrategyParam<int> _signalPeriod;
-	private readonly StrategyParam<int> _histogramAvgPeriod;
-	private readonly StrategyParam<decimal> _stdDevMultiplier;
-	private readonly StrategyParam<decimal> _stopLossPercent;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<DataType> _candleType;
-
+	private readonly StrategyParam<int> _pFastPeriod;
+	private readonly StrategyParam<int> _pSlowPeriod;
+	private readonly StrategyParam<int> _pSignalPeriod;
+	private readonly StrategyParam<int> _pHistogramAvgPeriod;
+	private readonly StrategyParam<decimal> _pStdDevMultiplier;
+	private readonly StrategyParam<decimal> _pStopLossPercent;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
 	private MovingAverageConvergenceDivergenceSignal _macd;
-	private SimpleMovingAverage _histAvg;
-	private StandardDeviation _histStdDev;
+	private SimpleMovingAverage _mean;
+	private StandardDeviation _deviation;
 	private int _cooldown;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	/// <summary>
-	/// Fast EMA period for MACD.
-	/// </summary>
-	public int FastPeriod
-	{
-		get => _fastPeriod.Value;
-		set => _fastPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Slow EMA period for MACD.
-	/// </summary>
-	public int SlowPeriod
-	{
-		get => _slowPeriod.Value;
-		set => _slowPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Signal line period for MACD.
-	/// </summary>
-	public int SignalPeriod
-	{
-		get => _signalPeriod.Value;
-		set => _signalPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Lookback period for the histogram statistics.
-	/// </summary>
-	public int HistogramAvgPeriod
-	{
-		get => _histogramAvgPeriod.Value;
-		set => _histogramAvgPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Standard deviation multiplier for adaptive histogram thresholds.
-	/// </summary>
-	public decimal StdDevMultiplier
-	{
-		get => _stdDevMultiplier.Value;
-		set => _stdDevMultiplier.Value = value;
-	}
-
-	/// <summary>
-	/// Stop loss percentage.
-	/// </summary>
-	public decimal StopLossPercent
-	{
-		get => _stopLossPercent.Value;
-		set => _stopLossPercent.Value = value;
-	}
-
-	/// <summary>
-	/// Bars to wait after each order.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Initializes strategy parameters.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public MacdAdaptiveHistogramStrategy()
 	{
-		_fastPeriod = Param(nameof(FastPeriod), 12)
+		_pFastPeriod = Param(nameof(FastPeriod), 12)
 			.SetRange(2, 50)
 			.SetDisplay("Fast Period", "Fast EMA period for MACD", "MACD");
-
-		_slowPeriod = Param(nameof(SlowPeriod), 26)
+		_pSlowPeriod = Param(nameof(SlowPeriod), 26)
 			.SetRange(3, 100)
 			.SetDisplay("Slow Period", "Slow EMA period for MACD", "MACD");
-
-		_signalPeriod = Param(nameof(SignalPeriod), 9)
+		_pSignalPeriod = Param(nameof(SignalPeriod), 9)
 			.SetRange(2, 50)
 			.SetDisplay("Signal Period", "Signal line period for MACD", "MACD");
-
-		_histogramAvgPeriod = Param(nameof(HistogramAvgPeriod), 20)
+		_pHistogramAvgPeriod = Param(nameof(HistogramAvgPeriod), 20)
 			.SetRange(5, 100)
 			.SetDisplay("Histogram Avg Period", "Lookback period for histogram statistics", "Signals");
-
-		_stdDevMultiplier = Param(nameof(StdDevMultiplier), 2m)
+		_pStdDevMultiplier = Param(nameof(StdDevMultiplier), 2m)
 			.SetRange(0.1m, 5m)
 			.SetDisplay("StdDev Multiplier", "Standard deviation multiplier for adaptive thresholds", "Signals");
-
-		_stopLossPercent = Param(nameof(StopLossPercent), 2m)
+		_pStopLossPercent = Param(nameof(StopLossPercent), 2m)
 			.SetRange(0.5m, 10m)
 			.SetDisplay("Stop Loss %", "Stop loss percentage", "Risk");
-
-		_cooldownBars = Param(nameof(CooldownBars), 16)
+		_pCooldownBars = Param(nameof(CooldownBars), 16)
 			.SetRange(1, 200)
 			.SetDisplay("Cooldown Bars", "Bars to wait after each order", "Risk");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(15).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(15).TimeFrame())
 			.SetDisplay("Candle Type", "Type of candles for the strategy", "General");
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Fast Period.</summary>
+	public int FastPeriod
+	{
+		get => _pFastPeriod.Value;
+		set => _pFastPeriod.Value = value;
+	}
+
+	/// <summary>Slow Period.</summary>
+	public int SlowPeriod
+	{
+		get => _pSlowPeriod.Value;
+		set => _pSlowPeriod.Value = value;
+	}
+
+	/// <summary>Signal Period.</summary>
+	public int SignalPeriod
+	{
+		get => _pSignalPeriod.Value;
+		set => _pSignalPeriod.Value = value;
+	}
+
+	/// <summary>Histogram Avg Period.</summary>
+	public int HistogramAvgPeriod
+	{
+		get => _pHistogramAvgPeriod.Value;
+		set => _pHistogramAvgPeriod.Value = value;
+	}
+
+	/// <summary>Std Dev Multiplier.</summary>
+	public decimal StdDevMultiplier
+	{
+		get => _pStdDevMultiplier.Value;
+		set => _pStdDevMultiplier.Value = value;
+	}
+
+	/// <summary>Stop Loss Percent.</summary>
+	public decimal StopLossPercent
+	{
+		get => _pStopLossPercent.Value;
+		set => _pStopLossPercent.Value = value;
+	}
+
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		if (Security != null)
-			yield return (Security, CandleType);
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
+		ResetState();
+	}
 
-		_macd = null;
-		_histAvg = null;
-		_histStdDev = null;
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
 		_cooldown = 0;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		if (Security == null)
-			throw new InvalidOperationException("Security is not specified.");
-
-		_macd = new MovingAverageConvergenceDivergenceSignal
-		{
-			Macd =
-			{
-				ShortMa = { Length = FastPeriod },
-				LongMa = { Length = SlowPeriod },
-			},
-			SignalMa = { Length = SignalPeriod },
-		};
-		_histAvg = new SimpleMovingAverage { Length = HistogramAvgPeriod };
-		_histStdDev = new StandardDeviation { Length = HistogramAvgPeriod };
-		_cooldown = 0;
-
+		ResetState();
+		_macd = new MovingAverageConvergenceDivergenceSignal();
+		_macd.Macd.ShortMa.Length = FastPeriod;
+		_macd.Macd.LongMa.Length = SlowPeriod;
+		_macd.SignalMa.Length = SignalPeriod;
+		_mean = new SimpleMovingAverage { Length = HistogramAvgPeriod };
+		_deviation = new StandardDeviation { Length = HistogramAvgPeriod };
 		var subscription = SubscribeCandles(CandleType);
-
-		subscription
-			.BindEx(_macd, ProcessCandle)
-			.Start();
-
-		var area = CreateChartArea();
-
-		if (area != null)
-		{
-			DrawCandles(area, subscription);
-			DrawIndicator(area, _macd);
-			DrawOwnTrades(area);
-		}
-
-		StartProtection(new Unit(0, UnitTypes.Absolute), new Unit(StopLossPercent, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(0m, UnitTypes.Absolute), new Unit(StopLossPercent, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
 		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
 		{
 			var quotes = new Subscription(DataType.Level1, Security);
 			quotes.MarketData.BuildField = field;
 			SubscribeLevel1(quotes).Start();
 		}
+		var area = CreateChartArea();
+		if (area is not null)
+		{
+			DrawCandles(area, subscription);
+			DrawOwnTrades(area);
+			Plot(CreateChartArea(), _macd);
+		}
 	}
 
-	private void ProcessCandle(ICandleMessage candle, IIndicatorValue macdValue)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		if (candle.State != CandleStates.Finished)
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
+		{
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
+	}
+
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
-
-		var typedValue = (MovingAverageConvergenceDivergenceSignalValue)macdValue;
-
-		if (typedValue.Macd is not decimal macd ||
-			typedValue.Signal is not decimal signal)
+		_lastTime = candle.OpenTime;
+		var result = (MovingAverageConvergenceDivergenceSignalValue)_macd.Process(candle);
+		if (!_macd.IsFormed || result.Macd is not decimal macd || result.Signal is not decimal signal)
 			return;
-
 		var histogram = macd - signal;
-		var histogramAverage = _histAvg.Process(histogram, candle.OpenTime, true).ToDecimal();
-		var histogramStdDev = _histStdDev.Process(histogram, candle.OpenTime, true).ToDecimal();
-
-		if (!_macd.IsFormed || !_histAvg.IsFormed || !_histStdDev.IsFormed)
+		var mean = NumberValue(_mean, histogram, candle.OpenTime);
+		var deviation = NumberValue(_deviation, histogram, candle.OpenTime);
+		if (!_mean.IsFormed || !_deviation.IsFormed)
 			return;
-
-		if (ProcessState != ProcessStates.Started)
-			return;
-
-		if (_cooldown > 0)
-		{
+		var cooling = _cooldown > 0;
+		if (cooling)
 			_cooldown--;
+		if (!CanTrade || cooling)
 			return;
-		}
-
-		if (histogramStdDev <= 0)
-			return;
-
-		var upperThreshold = histogramAverage + StdDevMultiplier * histogramStdDev;
-		var lowerThreshold = histogramAverage - StdDevMultiplier * histogramStdDev;
-
-		if (Position == 0)
+		if (Position != 0m)
 		{
-			if (histogram >= upperThreshold && histogram > 0)
+			if (Position > 0m ? histogram <= mean : histogram >= mean)
 			{
-				BuyMarket();
+				ApplyTarget(0m);
 				_cooldown = CooldownBars;
 			}
-			else if (histogram <= lowerThreshold && histogram < 0)
-			{
-				SellMarket();
-				_cooldown = CooldownBars;
-			}
-
 			return;
 		}
-
-		if (Position > 0 && histogram <= histogramAverage)
+		var side = deviation > 0m && histogram > 0m && histogram >= mean + StdDevMultiplier * deviation ? 1
+			: deviation > 0m && histogram < 0m && histogram <= mean - StdDevMultiplier * deviation ? -1 : 0;
+		if (side != 0)
 		{
-			SellMarket(Math.Abs(Position));
-			_cooldown = CooldownBars;
-		}
-		else if (Position < 0 && histogram >= histogramAverage)
-		{
-			BuyMarket(Math.Abs(Position));
+			ApplyTarget(side * Volume);
 			_cooldown = CooldownBars;
 		}
 	}
+
 }

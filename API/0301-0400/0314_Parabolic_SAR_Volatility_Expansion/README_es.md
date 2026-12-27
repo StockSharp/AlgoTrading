@@ -1,33 +1,49 @@
-# Estrategia de Expansión de Volatilidad Parabolic SAR
+# Parabolic SAR Volatility Expansion
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-La estrategia **Parabolic SAR Volatility Expansion** está construida en torno al Parabolic SAR con detección de expansión de volatilidad.
+La estrategia aplica las siguientes reglas de velas terminadas tanto en C# como en Python.
 
-Las pruebas indican un rendimiento anual promedio de aproximadamente 49%. Funciona mejor en el mercado de criptomonedas.
+## Reglas de negociación
 
-Las señales se activan cuando Parabolic confirma cambios de tendencia en datos intradía (5m). Esto hace que el método sea adecuado para traders activos.
+C, O, H, L y V son el cierre, apertura, máximo, mínimo y volumen de la vela terminada. L_entry / S_entry abren largos / cortos; X_L / X_S cierran toda la posición correspondiente. E es el precio medio real de entrada.
 
-Los stops dependen de múltiplos de ATR y factores como SarAf, SarMaxAf. Ajuste estos valores predeterminados para equilibrar el riesgo y la recompensa.
+Solo se procesan velas nuevas terminadas. Deben formarse todos los indicadores y ventanas estadísticas secundarias. SMA y SD incluyen la muestra actual; SD es la desviación estándar poblacional. Se ignoran velas repetidas o antiguas.
 
-## Detalles
-- **Criterios de entrada**: ver implementación para condiciones de indicadores.
-- **Largo/Corto**: Ambos.
-- **Criterios de salida**: señal opuesta o lógica de stops.
-- **Stops**: Sí, usando cálculos basados en indicadores.
-- **Valores predeterminados**:
-  - `SarAf = 0.02m`
-  - `SarMaxAf = 0.2m`
-  - `AtrPeriod = 14`
-  - `VolatilityExpansionFactor = 2.0m`
-  - `CandleType = TimeSpan.FromMinutes(5).TimeFrame()`
-- **Filtros**:
-  - Categoría: Seguimiento de tendencia
-  - Dirección: Ambos
-  - Indicadores: Parabolic SAR
-  - Stops: Sí
-  - Complejidad: Intermedio
-  - Marco temporal: Intradía (5m)
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Medio
+```text
+s = SAR(SarAf,SarMaxAf); a = ATR(AtrPeriod)
+active = a >= SMA(a,AtrPeriod)+VolatilityExpansionFactor*SD(a,AtrPeriod)
+
+L_entry: active AND C > s
+S_entry: active AND C < s
+X_L: C <= s OR NOT active
+X_S: C >= s OR NOT active
+```
+
+Las nuevas entradas requieren posición nula. Con una posición abierta se prioriza la salida. Una orden de mercado ajusta la posición ejecutada a +Volume, -Volume o cero; una orden pendiente bloquea otra solicitud.
+
+Tras una orden de señal, CooldownBars bloquea nuevas entradas durante ese número de muestras formadas posteriores. Las salidas por señal y la protección nativa siguen activas.
+
+`CooldownBars`
+
+La protección nativa local usa precios reales ejecutados, vigila bid/ask y cierra toda la posición a mercado. SL y TP se expresan abajo en porcentajes; sin TP no hay objetivo de beneficio.
+
+```text
+SL = StopLossPercent %
+```
+
+## Parámetros predeterminados
+
+| Parámetro | Valor |
+|---|---|
+| `SarAf` | `0.02m` |
+| `SarMaxAf` | `0.2m` |
+| `AtrPeriod` | `14` |
+| `VolatilityExpansionFactor` | `2m` |
+| `CooldownBars` | `84` |
+| `StopLossPercent` | `2m` |
+| `CandleType` | `TimeSpan.FromMinutes(5).TimeFrame()` |
+
+## Código fuente
+
+[C#](CS/ParabolicSarWithVolatilityExpansionStrategy.cs) | [Python](PY/parabolic_sar_volatility_expansion_strategy.py)

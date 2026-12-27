@@ -1,32 +1,45 @@
-# MACD Volume Cluster-Strategie
+# MACD Volume Cluster
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
- 
-Die **MACD Volume Cluster**-Strategie basiert auf der Analyse von MACD-Volumen-Clustern.
 
-Signale werden ausgelöst, wenn die Indikatoren Trendwechsel auf Intraday-Daten (5m) bestätigen. Dies macht die Methode für aktive Trader geeignet.
+Die Strategie handelt in C# und Python nach den folgenden Regeln abgeschlossener Kerzen.
 
-Stops basieren auf ATR-Vielfachen und Faktoren wie FastMacdPeriod, SlowMacdPeriod. Passen Sie diese Standardwerte an, um Risiko und Ertrag auszubalancieren.
+## Handelsregeln
 
-## Details
-- **Einstiegskriterien**: Siehe Implementierung für Indikatorbedingungen.
-- **Long/Short**: Beide Richtungen.
-- **Ausstiegskriterien**: Gegensätzliches Signal oder Stop-Logik.
-- **Stops**: Ja, unter Verwendung indikatorbasierter Berechnungen.
-- **Standardwerte**:
-  - `FastMacdPeriod = 12`
-  - `SlowMacdPeriod = 26`
-  - `MacdSignalPeriod = 9`
-  - `VolumePeriod = 20`
-  - `VolumeDeviationFactor = 2.0m`
-  - `CandleType = TimeSpan.FromMinutes(5).TimeFrame()`
-- **Filter**:
-  - Kategorie: Trendfolge
-  - Richtung: Beide
-  - Indikatoren: Mehrere Indikatoren
-  - Stops: Ja
-  - Komplexität: Mittel
-  - Zeitrahmen: Intraday (5m)
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L_entry / S_entry eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
+
+Nur neue abgeschlossene Kerzen werden verarbeitet. Alle benötigten Indikatoren und vollständigen sekundären Statistikfenster müssen ausgebildet sein. SMA und SD enthalten den aktuellen Wert; SD ist die Standardabweichung der Grundgesamtheit. Doppelte und ältere Kerzen werden ignoriert.
+
+```text
+h=MACD(FastMacdPeriod,SlowMacdPeriod)-EMA(MACD,MacdSignalPeriod)
+spike=V > SMA(V,VolumePeriod)+VolumeDeviationFactor*SD(V,VolumePeriod)
+
+L_entry: h > 0 AND spike
+S_entry: h < 0 AND spike
+X_L: h < 0
+X_S: h > 0
+```
+
+Ein zulässiges Gegensignal dreht den gesamten ausgeführten Bestand mit einer Marktorder auf das entgegengesetzte Volume-Ziel. Andernfalls schließen die angegebenen Ausstiege die Position. Ausstehende Orders blockieren weitere Aufträge; Einstiege brauchen Handelserlaubnis.
+
+Der lokale native Schutz verwendet tatsächliche Einstiegskurse, überwacht Geld/Brief und schließt vollständig am Markt. SL und TP sind unten in Prozent angegeben; ohne TP gibt es kein Gewinnziel.
+
+```text
+SL = 1 %
+TP = 2 %
+```
+
+## Standardparameter
+
+| Parameter | Standardwert |
+|---|---|
+| `FastMacdPeriod` | `12` |
+| `SlowMacdPeriod` | `26` |
+| `MacdSignalPeriod` | `9` |
+| `VolumePeriod` | `20` |
+| `VolumeDeviationFactor` | `2.0m` |
+| `CandleType` | `TimeSpan.FromMinutes(5).TimeFrame()` |
+
+## Quellcode
+
+[C#](CS/MacdVolumeClusterStrategy.cs) | [Python](PY/macd_volume_cluster_strategy.py)

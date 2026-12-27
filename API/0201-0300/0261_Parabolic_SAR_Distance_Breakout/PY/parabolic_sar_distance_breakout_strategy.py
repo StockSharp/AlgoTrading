@@ -1,251 +1,166 @@
 import clr
 
 clr.AddReference("StockSharp.Messages")
+clr.AddReference("StockSharp.BusinessEntities")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
 
-from System import TimeSpan, Math
-from StockSharp.Messages import DataType, CandleStates
+from System import DateTime, DateTimeKind, TimeSpan, Decimal, Math, ValueTuple, InvalidOperationException
+from System.Globalization import CultureInfo
+from StockSharp.Messages import DataType, CandleStates, OrderStates, Unit, UnitTypes, Level1Fields
+from StockSharp.BusinessEntities import Security, Subscription
 from StockSharp.Algo.Indicators import ParabolicSar
 from StockSharp.Algo.Strategies import Strategy
-from datatype_extensions import *
+from indicator_extensions import process_candle, process_float, to_decimal
 
 
 class parabolic_sar_distance_breakout_strategy(Strategy):
-    """Strategy that enters positions when the distance between price and Parabolic SAR
-    exceeds the average distance plus a multiple of standard deviation"""
-
     def __init__(self):
         super(parabolic_sar_distance_breakout_strategy, self).__init__()
+        self._pAcceleration = self.Param("Acceleration", 0.02).SetDisplay("Acceleration", "Acceleration", "Strategy")
+        self._pMaxAcceleration = self.Param("MaxAcceleration", 0.2).SetDisplay("Max Acceleration", "Max Acceleration", "Strategy")
+        self._pLookbackPeriod = self.Param("LookbackPeriod", 20).SetDisplay("Lookback Period", "Lookback Period", "Strategy")
+        self._pDeviationMultiplier = self.Param("DeviationMultiplier", 2.0).SetDisplay("Deviation Multiplier", "Deviation Multiplier", "Strategy")
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._reset_state()
+        self.OrderRegistering += self._record_pending
 
-        # Initial acceleration factor for Parabolic SAR
-        self._acceleration = self.Param("Acceleration", 0.02) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Acceleration", "Initial acceleration factor for Parabolic SAR", "Indicator Parameters") \
-            .SetCanOptimize(True) \
-            .SetOptimize(0.01, 0.05, 0.01)
-
-        # Maximum acceleration factor for Parabolic SAR
-        self._max_acceleration = self.Param("MaxAcceleration", 0.2) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Max Acceleration", "Maximum acceleration factor for Parabolic SAR", "Indicator Parameters") \
-            .SetCanOptimize(True) \
-            .SetOptimize(0.1, 0.5, 0.1)
-
-        # Lookback period for distance statistics calculation
-        self._lookback_period = self.Param("LookbackPeriod", 20) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Lookback Period", "Period for statistical calculations", "Strategy Parameters") \
-            .SetCanOptimize(True) \
-            .SetOptimize(10, 50, 5)
-
-        # Standard deviation multiplier for breakout detection
-        self._deviation_multiplier = self.Param("DeviationMultiplier", 2.0) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Deviation Multiplier", "Standard deviation multiplier for breakout detection", "Strategy Parameters") \
-            .SetCanOptimize(True) \
-            .SetOptimize(1.0, 3.0, 0.5)
-
-        # Candle type
-        self._candle_type = self.Param("CandleType", tf(5)) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-
-        self._parabolic_sar = None
-
-        self._avg_distance_long = 0
-        self._std_dev_distance_long = 0
-        self._avg_distance_short = 0
-        self._std_dev_distance_short = 0
-
-        self._last_long_distance = 0
-        self._last_short_distance = 0
-        self._samples_count = 0
-
-    # Initial acceleration factor for Parabolic SAR
     @property
     def Acceleration(self):
-        return self._acceleration.Value
+        return float(self._pAcceleration.Value)
 
     @Acceleration.setter
     def Acceleration(self, value):
-        self._acceleration.Value = value
+        self._pAcceleration.Value = value
 
-    # Maximum acceleration factor for Parabolic SAR
     @property
     def MaxAcceleration(self):
-        return self._max_acceleration.Value
+        return float(self._pMaxAcceleration.Value)
 
     @MaxAcceleration.setter
     def MaxAcceleration(self, value):
-        self._max_acceleration.Value = value
+        self._pMaxAcceleration.Value = value
 
-    # Lookback period for distance statistics calculation
     @property
     def LookbackPeriod(self):
-        return self._lookback_period.Value
+        return self._pLookbackPeriod.Value
 
     @LookbackPeriod.setter
     def LookbackPeriod(self, value):
-        self._lookback_period.Value = value
+        self._pLookbackPeriod.Value = value
 
-    # Standard deviation multiplier for breakout detection
     @property
     def DeviationMultiplier(self):
-        return self._deviation_multiplier.Value
+        return float(self._pDeviationMultiplier.Value)
 
     @DeviationMultiplier.setter
     def DeviationMultiplier(self, value):
-        self._deviation_multiplier.Value = value
+        self._pDeviationMultiplier.Value = value
 
-    # Candle type
     @property
     def CandleType(self):
-        return self._candle_type.Value
+        return self._pCandleType.Value
 
     @CandleType.setter
     def CandleType(self, value):
-        self._candle_type.Value = value
+        self._pCandleType.Value = value
 
     def GetWorkingSecurities(self):
-        return [(self.Security, self.CandleType)]
+        return [] if self.Security is None else [ValueTuple[Security, DataType](self.Security, self.CandleType)]
 
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._samples = []
+        self._negative_samples = []
 
     def OnReseted(self):
-        """
-        Resets internal state when strategy is reset.
-        """
         super(parabolic_sar_distance_breakout_strategy, self).OnReseted()
-        self._avg_distance_long = 0
-        self._std_dev_distance_long = 0
-        self._avg_distance_short = 0
-        self._std_dev_distance_short = 0
-        self._last_long_distance = 0
-        self._last_short_distance = 0
-        self._samples_count = 0
+        self._reset_state()
 
     def OnStarted2(self, time):
-        self._parabolic_sar = ParabolicSar()
-        self._parabolic_sar.Acceleration = self.Acceleration
-        self._parabolic_sar.AccelerationMax = self.MaxAcceleration
-
-
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
+        super(parabolic_sar_distance_breakout_strategy, self).OnStarted2(time)
+        self._reset_state()
+        self._line = ParabolicSar()
+        self._line.Acceleration = Decimal(self.Acceleration)
+        self._line.AccelerationStep = Decimal(.02)
+        self._line.AccelerationMax = Decimal(self.MaxAcceleration)
         subscription = self.SubscribeCandles(self.CandleType)
-        subscription.Bind(self._parabolic_sar, self.ProcessCandle).Start()
-
-        # Setup chart visualization if available
+        subscription.Bind(self._process_candle).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, self._parabolic_sar)
             self.DrawOwnTrades(area)
+            self._plot(area, self._line)
 
-        # Set up position protection using the dynamic Parabolic SAR
-        self.StartProtection(
-            takeProfit=None,
-            stopLoss=None,
-            isStopTrailing=True
-        )
-        super(parabolic_sar_distance_breakout_strategy, self).OnStarted2(time)
+    def _plot(self, area, indicator):
+        element = self.DrawIndicator(area, indicator)
 
-    def ProcessCandle(self, candle, sar_value):
-        # Skip unfinished candles
-        if candle.State != CandleStates.Finished:
+        def draw(_, value):
+            data = area.Chart.CreateData()
+            data.Group(value.Time).Add(element, value)
+            area.Chart.Draw(data)
+
+        indicator.Changed += draw
+
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
+        self._last_time = candle.OpenTime
+        indicator_value = self._candle_value(self._line, candle)
+        if not self._line.IsFormed:
+            return
+        line = indicator_value
+        indicator_value = float(candle.ClosePrice)-line
+        value = indicator_value
+        self._samples.append(max(value, 0))
+        if len(self._samples) > self.LookbackPeriod:
+            self._samples.pop(0)
+        self._negative_samples.append(max(-value, 0))
+        if len(self._negative_samples) > self.LookbackPeriod:
+            self._negative_samples.pop(0)
+        if len(self._samples) < self.LookbackPeriod:
+            return
+        mean = sum(self._samples)/len(self._samples)
+        sd = Math.Sqrt(sum((v-mean)**2 for v in self._samples)/len(self._samples))
+        lower, upper = mean-self.DeviationMultiplier*sd, mean+self.DeviationMultiplier*sd
+        negative_mean = sum(self._negative_samples)/len(self._negative_samples)
+        negative_sd = Math.Sqrt(sum((v-negative_mean)**2 for v in self._negative_samples)/len(self._negative_samples))
+        if not self._can_trade:
+            return
+        if self.Position != 0:
+            if max(value, 0) < mean if self.Position > 0 else max(-value, 0) < negative_mean:
+                self._apply_target(0)
+            return
+        if sd <= 0 and negative_sd <= 0:
+            return
+        side = 1 if value > 0 and value > upper else -1 if value < 0 and -value > negative_mean+self.DeviationMultiplier*negative_sd else 0
+        if side == 0:
+            return
+        self._apply_target(self.Volume if side > 0 else Decimal.Negate(self.Volume))
 
-        # Check if strategy is ready for trading
-
-        # Calculate distances
-        long_distance = 0
-        short_distance = 0
-
-        # If SAR is below price, it's in uptrend
-        if sar_value < candle.ClosePrice:
-            long_distance = float(candle.ClosePrice - sar_value)
-        # If SAR is above price, it's in downtrend
-        elif sar_value > candle.ClosePrice:
-            short_distance = float(sar_value - candle.ClosePrice)
-
-        # Update statistics
-        self.UpdateDistanceStatistics(long_distance, short_distance)
-
-        # Trading logic
-        if self._samples_count >= self.LookbackPeriod:
-            # Long signal: distance exceeds average + k*stddev and we don't have a long position
-            if long_distance > 0 and \
-               long_distance > self._avg_distance_long + self.DeviationMultiplier * self._std_dev_distance_long and \
-               self.Position <= 0:
-                # Cancel existing orders
-                self.CancelActiveOrders()
-
-                # Enter long position
-                volume = self.Volume + Math.Abs(self.Position)
-                self.BuyMarket(volume)
-
-                self.LogInfo("Long signal: Distance {0} > Avg {1} + {2}*StdDev {3}".format(
-                    long_distance, self._avg_distance_long, self.DeviationMultiplier, self._std_dev_distance_long))
-            # Short signal: distance exceeds average + k*stddev and we don't have a short position
-            elif short_distance > 0 and \
-                 short_distance > self._avg_distance_short + self.DeviationMultiplier * self._std_dev_distance_short and \
-                 self.Position >= 0:
-                # Cancel existing orders
-                self.CancelActiveOrders()
-
-                # Enter short position
-                volume = self.Volume + Math.Abs(self.Position)
-                self.SellMarket(volume)
-
-                self.LogInfo("Short signal: Distance {0} > Avg {1} + {2}*StdDev {3}".format(
-                    short_distance, self._avg_distance_short, self.DeviationMultiplier, self._std_dev_distance_short))
-
-            # Exit conditions - when price crosses SAR
-            if self.Position > 0 and candle.ClosePrice < sar_value:
-                # Exit long position
-                self.SellMarket(Math.Abs(self.Position))
-                self.LogInfo("Exit long: Price {0} crossed below SAR {1}".format(candle.ClosePrice, sar_value))
-            elif self.Position < 0 and candle.ClosePrice > sar_value:
-                # Exit short position
-                self.BuyMarket(Math.Abs(self.Position))
-                self.LogInfo("Exit short: Price {0} crossed above SAR {1}".format(candle.ClosePrice, sar_value))
-
-        # Store current distances for next update
-        self._last_long_distance = long_distance
-        self._last_short_distance = short_distance
-
-    def UpdateDistanceStatistics(self, long_distance, short_distance):
-        self._samples_count += 1
-
-        # Simple calculation of running average and standard deviation
-        if self._samples_count == 1:
-            # Initialize with first values
-            self._avg_distance_long = long_distance
-            self._avg_distance_short = short_distance
-            self._std_dev_distance_long = 0
-            self._std_dev_distance_short = 0
-        else:
-            # Update running average
-            old_avg_long = self._avg_distance_long
-            old_avg_short = self._avg_distance_short
-
-            self._avg_distance_long = old_avg_long + (long_distance - old_avg_long) / self._samples_count
-            self._avg_distance_short = old_avg_short + (short_distance - old_avg_short) / self._samples_count
-
-            # Update running standard deviation using Welford's algorithm
-            if self._samples_count > 1:
-                self._std_dev_distance_long = (1 - 1.0 / (self._samples_count - 1)) * self._std_dev_distance_long + \
-                    self._samples_count * ((self._avg_distance_long - old_avg_long) * (self._avg_distance_long - old_avg_long))
-
-                self._std_dev_distance_short = (1 - 1.0 / (self._samples_count - 1)) * self._std_dev_distance_short + \
-                    self._samples_count * ((self._avg_distance_short - old_avg_short) * (self._avg_distance_short - old_avg_short))
-
-            # We only need last LookbackPeriod samples
-            if self._samples_count > self.LookbackPeriod:
-                self._samples_count = self.LookbackPeriod
-
-        # Calculate square root for final standard deviation
-        self._std_dev_distance_long = Math.Sqrt(float(self._std_dev_distance_long) / self._samples_count)
-        self._std_dev_distance_short = Math.Sqrt(float(self._std_dev_distance_short) / self._samples_count)
+    def _record_pending(self, order):
+        self._pending_order = order
 
     def CreateClone(self):
-        """!! REQUIRED!! Creates a new instance of the strategy."""
         return parabolic_sar_distance_breakout_strategy()

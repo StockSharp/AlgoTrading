@@ -1,15 +1,24 @@
-# Bullish Divergence Short-term Long Trade Finder 策略
+# Bullish Divergence Short-Term Long Trade Finder
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-该策略寻找价格与RSI之间的看涨背离。当价格创新低而RSI在指定的枢轴范围内形成更高的低点，并且小时RSI低于40时，策略做多。当RSI超过阈值、出现看跌背离或触发止损时平仓。
+仅做多的价格/RSI 背离策略。Wilder RSI 分别使用基础周期已完成收盘价和完整 UTC 小时收盘价计算。基础周期必须整除一小时；缺失基础 K 线的小时不会更新过滤器，未完成小时不提供 RSI。
 
-- **入场条件**：
-  - 当前最低价低于前一个枢轴低点价格。
-  - RSI 在 `RsiBullConditionMin` 以下形成更高的低点，且前一个枢轴在 5–50 根K线内出现。
-  - 小时 RSI 低于 `RsiHourEntryThreshold`。
-  - 收盘价低于前一个枢轴低点价格。
-- **出场条件**：
-  - RSI 上穿 `SellWhenRsi`。
-  - 看跌背离：价格创新高而 RSI 形成更低的高点。
-  - `StartProtection` 在 `StopLossPercent` 处触发止损。
-- **指标**：RSI。
+严格低点需要 `PivotLeft` 根左侧邻居和 `PivotRight` 根后续确认 K 线。看涨背离要求价格形成更低低点、低点 RSI 升高、间隔在 `[MinPivotBars, MaxPivotBars]` 内、低点 RSI 低于 `RsiBullConditionMin`、小时 RSI 低于 `RsiHourEntryThreshold`，并且确认收盘价低于前一低点。仅在空仓时买入 `Volume`。
+
+基础 RSI 超过 `SellWhenRsi`，或在相同间隔范围内确认价格更高高点而 RSI 更低时，平掉全部实际多头。`StartProtection` 另在价格比实际成交入场价下降 `StopLossPercent` 时发出市价退出；零关闭止损。枢轴判定只使用确认时已知数据，不将交易回移到极值时刻。
+
+## 参数及默认值
+
+| 参数 | 默认值 |
+|---|---|
+| `RsiLength` | `14` |
+| `HourlyRsiLength` | `14` |
+| `PivotLeft` | `2` |
+| `PivotRight` | `2` |
+| `MinPivotBars` | `5` |
+| `MaxPivotBars` | `50` |
+| `RsiBullConditionMin` | `40` |
+| `RsiHourEntryThreshold` | `40` |
+| `SellWhenRsi` | `70` |
+| `StopLossPercent` | `2` |
+| `CandleType` | `00:01:00` |

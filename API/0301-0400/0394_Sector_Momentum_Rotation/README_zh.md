@@ -1,23 +1,36 @@
 # 行业动量轮动
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-**行业动量轮动** 策略在行业ETF之间轮动资金。每月末计算各行业在多个回溯窗口的收益，系统买入最强行业并退出较弱行业，仅持有表现最佳的部分。
+## 交易规则
 
-## 细节
-- **入场条件**：根据行业ETF动量进行每月排序。
-- **多空方向**：仅做多。
-- **出场条件**：排名变化时每月再平衡。
-- **止损**：无显式止损。
-- **默认值**：
-  - `CandleType = TimeSpan.FromMinutes(5).TimeFrame()`
-- **筛选**：
-  - 分类：动量
-  - 方向：多头
-  - 指标：价格
-  - 止损：无
-  - 复杂度：基础
-  - 时间框架：中期
-  - 季节性：是
-  - 神经网络：否
-  - 背离：否
-  - 风险级别：中等
+Capital 等分给入选领先证券，其余持仓目标为零。只允许多头；按计划的新排名替换旧持仓，不另设止损或止盈。
+
+按月在首次满足条件的同步确定足上调仓。
+
+```text
+score = ((C_d / C_d[-LookbackPeriod] - 1) + (C_d / C_d[-LongLookbackPeriod] - 1)) / 2
+selected = top(TopN, score)
+```
+
+所有不同输入证券必须具备相同开盘时刻的确定足。C_d 表示更早 UTC 日期的最后收盘，价格评分排除当天。分数相同时按证券 ID 排序。Capital 是共同计价货币的固定总预算，MinTradeUsd 要求美元兼容价格。目标数量向下取整到原生步长；小额调整跳过，全平不受最小金额限制。先卖后买，并在后续下单前跟踪实际成交及全部待处理交易腿。
+
+`C_d[-n]` 是 C_d 之前 n 个已观测日线交易时段的终值。排名仅用较早日期；`crosses above/below` 比较当前与前一已形成值，单纯相等不构成交叉。
+
+## 默认参数
+
+| 参数 | 默认值 |
+|---|---|
+| `LookbackPeriod` | `24` |
+| `CandleType` | `5 min` |
+| `Universe` | `[]` |
+| `LongLookbackPeriod` | `63` |
+| `TopN` | `1` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## 数据与执行
+
+[C#](CS/SectorMomentumRotationStrategy.cs) · [Python](PY/sector_momentum_rotation_strategy.py)
+
+这些是可执行的交易规则，并非盈利声明。日历测试把完整 BTC/TON 存档足放到指定日期验证机制，不代表股票、基金、外汇、商品或决算的历史收益。

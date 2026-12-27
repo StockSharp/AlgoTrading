@@ -1,95 +1,153 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan, Math
-from StockSharp.Messages import DataType, CandleStates
-from StockSharp.Algo.Indicators import RelativeStrengthIndex
+from System import DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from StockSharp.Algo.Indicators import *
 from StockSharp.Algo.Strategies import Strategy
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, Sides, Unit, UnitTypes
+from indicator_extensions import process_candle, process_float, to_decimal
 
 
 class rsi_30_70_strategy(Strategy):
-    """RSI 30-70 Strategy."""
-
     def __init__(self):
         super(rsi_30_70_strategy, self).__init__()
-
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(30))) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-        self._rsi_length = self.Param("RsiLength", 14) \
-            .SetDisplay("RSI Length", "RSI calculation length", "RSI")
-        self._rsi_overbought = self.Param("RsiOverbought", 70) \
-            .SetDisplay("RSI Overbought", "Overbought level", "RSI")
-        self._rsi_oversold = self.Param("RsiOversold", 30) \
-            .SetDisplay("RSI Oversold", "Oversold level", "RSI")
-        self._cooldown_bars = self.Param("CooldownBars", 10) \
-            .SetDisplay("Cooldown Bars", "Bars between trades", "Risk")
-
-        self._rsi = None
-        self._cooldown_remaining = 0
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(30))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._pRsiLength = self.Param("RsiLength", 14).SetDisplay("Rsi Length", "Rsi Length", "Strategy")
+        self._pRsiOverbought = self.Param("RsiOverbought", 70).SetDisplay("Rsi Overbought", "Rsi Overbought", "Strategy")
+        self._pRsiOversold = self.Param("RsiOversold", 30).SetDisplay("Rsi Oversold", "Rsi Oversold", "Strategy")
+        self._pCooldownBars = self.Param("CooldownBars", 10).SetDisplay("Cooldown Bars", "Cooldown Bars", "Strategy")
+        self.OrderRegistering += self._record_pending
+        self._reset_state()
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    @property
+    def RsiLength(self):
+        return int(self._pRsiLength.Value)
+
+    @RsiLength.setter
+    def RsiLength(self, value):
+        self._pRsiLength.Value = value
+
+    @property
+    def RsiOverbought(self):
+        return int(self._pRsiOverbought.Value)
+
+    @RsiOverbought.setter
+    def RsiOverbought(self, value):
+        self._pRsiOverbought.Value = value
+
+    @property
+    def RsiOversold(self):
+        return int(self._pRsiOversold.Value)
+
+    @RsiOversold.setter
+    def RsiOversold(self, value):
+        self._pRsiOversold.Value = value
+
+    @property
+    def CooldownBars(self):
+        return int(self._pCooldownBars.Value)
+
+    @CooldownBars.setter
+    def CooldownBars(self, value):
+        self._pCooldownBars.Value = value
+
+    def GetWorkingSecurities(self):
+        if self.Security is None:
+            return []
+        return [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._indicator = None
+        self._cooldown = 0
 
     def OnReseted(self):
         super(rsi_30_70_strategy, self).OnReseted()
-        self._rsi = None
-        self._cooldown_remaining = 0
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(rsi_30_70_strategy, self).OnStarted2(time)
-
-        self._rsi = RelativeStrengthIndex()
-        self._rsi.Length = int(self._rsi_length.Value)
-
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.Bind(self._rsi, self._on_process).Start()
-
+        self._reset_state()
+        if self.RsiLength < 1 or self.CooldownBars < 0:
+            raise InvalidOperationException("Positive lengths and a nonnegative cooldown are required.")
+        self._indicator = RelativeStrengthIndex()
+        self._indicator.Length = self.RsiLength
+        subscription = self.SubscribeCandles(self.CandleType)
+        subscription.Bind(self._process_candle).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, self._rsi)
             self.DrawOwnTrades(area)
+            self._plot(self.CreateChartArea(), self._indicator)
 
-    def _on_process(self, candle, rsi_val):
-        if candle.State != CandleStates.Finished:
+    def _plot(self, area, indicator):
+        element = self.DrawIndicator(area, indicator)
+
+        def draw(_, value):
+            data = area.Chart.CreateData()
+            data.Group(value.Time).Add(element, value)
+            area.Chart.Draw(data)
+
+        indicator.Changed += draw
+
+    def _record_pending(self, order):
+        self._pending_order = order
+
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _number_value(self, indicator, number, time):
+        value = process_float(indicator, number, time, True)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-
-        if not self._rsi.IsFormed:
+        self._last_time = candle.OpenTime
+        value = self._candle_value(self._indicator, candle)
+        if not self._indicator.IsFormed:
             return
-
-        if not self.IsFormedAndOnlineAndAllowTrading():
+        can_enter = self._cooldown == 0
+        if self._cooldown > 0:
+            self._cooldown -= 1
+        if not self._can_trade:
             return
-
-        if self._cooldown_remaining > 0:
-            self._cooldown_remaining -= 1
-            return
-
-        rsi_v = float(rsi_val)
-        overbought = float(self._rsi_overbought.Value)
-        oversold = float(self._rsi_oversold.Value)
-        cooldown = int(self._cooldown_bars.Value)
-
-        if rsi_v < oversold and self.Position <= 0:
-            if self.Position < 0:
-                self.BuyMarket(Math.Abs(self.Position))
-            self.BuyMarket(self.Volume)
-            self._cooldown_remaining = cooldown
-        elif rsi_v > overbought and self.Position >= 0:
-            if self.Position > 0:
-                self.SellMarket(Math.Abs(self.Position))
-            self.SellMarket(self.Volume)
-            self._cooldown_remaining = cooldown
-        elif self.Position > 0 and rsi_v > 60:
-            self.SellMarket(Math.Abs(self.Position))
-            self._cooldown_remaining = cooldown
-        elif self.Position < 0 and rsi_v < 40:
-            self.BuyMarket(Math.Abs(self.Position))
-            self._cooldown_remaining = cooldown
+        if self.Position > 0 and (value > self.RsiOverbought):
+            self._apply_target(Decimal.Zero)
+            self._cooldown = self.CooldownBars
+        elif self.Position == 0 and can_enter and (value < self.RsiOversold):
+            self._apply_target(self.Volume)
+            self._cooldown = self.CooldownBars
 
     def CreateClone(self):
         return rsi_30_70_strategy()

@@ -1,29 +1,29 @@
-# Estratégia Efficient Work
+# Efficient Work — Estratégia
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-Esta estratégia usa médias móveis em horizontes curto, médio e longo. Uma posição comprada é aberta quando a média rápida está acima de ambas as médias mais lentas, e uma posição vendida quando está abaixo delas.
+Compara SMA base com SMA de períodos completos 5×/10×: acima de ambas long, abaixo short; agregação real.
 
-## Detalhes
+### Regras e fórmulas
 
-- **Critérios de entrada**:
-  - **Comprado**: `fast MA > medium MA` e `fast MA > high MA`.
-  - **Vendido**: `fast MA < medium MA` e `fast MA < high MA`.
-- **Comprado/Vendido**: Ambos.
-- **Critérios de saída**:
-  - Um sinal contrário desencadeia uma reversão.
-- **Stops**: Nenhum.
-- **Valores padrão**:
-  - `MA Period` = 20
-  - `Medium TF Multiplier` = 5
-  - `High TF Multiplier` = 10
-- **Filtros**:
-  - Categoria: Seguidor de tendência
-  - Direção: Ambos
-  - Indicadores: Múltiplos
-  - Stops: Não
-  - Complexidade: Básico
-  - Período: Médio prazo
-  - Sazonalidade: Não
-  - Redes neurais: Não
-  - Divergência: Não
-  - Nível de risco: Médio
+As fórmulas definem detalhes antes ambíguos de confirmação, filtros, volume e prioridade de saída.
+
+```text
+fast = SMA(base closes,MaPeriod)
+medium = SMA(completed MediumTfMultiplier*baseFrame closes,MaPeriod)
+high = SMA(completed HighTfMultiplier*baseFrame closes,MaPeriod)
+long = fast>medium && fast>high; short = fast<medium && fast<high
+```
+
+C# e Python processam velas concluídas. `C/O/H/L/V` são fechamento/abertura/máxima/mínima/volume; `A` é o preço médio real de entrada. Cruzamentos exigem a observação anterior. Ordens alcançam o alvo completo desde a posição real. A proteção é verificada no fechamento e envia ordem a mercado, sem garantir o preço do limite. Saídas têm prioridade. Datas e sessões usam UTC e OpenTime. Percentuais: `1 = 1%`.
+
+Médias usam observações concluídas; EMA inicia pela SMA. SD é o desvio populacional e regressões usam índices das observações. Períodos superiores exigem blocos completos e mantêm o último valor concluído. Pivôs aguardam todas as barras de confirmação à direita.
+
+### Parâmetros e valores padrão
+
+| Parâmetro | Valor padrão |
+|---|---|
+| `CandleType` | `1 min` |
+| `MaPeriod` | `20` |
+| `MediumTfMultiplier` | `5` |
+| `HighTfMultiplier` | `10` |

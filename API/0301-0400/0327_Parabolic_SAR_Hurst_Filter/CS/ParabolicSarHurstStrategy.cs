@@ -1,227 +1,221 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
-using System.Linq;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Collections;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Parabolic SAR with Hurst Filter Strategy.
-/// Enters a position when price crosses SAR and Hurst exponent indicates a persistent trend.
-/// </summary>
+/// <summary>Parabolic SAR Hurst Filter strategy.</summary>
 public class ParabolicSarHurstStrategy : Strategy
 {
-	private readonly StrategyParam<decimal> _sarAccelerationFactor;
-	private readonly StrategyParam<decimal> _sarMaxAccelerationFactor;
-	private readonly StrategyParam<int> _hurstPeriod;
-	private readonly StrategyParam<DataType> _candleType;
-	private readonly StrategyParam<int> _signalCooldownBars;
+	private readonly StrategyParam<decimal> _pSarAccelerationFactor;
+	private readonly StrategyParam<decimal> _pSarMaxAccelerationFactor;
+	private readonly StrategyParam<int> _pHurstPeriod;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<int> _pSignalCooldownBars;
+	private int _cooldown;
+	private ParabolicSar _sar;
+	private HurstExponent _hurst;
+	private bool? _previousAbove;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	private ParabolicSar _parabolicSar = null!;
-	private HurstExponent _hurstIndicator = null!;
-	private decimal _prevSarValue;
-	private decimal _hurstValue;
-	private bool? _prevPriceAboveSar;
-	private int _cooldownRemaining;
-
-	/// <summary>
-	/// Parabolic SAR acceleration factor.
-	/// </summary>
-	public decimal SarAccelerationFactor
-	{
-		get => _sarAccelerationFactor.Value;
-		set => _sarAccelerationFactor.Value = value;
-	}
-
-	/// <summary>
-	/// Parabolic SAR maximum acceleration factor.
-	/// </summary>
-	public decimal SarMaxAccelerationFactor
-	{
-		get => _sarMaxAccelerationFactor.Value;
-		set => _sarMaxAccelerationFactor.Value = value;
-	}
-
-	/// <summary>
-	/// Hurst exponent calculation period.
-	/// </summary>
-	public int HurstPeriod
-	{
-		get => _hurstPeriod.Value;
-		set => _hurstPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type for strategy calculation.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Number of closed candles to wait before a new SAR crossover entry.
-	/// </summary>
-	public int SignalCooldownBars
-	{
-		get => _signalCooldownBars.Value;
-		set => _signalCooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Initialize strategy.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public ParabolicSarHurstStrategy()
 	{
-		_sarAccelerationFactor = Param(nameof(SarAccelerationFactor), 0.02m)
+		_pSarAccelerationFactor = Param(nameof(SarAccelerationFactor), 0.02m)
 			.SetRange(0.01m, 0.2m)
 			.SetDisplay("SAR Acceleration Factor", "Initial acceleration factor for Parabolic SAR", "SAR Settings")
-			
-			.SetOptimize(0.01m, 0.1m, 0.01m);
 
-		_sarMaxAccelerationFactor = Param(nameof(SarMaxAccelerationFactor), 0.2m)
+			.SetOptimize(0.01m, 0.1m, 0.01m);
+		_pSarMaxAccelerationFactor = Param(nameof(SarMaxAccelerationFactor), 0.2m)
 			.SetRange(0.05m, 0.5m)
 			.SetDisplay("SAR Max Acceleration Factor", "Maximum acceleration factor for Parabolic SAR", "SAR Settings")
-			
-			.SetOptimize(0.1m, 0.3m, 0.05m);
 
-		_hurstPeriod = Param(nameof(HurstPeriod), 100)
+			.SetOptimize(0.1m, 0.3m, 0.05m);
+		_pHurstPeriod = Param(nameof(HurstPeriod), 100)
 			.SetRange(20, 200)
 			.SetDisplay("Hurst Period", "Period for Hurst exponent calculation", "Hurst Settings")
-			
+
 			.SetOptimize(50, 150, 25);
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 			.SetDisplay("Candle Type", "Type of candles to use", "General");
-
-		_signalCooldownBars = Param(nameof(SignalCooldownBars), 4)
+		_pSignalCooldownBars = Param(nameof(SignalCooldownBars), 4)
 			.SetNotNegative()
 			.SetDisplay("Signal Cooldown Bars", "Closed candles to wait before a new SAR crossover entry", "General");
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Sar Acceleration Factor.</summary>
+	public decimal SarAccelerationFactor
+	{
+		get => _pSarAccelerationFactor.Value;
+		set => _pSarAccelerationFactor.Value = value;
+	}
+
+	/// <summary>Sar Max Acceleration Factor.</summary>
+	public decimal SarMaxAccelerationFactor
+	{
+		get => _pSarMaxAccelerationFactor.Value;
+		set => _pSarMaxAccelerationFactor.Value = value;
+	}
+
+	/// <summary>Hurst Period.</summary>
+	public int HurstPeriod
+	{
+		get => _pHurstPeriod.Value;
+		set => _pHurstPeriod.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
+
+	/// <summary>Signal Cooldown Bars.</summary>
+	public int SignalCooldownBars
+	{
+		get => _pSignalCooldownBars.Value;
+		set => _pSignalCooldownBars.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
+		ResetState();
+	}
 
-		_parabolicSar = null!;
-		_hurstIndicator = null!;
-		_prevSarValue = 0;
-		_hurstValue = 0.5m;
-		_prevPriceAboveSar = null;
-		_cooldownRemaining = 0;
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_cooldown = 0;
+		_previousAbove = null;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		// Create indicators
-		_parabolicSar = new ParabolicSar
-		{
-			Acceleration = SarAccelerationFactor,
-			AccelerationMax = SarMaxAccelerationFactor
-		};
-
-		_hurstIndicator = new HurstExponent
-		{
-			Length = HurstPeriod
-		};
-
-		// Create subscription for candles
+		ResetState();
+		_sar = new ParabolicSar { Acceleration = SarAccelerationFactor, AccelerationStep = SarAccelerationFactor, AccelerationMax = SarMaxAccelerationFactor };
+		_hurst = new HurstExponent { Length = HurstPeriod };
 		var subscription = SubscribeCandles(CandleType);
-
-		subscription
-			.Bind(ProcessCandle)
-			.Start();
-
-		// Start position protection
-		StartProtection(
-			takeProfit: new Unit(2, UnitTypes.Percent),
-			stopLoss: new Unit(1, UnitTypes.Percent)
-		);
-
-		// Setup chart visualization if available
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(2m, UnitTypes.Percent), new Unit(1m, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quotes = new Subscription(DataType.Level1, Security);
+			quotes.MarketData.BuildField = field;
+			SubscribeLevel1(quotes).Start();
+		}
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _parabolicSar);
-			DrawIndicator(area, _hurstIndicator);
 			DrawOwnTrades(area);
+			Plot(area, _sar);
+			Plot(CreateChartArea(), _hurst);
 		}
+	}
+
+	private void Plot(IChartArea area, IIndicator indicator)
+	{
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
+		{
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
+	}
+
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
 	}
 
 	private void ProcessCandle(ICandleMessage candle)
 	{
-		if (candle.State != CandleStates.Finished)
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
-
-		if (_cooldownRemaining > 0)
-			_cooldownRemaining--;
-
-		var sarValue = _parabolicSar.Process(new CandleIndicatorValue(_parabolicSar, candle));
-		var hurstValue = _hurstIndicator.Process(new CandleIndicatorValue(_hurstIndicator, candle));
-
-		if (!_parabolicSar.IsFormed || !_hurstIndicator.IsFormed || sarValue.IsEmpty || hurstValue.IsEmpty)
+		_lastTime = candle.OpenTime;
+		var sar = _sar.Process(candle);
+		var hurst = _hurst.Process(candle);
+		if (!_sar.IsFormed || !_hurst.IsFormed || sar.IsEmpty || hurst.IsEmpty)
 			return;
-
-		if (!IsFormedAndOnlineAndAllowTrading())
+		var above = candle.ClosePrice > sar.ToDecimal();
+		var previous = _previousAbove;
+		_previousAbove = above;
+		if (previous is null)
 			return;
-
-		var sarPrice = sarValue.ToDecimal();
-		_hurstValue = hurstValue.ToDecimal();
-		var currentSarValue = sarPrice;
-		var priceAboveSar = candle.ClosePrice > sarPrice;
-
-		if (_prevPriceAboveSar is null || _prevSarValue == 0)
-		{
-			_prevSarValue = currentSarValue;
-			_prevPriceAboveSar = priceAboveSar;
-			return;
-		}
-
-		if (_hurstValue > 0.55m)
-		{
-			var bullishCross = !_prevPriceAboveSar.Value && priceAboveSar;
-			var bearishCross = _prevPriceAboveSar.Value && !priceAboveSar;
-
-			if (_cooldownRemaining == 0 && bullishCross && Position <= 0)
-			{
-				BuyMarket(Volume + (Position < 0 ? Math.Abs(Position) : 0m));
-				_cooldownRemaining = SignalCooldownBars;
-			}
-			else if (_cooldownRemaining == 0 && bearishCross && Position >= 0)
-			{
-				SellMarket(Volume + (Position > 0 ? Math.Abs(Position) : 0m));
-				_cooldownRemaining = SignalCooldownBars;
-			}
-		}
-		else
-		{
-			if (Position > 0)
-				SellMarket(Position);
-			else if (Position < 0)
-				BuyMarket(Math.Abs(Position));
-		}
-
-		_prevSarValue = currentSarValue;
-		_prevPriceAboveSar = priceAboveSar;
+		var persistent = hurst.ToDecimal() > .55m;
+		TradeSignals(persistent && !previous.Value && above, persistent && previous.Value && !above, !persistent, !persistent);
 	}
+
+	private void TradeSignals(bool buy, bool sell, bool closeLong, bool closeShort)
+	{
+		var cooling = _cooldown > 0;
+		if (cooling)
+			_cooldown--;
+		if (!CanTrade)
+			return;
+		var side = buy ? 1 : sell ? -1 : 0;
+		if (!cooling && side != 0 && Math.Sign(Position) != side)
+		{
+			ApplyTarget(side * Volume);
+			_cooldown = SignalCooldownBars;
+			return;
+		}
+		if (Position != 0m)
+		{
+			if (Position > 0m ? closeLong : closeShort)
+			{
+				ApplyTarget(0m);
+				_cooldown = SignalCooldownBars;
+			}
+		}
+		else if (!cooling && side != 0)
+		{
+			ApplyTarget(side * Volume);
+			_cooldown = SignalCooldownBars;
+		}
+	}
+
 }

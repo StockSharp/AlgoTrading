@@ -1,143 +1,182 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan, Math
-from StockSharp.Messages import DataType, CandleStates, Unit, UnitTypes
-from StockSharp.Algo.Indicators import ExponentialMovingAverage
+from System import DateTimeKind, DayOfWeek, DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from System.Globalization import CultureInfo, DateTimeStyles, NumberStyles
+from System.IO import File
+from StockSharp.Algo.Indicators import *
 from StockSharp.Algo.Strategies import Strategy
-from indicator_extensions import *
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, Sides, Unit, UnitTypes
+from indicator_extensions import process_candle, process_float, to_decimal
+
 
 class earnings_announcements_with_buybacks_strategy(Strategy):
-    """Strategy that buys the primary instrument before synthetic earnings events
-    when a synthetic buyback regime is active and exits after the event."""
-
     def __init__(self):
         super(earnings_announcements_with_buybacks_strategy, self).__init__()
+        self._pDaysBefore = self.Param("DaysBefore", 5).SetDisplay("Days Before", "Days Before", "Strategy")
+        self._pDaysAfter = self.Param("DaysAfter", 1).SetDisplay("Days After", "Days After", "Strategy")
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._pEarningsCalendarFile = self.Param("EarningsCalendarFile", None).SetDisplay("Earnings Calendar File", "Earnings Calendar File", "Strategy")
+        self.OrderRegistering += self._record_pending
 
-        self._days_before = self.Param("DaysBefore", 5) \
-            .SetRange(1, 10) \
-            .SetDisplay("Days Before", "Bars before the synthetic earnings event to enter", "Trading")
 
-        self._days_after = self.Param("DaysAfter", 1) \
-            .SetRange(1, 10) \
-            .SetDisplay("Days After", "Bars after the synthetic earnings event to exit", "Trading")
-
-        self._event_cycle_bars = self.Param("EventCycleBars", 20) \
-            .SetRange(8, 80) \
-            .SetDisplay("Event Cycle Bars", "Distance between synthetic earnings events", "Trading")
-
-        self._buyback_length = self.Param("BuybackLength", 8) \
-            .SetRange(2, 40) \
-            .SetDisplay("Buyback Length", "Smoothing length for the synthetic buyback proxy", "Indicators")
-
-        self._buyback_threshold = self.Param("BuybackThreshold", 0.7) \
-            .SetRange(-5.0, 5.0) \
-            .SetDisplay("Buyback Threshold", "Minimum synthetic buyback score required to enter", "Indicators")
-
-        self._cooldown_bars = self.Param("CooldownBars", 2) \
-            .SetRange(0, 20) \
-            .SetDisplay("Cooldown Bars", "Closed candles to wait before another position change", "Risk")
-
-        self._stop_loss = self.Param("StopLoss", 2.5) \
-            .SetRange(0.5, 10.0) \
-            .SetDisplay("Stop Loss %", "Stop loss percentage", "Risk")
-
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-
-        self._buyback_proxy = None
-        self._bar_index = 0
-        self._holding_remaining = 0
-        self._cooldown_remaining = 0
-        self._latest_buyback_value = 0.0
+        self._reset_state()
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def DaysBefore(self):
+        return int(self._pDaysBefore.Value)
+
+    @DaysBefore.setter
+    def DaysBefore(self, value):
+        self._pDaysBefore.Value = value
+
+    @property
+    def DaysAfter(self):
+        return int(self._pDaysAfter.Value)
+
+    @DaysAfter.setter
+    def DaysAfter(self, value):
+        self._pDaysAfter.Value = value
+
+    @property
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    @property
+    def EarningsCalendarFile(self):
+        return self._pEarningsCalendarFile.Value
+
+    @EarningsCalendarFile.setter
+    def EarningsCalendarFile(self, value):
+        self._pEarningsCalendarFile.Value = value
 
     def GetWorkingSecurities(self):
-        result = []
-        if self.Security is not None:
-            result.append((self.Security, self.candle_type))
-        return result
+        if self.Security is None:
+            return []
+        return [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+
+
+        self._events,self._seen,self._daily_closes,self._due = [],set(),{},None
+
 
     def OnReseted(self):
         super(earnings_announcements_with_buybacks_strategy, self).OnReseted()
-        self._buyback_proxy = None
-        self._bar_index = 0
-        self._holding_remaining = 0
-        self._cooldown_remaining = 0
-        self._latest_buyback_value = 0.0
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(earnings_announcements_with_buybacks_strategy, self).OnStarted2(time)
+        self._reset_state()
 
-        self._buyback_proxy = ExponentialMovingAverage()
-        self._buyback_proxy.Length = int(self._buyback_length.Value)
 
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.Bind(self.ProcessCandle).Start()
+        if not self.EarningsCalendarFile or not File.Exists(self.EarningsCalendarFile):
+            raise InvalidOperationException("EarningsCalendarFile is required; earnings and buybacks cannot be inferred from OHLC.")
+        lines = list(File.ReadAllLines(self.EarningsCalendarFile))
+        if len(lines) < 2 or lines[0].strip() != "PublishedAt,SecurityId,EventDate,BuybackActive":
+            raise InvalidOperationException("EarningsCalendarFile requires PublishedAt,SecurityId,EventDate,BuybackActive.")
+        keys = set()
+        for line in lines[1:]:
+            row = [cell.strip() for cell in line.split(",")]
+            if len(row) != 4:
+                raise InvalidOperationException("EarningsCalendarFile contains an invalid row.")
+            try:
+                published = DateTime.ParseExact(row[0],"O",CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind)
+                date = DateTime.ParseExact(row[2],"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal)
+            except:
+                raise InvalidOperationException("EarningsCalendarFile contains an invalid date.")
+            key = (published.Ticks,row[1].upper(),date.Ticks)
+            if published.Kind != DateTimeKind.Utc or not row[1] or row[3] not in ("0","1") or key in keys:
+                raise InvalidOperationException("EarningsCalendarFile contains an invalid or duplicate publication.")
+            keys.add(key)
+            if row[1].upper() == self.Security.Id.upper():
+                self._events.append((published,date,row[3] == "1"))
 
+        subscription = self.SubscribeCandles(self.CandleType)
+        subscription.Bind(self._process_candle).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
             self.DrawOwnTrades(area)
 
-        self.StartProtection(
-            Unit(2, UnitTypes.Percent),
-            Unit(float(self._stop_loss.Value), UnitTypes.Percent)
-        )
+    def _record_pending(self, order):
+        self._pending_order = order
 
-    def ProcessCandle(self, candle):
-        if candle.State != CandleStates.Finished:
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _number_value(self, indicator, number, time):
+        value = process_float(indicator, number, time, True)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
+        self._last_time = candle.OpenTime
 
-        buyback_signal = self.CalculateBuybackSignal(candle)
-        result = process_float(self._buyback_proxy, buyback_signal, candle.OpenTime, True)
-        self._latest_buyback_value = float(result)
 
-        if not self._buyback_proxy.IsFormed or not self.IsFormedAndOnlineAndAllowTrading():
-            self._bar_index += 1
+
+        date = candle.OpenTime.Date
+        if date.DayOfWeek in (DayOfWeek.Saturday,DayOfWeek.Sunday):
             return
+        self._daily_closes[date] = float(candle.ClosePrice)
+        if not self._can_trade:
+            return
+        if self.Position != 0:
+            if self._due is not None and date >= self._due:
+                self._apply_target(0)
+                self._due = None
+            return
+        known = {}
+        for row in sorted(self._events,key=lambda row:row[0].Ticks):
+            if row[0] <= candle.CloseTime:
+                known[row[1]] = row
+        for event_date in sorted(known):
+            row = known[event_date]
+            if event_date in self._seen or date < self._business_day(event_date,-self.DaysBefore) or date > event_date or not row[2]:
+                continue
+            self._due = self._business_day(event_date,self.DaysAfter)
+            self._seen.add(event_date)
+            self._apply_target(self.Volume)
+            break
 
-        cooldown = int(self._cooldown_bars.Value)
-        days_before = int(self._days_before.Value)
-        days_after = int(self._days_after.Value)
-        event_cycle = int(self._event_cycle_bars.Value)
-        buyback_thresh = float(self._buyback_threshold.Value)
 
-        if self._cooldown_remaining > 0:
-            self._cooldown_remaining -= 1
+    @staticmethod
+    def _business_day(date,offset):
+        while offset != 0:
+            step = 1 if offset > 0 else -1
+            date = date.AddDays(step)
+            if date.DayOfWeek not in (DayOfWeek.Saturday,DayOfWeek.Sunday):
+                offset -= step
+        return date
 
-        if self._holding_remaining > 0:
-            self._holding_remaining -= 1
-            if self._holding_remaining == 0 and self.Position > 0:
-                self.SellMarket(self.Position)
-                self._cooldown_remaining = cooldown
-
-        bars_to_event = event_cycle - (self._bar_index % event_cycle)
-        in_entry_window = bars_to_event <= days_before and bars_to_event > 0
-        buyback_active = self._latest_buyback_value >= buyback_thresh
-
-        if self._cooldown_remaining == 0 and self.Position == 0 and in_entry_window and buyback_active:
-            self.BuyMarket()
-            self._holding_remaining = days_after + 1
-            self._cooldown_remaining = cooldown
-
-        self._bar_index += 1
-
-    def CalculateBuybackSignal(self, candle):
-        price_base = max(float(candle.OpenPrice), 1.0)
-        price_step = float(self.Security.PriceStep) if self.Security is not None and self.Security.PriceStep is not None else 1.0
-        range_val = max(float(candle.HighPrice) - float(candle.LowPrice), price_step)
-        close_location = ((float(candle.ClosePrice) - float(candle.LowPrice)) - (float(candle.HighPrice) - float(candle.ClosePrice))) / range_val
-        compression = 1.0 - min(0.2, range_val / price_base)
-
-        return (close_location * 2.0) + compression
 
     def CreateClone(self):
         return earnings_announcements_with_buybacks_strategy()

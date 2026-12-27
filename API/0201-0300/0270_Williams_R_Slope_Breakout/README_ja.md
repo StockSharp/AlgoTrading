@@ -1,35 +1,51 @@
-# Williams %R スロープ・ブレイクアウト戦略
+# Williams R Slope Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
 
-Williams %R スロープ・ブレイクアウト戦略は、Williams %Rの変化率を監視します。異常に急な傾きは、新しいトレンドが形成されつつあることを示唆します。
+Williams %R の統計的なブレイクアウトを売買します。方向と決済条件は数式に示します。
 
-テストによると、年平均リターンは約139%です。株式市場で最もよく機能します。
+## 売買ルール
 
-傾きが標準偏差の倍数だけ典型的なレベルを超えたときにエントリーし、加速の方向にトレードを行い、保護的なストップを設定します。
+C、O、H、L、V は確定足の終値、始値、高値、安値、出来高です。L / S は買い / 売りの新規建て、X_L / X_S は対応する建玉の全決済です。E は実際の平均約定建値です。
 
-早期のトレンド参入を求めるアクティブなトレーダーに向いています。傾きが通常の水準に戻ったときにポジションを手仕舞います。デフォルト `WilliamsRPeriod` = 14。
+新しい確定足のみを処理します。指標と統計窓全体の形成を待ち、標準偏差がゼロの場合は新規建てしません。統計には現在の標本を含め、母標準偏差を使います。
 
-## 詳細
+```text
+n = SlopePeriod
+k = BreakoutMultiplier
+I[t] = WilliamsR(WilliamsRPeriod)
+x[t] = I[t] - I[t−1]
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
 
-- **エントリー条件**: インジケーターが偏差乗数分だけ平均を超える。
-- **ロング/ショート**: 両方向。
-- **エグジット条件**: インジケーターが平均に戻る。
-- **ストップ**: はい。
-- **デフォルト値**:
-  - `WilliamsRPeriod` = 14
-  - `SlopePeriod` = 20
-  - `BreakoutMultiplier` = 2.0m
-  - `StopLossPercent` = 2.0m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **フィルター**:
-  - カテゴリ: ブレイクアウト
-  - 方向: 両方
-  - インジケーター: Williams %R
-  - ストップ: はい
-  - 複雑さ: 中級
-  - 時間軸: 短期
-  - 季節性: いいえ
-  - ニューラルネットワーク: いいえ
-  - ダイバージェンス: いいえ
-  - リスクレベル: 中
+L: x > 0 ∧ x > B+ ∧ I > CenterLevel
+S: x < 0 ∧ x < B− ∧ I < CenterLevel
+X_L: x ≤ μ
+X_S: x ≥ μ
+```
 
+n と k は以下の窓幅と倍率のパラメーターです。
+
+建玉がなく、売買が許可された場合だけ新規建てします。成行注文は実際の約定済み建玉を +Volume、-Volume、ゼロへ調整します。未完了の注文がある間は再発注しません。
+
+シグナル注文後、CooldownBars の個数だけ後続の形成済み標本で新規建てを停止します。シグナル決済と標準の保護は待機中も有効です。
+
+ローカルの標準ストップは実際の約定建値と以下の百分率を使い、買気配・売気配を監視して成行で全決済します。約定値は発動水準と異なる場合があります。利食いはありません。 `StopLossPercent`.
+
+## 既定のパラメーター
+
+```text
+WilliamsRPeriod = 14
+SlopePeriod = 20
+BreakoutMultiplier = 2
+StopLossPercent = 2
+CooldownBars = 1200
+CenterLevel = -50
+CandleType = 5 min
+```
+
+## ソースコード
+
+[C#](CS/WilliamsRSlopeBreakoutStrategy.cs) | [Python](PY/williams_r_slope_breakout_strategy.py)

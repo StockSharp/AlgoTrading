@@ -1,23 +1,48 @@
 # Volatility Cluster Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
 
-確定した5分足を使用し、指標の形成と取引許可を待ちます。移動統計にはシグナル足を含めます。`C`は終値、`M = SMA(C, 20)`、`D = 母標準偏差(C, 20)`、`U = M + 2 × D`、`L = M − 2 × D`、`A = ATR(14)`で、真の値幅をWilder方式で平滑化します。
+移動統計にはシグナル足を含め、ATR は真の値幅を Wilder 平滑化します。建玉ゼロからは高ボラティリティとバンド突破の両方が必要です。ストップにはシグナルの終値と ATR を固定し、その後の変動で動かしません。シグナル注文後 CooldownBars=60 は新規建てだけを止め、全決済条件は有効です。利食い・追従ストップはありません。
 
-高ボラティリティ条件は `A >= 1.15 × SMA(A, 28)` です。
+## 売買ルール
 
-建玉がないとき、高ボラティリティが確認され `C >= U` なら買い、`C <= L` なら売ります。新規数量は `Volume` です。待機期間が終了し、未完了注文がない場合のみ新規エントリーできます。 エントリーには `A > 0` が必要です。
+C、O、H、L、V は確定足の終値、始値、高値、安値、出来高です。L / S は買い / 売りの新規建て、X_L / X_S は対応する建玉の全決済です。E は実際の平均約定建値です。
 
-`k = StopMultiplier`. エントリー時のシグナル足の終値とATRを固定します。買い建玉のストップは `C_entry − k × A_entry`、売り建玉は `C_entry + k × A_entry` です。各足の確定時に終値が固定ストップに達した場合、買いで `C <= M`、売りで `C >= M` の場合、または高ボラティリティ条件が失効した場合、実際の残存建玉を全量成行で決済します。
+必要な指標と過去の観測がそろってから、新しい確定足のみで判定します。売買許可と前回注文の完了が必要です。
 
-注文後の次の60本の確定足では新規エントリーを停止しますが、決済判定は継続します。ストップは足の終値で判定し、成行注文は利用可能な価格で約定します。保有中のストップ距離は固定です。利食い注文とトレーリングストップはありません。
+```text
+M = SMA(C,PriceAvgPeriod)
+σ = SD(C,PriceAvgPeriod)
+A = ATR(AtrPeriod)
+G = A ≥ 1.15 × SMA(A,2×AtrPeriod)
+U = M + StdDevMultiplier × σ
+D = M - StdDevMultiplier × σ
+P_SL_long = C[t₀] - StopMultiplier × A[t₀]
+P_SL_short = C[t₀] + StopMultiplier × A[t₀]
 
-## 既定パラメーター
+L: G ∧ A > 0 ∧ C ≥ U
+S: G ∧ A > 0 ∧ C ≤ D
+X_L: C ≤ M ∨ ¬G ∨ C ≤ P_SL_long
+X_S: C ≥ M ∨ ¬G ∨ C ≥ P_SL_short
+```
+
+建玉がなく、売買が許可された場合だけ新規建てします。成行注文は実際の約定済み建玉を +Volume、-Volume、ゼロへ調整します。未完了の注文がある間は再発注しません。
+
+シグナル注文後、CooldownBars の個数だけ後続の形成済み標本で新規建てを停止します。シグナル決済と標準の保護は待機中も有効です。
+
+決済水準は確定足の終値でのみ判定し、実際の全建玉を成行決済します。足の途中で触れただけでは発動せず、水準どおりの約定も保証しません。
+
+## 既定のパラメーター
 
 ```text
 PriceAvgPeriod = 20
-StdDevMultiplier = 2
 AtrPeriod = 14
+StdDevMultiplier = 2
 StopMultiplier = 2
 CooldownBars = 60
-CandleType = TimeSpan.FromMinutes(5).TimeFrame()
+CandleType = 5 min
 ```
+
+## ソースコード
+
+[C#](CS/VolatilityClusterBreakoutStrategy.cs) | [Python](PY/volatility_cluster_breakout_strategy.py)

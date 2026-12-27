@@ -1,39 +1,39 @@
-# Strategy Tester Beispiel-Strategie
+# ADX- und Regressionsmomentum-Strategie
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Dieses Beispiel veranschaulicht, wie Momentum und Trendstärke kombiniert werden können,
-um ein einfaches diskretionäres System zu bilden. Eine lineare Regressionsteigung misst
-das kurzfristige Momentum, während der Average Directional Index die Persistenz einer
-Bewegung bewertet. Zwei unabhängige Regeln lösen Einstiege aus: ein Momentum-Pivot
-begleitet von einem ADX-Rückgang, oder ein neues ADX-Hoch mit Momentum, das sich aus
-negativen Werten nach oben dreht.
+## Handelsregeln
 
-Die Strategie ist bewusst einfach gehalten und konzentriert sich auf Long-Positionen.
-Sie dient als Vorlage zum Testen von Ideen wie ATR-basierten Risikoniveaus und optionalen
-Ausstiegskontrollen. Entwickler können die Ausstiegslogik erweitern oder Stop-Loss-
-Handling hinzufügen, um daraus ein vollständiges Trading-Modell zu machen.
+```text
+m = linear_regression_slope(C, MomentumLength); a = ADX(AdxLength)
+m_peak: m[t-1] > m[t-2] AND m[t-1] > m; a_peak: a[t-1] > a[t-2] AND a[t-1] > a
+L: a > AdxKeyLevel AND ((m_peak AND a < a[t-1]) OR (a_peak AND m[t-1] < 0 AND m > m[t-1]))
+X_L: a < AdxKeyLevel OR (IsMomentumExitEnabled AND m_peak); exits take priority; S = disabled
+```
 
-## Details
+Neue abgeschlossene Kerzen werden nach vollständigem Aufwärmen ausgewertet. SMA und Populationsstandardabweichung enthalten den aktuellen Schluss; EMA beginnt mit SMA, ATR/RSI nutzen Wilder. Orders bringen die tatsächliche Position auf +Volume, -Volume oder null. Doppelte Zeitstempel und offene Orders erzeugen keine Doppelaufträge.
 
-- **Einstiegskriterien**:
-  - Momentum-Pivot-Hoch und ADX im Rückgang.
-  - ADX-Pivot-Hoch mit Momentum, das von unterhalb null ansteigt.
-- **Long/Short**: Standardmäßig nur Long.
-- **Ausstiegskriterien**:
-  - Momentum-Pivot-Hoch (wenn Momentum-Ausstieg aktiviert ist).
-  - Platzhalter für benutzerdefinierten Strategieausstieg.
-- **Stops**: Keine; ATR-Werte sind für externe Verwendung verfügbar.
-- **Standardwerte**:
-  - Momentum-Länge = 20, DI-Länge = 14.
-  - ADX-Schlüsselniveau = 25, ATR-Länge = 14.
-- **Filter**:
-  - Kategorie: Momentum
-  - Richtung: Long
-  - Indikatoren: Lineare Regression, ADX, ATR
-  - Stops: Nein
-  - Komplexität: Niedrig
-  - Zeitrahmen: Kurz/mittel
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Ja (Momentum-Pivots)
-  - Risikolevel: Mittel
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L / S eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
+
+Nach einer Signalorder blockiert CooldownBars neue Einstiege für diese Anzahl nachfolgender ausgebildeter Werte. Signalausstiege und nativer Schutz bleiben während der Pause aktiv.
+
+Ein separater Stopp oder ein Gewinnziel ist nicht eingerichtet; die angegebenen Ausstiegssignale schließen die Position vollständig am Markt.
+
+`C_d[-n]` ist der Schluss n beobachtete Tagessitzungen vor C_d. Rangfolgen nutzen nur frühere Tage. `crosses above/below` vergleicht aktuelle und vorherige ausgebildete Werte; Gleichheit allein ist keine Kreuzung.
+
+## Standardparameter
+
+| Parameter | Standard |
+|---|---|
+| `CandleType` | `30 min` |
+| `AdxLength` | `14` |
+| `AdxKeyLevel` | `20` |
+| `CooldownBars` | `10` |
+| `MomentumLength` | `20` |
+| `IsMomentumExitEnabled` | `true` |
+
+## Daten und Ausführung
+
+[C#](CS/AdxTesterStrategy.cs) · [Python](PY/adx_tester_strategy.py)
+
+Dies sind ausführbare Regeln, keine Renditezusage. Kalendertests datieren vollständige archivierte BTC/TON-Kerzen um und prüfen Mechanik; sie belegen keine historischen Aktien-, Fonds-, Währungs-, Rohstoff- oder Ereignisrenditen.

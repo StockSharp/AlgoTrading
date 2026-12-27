@@ -8,10 +8,10 @@ clr.AddReference("StockSharp.Algo.Strategies")
 
 from System import DateTime, InvalidOperationException
 from System.Globalization import CultureInfo
-from System import TimeSpan, Math, Decimal
+from System import TimeSpan, Math, Decimal, ValueTuple
 from StockSharp.Messages import DataType, CandleStates, Unit, UnitTypes
 from StockSharp.Algo.Indicators import Momentum, SimpleMovingAverage
-from StockSharp.BusinessEntities import Subscription
+from StockSharp.BusinessEntities import Subscription, Security
 from StockSharp.Messages import Level1Fields
 from StockSharp.Algo.Strategies import Strategy
 from indicator_extensions import *
@@ -95,6 +95,9 @@ class seasonality_adjusted_momentum_strategy(Strategy):
 
     def _process_candle(self, candle, momentum_value):
         if candle.State != CandleStates.Finished:
+            return
+
+        if not self._momentum.IsFormed:
             return
 
         mv = float(momentum_value)
@@ -184,5 +187,8 @@ class seasonality_adjusted_momentum_strategy(Strategy):
                 self._seasonal_value = float(Decimal.Divide(total, Decimal(len(values))))
             self._seasonal_month = month
         return self._seasonal_value
+    def GetWorkingSecurities(self):
+        return [] if self.Security is None else [ValueTuple[Security, DataType](self.Security, self._candle_type.Value)]
+
     def CreateClone(self):
         return seasonality_adjusted_momentum_strategy()

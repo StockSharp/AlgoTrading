@@ -1,14 +1,30 @@
 # Estrategia de Anomalía del Día de Pago
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Esta estrategia explota el efecto "payday" manteniendo un ETF de mercado amplio alrededor de las fechas típicas de pago de salarios. El ETF se posee desde dos días de negociación antes del fin de mes hasta el tercer día de negociación del nuevo mes, capturando las entradas de capital de las contribuciones salariales.
+## Reglas de negociación
 
-El resto del mes la cartera está en efectivo. Las velas diarias determinan la ventana y las órdenes de mercado ajustan la posición.
+```text
+L: remaining_weekdays_in_month <= 2 OR weekday_number_in_month <= 3
+X_L: outside_window; no_weekend_orders
+```
 
-## Detalles
+Todos los instrumentos distintos necesitan velas terminadas con la misma apertura. C_d es el último cierre de una fecha UTC anterior; se excluye el día actual de las puntuaciones históricas. Los empates se resuelven por ID. Capital es un presupuesto bruto fijo en la moneda común; MinTradeUsd requiere precios compatibles con USD. Se redondea al paso nativo; ajustes pequeños se omiten, la liquidación completa evita el mínimo y las ventas preceden a las compras. Se contabilizan ejecuciones reales y todas las órdenes pendientes.
 
-- **Instrumento**: ETF de mercado amplio.
-- **Ventana**: desde dos días antes del fin de mes hasta el tercer día de negociación del mes siguiente.
-- **Posicionamiento**: largo durante la ventana, sin posición en otros momentos.
-- **Datos**: velas diarias.
-- **Control de riesgo**: operación omitida si el valor de la orden está por debajo de `MinTradeUsd`.
+Las fechas UTC usan lunes–viernes sin fuente de festivos bursátiles. Se ejecuta en la primera vela terminada disponible del intervalo; una vela diaria no permite operar retrospectivamente a su apertura. Se mantiene la cantidad inicial y se liquida toda la posición fuera del intervalo. El tamaño usa Capital y lotes nativos, sin stop ni objetivo separados.
+
+`C_d[-n]` es el cierre n sesiones diarias observadas antes de C_d. El ranking solo usa fechas anteriores. `crosses above/below` compara valores formados actuales y anteriores; la igualdad por sí sola no es un cruce.
+
+## Parámetros predeterminados
+
+| Parámetro | Predeterminado |
+|---|---|
+| `CandleType` | `1 d` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Datos y ejecución
+
+[C#](CS/PaydayAnomalyStrategy.cs) · [Python](PY/payday_anomaly_strategy.py)
+
+Son reglas ejecutables, no una promesa de rentabilidad. Las pruebas de calendario trasladan velas completas del archivo BTC/TON a fechas explícitas para validar la mecánica; no representan rendimientos históricos de acciones, fondos, divisas, materias primas ni anuncios.

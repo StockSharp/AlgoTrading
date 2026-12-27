@@ -1,32 +1,50 @@
-# Donchian Volatilitätskontraktions-Strategie
+# Donchian Volatility Contraction
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Die **Donchian Volatility Contraction**-Strategie basiert auf dem Donchian-Kanal-Ausbruch nach einer Volatilitätskontraktion.
+Die Strategie handelt in C# und Python nach den folgenden Regeln abgeschlossener Kerzen.
 
-Tests zeigen eine durchschnittliche Jahresrendite von etwa 187%. Sie funktioniert am besten im Aktienmarkt.
+## Handelsregeln
 
-Signale werden ausgelöst, wenn Donchian Volatilitätskontraktionsmuster auf Intraday-Daten (5m) bestätigt. Dies macht die Methode für aktive Trader geeignet.
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L_entry / S_entry eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
 
-Stops basieren auf ATR-Vielfachen und Faktoren wie DonchianPeriod, AtrPeriod. Passen Sie diese Standardwerte an, um Risiko und Ertrag auszubalancieren.
+Nur neue abgeschlossene Kerzen werden verarbeitet. Alle benötigten Indikatoren und vollständigen sekundären Statistikfenster müssen ausgebildet sein. SMA und SD enthalten den aktuellen Wert; SD ist die Standardabweichung der Grundgesamtheit. Doppelte und ältere Kerzen werden ignoriert.
 
-## Details
-- **Einstiegskriterien**: siehe Implementierung für Indikatorbedingungen.
-- **Long/Short**: Beide Richtungen.
-- **Ausstiegskriterien**: entgegengesetztes Signal oder Stop-Logik.
-- **Stops**: Ja, unter Verwendung indikatorbasierter Berechnungen.
-- **Standardwerte**:
-  - `DonchianPeriod = 20`
-  - `AtrPeriod = 14`
-  - `VolatilityFactor = 2.0m`
-  - `CandleType = TimeSpan.FromMinutes(5).TimeFrame()`
-- **Filter**:
-  - Kategorie: Trendfolge
-  - Richtung: Beide
-  - Indikatoren: Donchian
-  - Stops: Ja
-  - Komplexität: Mittel
-  - Zeitrahmen: Intraday (5m)
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+```text
+U,D = highest(H,DonchianPeriod), lowest(L,DonchianPeriod)
+w = U-D; mu = SMA(w,DonchianPeriod); sigma = SD(w,DonchianPeriod)
+squeeze = w[t-1] <= max(mu[t-1]-VolatilityFactor*sigma[t-1],PriceStep)
+a = ATR(AtrPeriod); mid = (U[t-1]+D[t-1])/2
+
+L_entry: squeeze AND C >= U[t-1]+0.05*a
+S_entry: squeeze AND C <= D[t-1]-0.05*a
+X_L: C <= mid
+X_S: C >= mid
+```
+
+Neue Einstiege erfordern eine leere Position. Bei bestehender Position haben Ausstiege Vorrang. Eine Marktorder passt den tatsächlich ausgeführten Bestand auf +Volume, -Volume oder null an; offene Orders blockieren weitere Aufträge.
+
+Nach einer Signalorder blockiert CooldownBars neue Einstiege für diese Anzahl nachfolgender ausgebildeter Werte. Signalausstiege und nativer Schutz bleiben während der Pause aktiv.
+
+`CooldownBars`
+
+Der lokale native Schutz verwendet tatsächliche Einstiegskurse, überwacht Geld/Brief und schließt vollständig am Markt. SL und TP sind unten in Prozent angegeben; ohne TP gibt es kein Gewinnziel.
+
+```text
+SL = StopLossPercent %
+```
+
+## Standardparameter
+
+| Parameter | Standardwert |
+|---|---|
+| `DonchianPeriod` | `20` |
+| `AtrPeriod` | `14` |
+| `VolatilityFactor` | `2m` |
+| `CooldownBars` | `72` |
+| `StopLossPercent` | `2m` |
+| `CandleType` | `TimeSpan.FromMinutes(5).TimeFrame()` |
+
+## Quellcode
+
+[C#](CS/DonchianWithVolatilityContractionStrategy.cs) | [Python](PY/donchian_volatility_contraction_strategy.py)

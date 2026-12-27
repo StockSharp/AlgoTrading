@@ -1,20 +1,40 @@
-# Rohöl-Prognostiziert-Aktien-Strategie
+# Crude Oil Predicts Equity
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Diese Strategie nutzt die Beziehung zwischen Rohöl und Aktienrenditen. Wenn die Rendite von Rohöl im vergangenen Monat positiv ist, investiert die Strategie in einen Aktien-ETF. Andernfalls rotiert das Kapital in einen Cash- oder Anleihen-ETF und bleibt aus Aktien heraus, wenn Öl schwach ist.
+Die Strategie handelt in C# und Python nach den folgenden Regeln abgeschlossener Kerzen.
 
-Der Algorithmus überwacht Tageskerzen und prüft das Signal am ersten Handelstag jedes Monats. Orders werden zu Marktpreisen eingereicht und respektieren eine Mindesthandelsgröße, um kleine Ausführungen zu vermeiden.
+## Handelsregeln
 
-## Details
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L_entry / S_entry eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
 
-- **Universum**: Ein Aktien-ETF, ein Rohölinstrument und ein Cash- oder Anleihen-ETF.
-- **Signal**: Long im Aktien-ETF, wenn die `Lookback`-Periodenrendite von Rohöl größer als null ist; andernfalls Cash-ETF halten.
-- **Rebalancing**: Monatlich, zu Monatsbeginn.
-- **Positionierung**: Long Aktien oder Cash, niemals beides.
-- **Parameter**:
-  - `Equity` – Ziel-Aktien-ETF.
-  - `Oil` – Rohölinstrument für das Signal.
-  - `CashEtf` – Defensivanlage bei negativer Ölrendite.
-  - `Lookback` – Anzahl der Kerzen zur Berechnung der Ölrendite.
-  - `CandleType` – Kerzen-Zeitrahmen (Standard: 1 Tag).
-- **Hinweis**: Das Beispiel konzentriert sich auf die Struktur und lässt Transaktionskosten und Slippage außer Acht.
+```text
+m=OilClose[t]/OilClose[t-Lookback]-1 over completed oil-role candles
+selected=Security if m>0 else CashEtfSecurityId
+budget=max(Portfolio.CurrentValue,0)
+target[selected]=floor(budget/C[selected]/VolumeStep[selected])*VolumeStep[selected]
+target[other roles]=0
+
+L_entry: once per UTC month after Lookback+1 synchronized closed candles
+S_entry: none
+X_L: liquidate the outgoing equity/cash ETF holding
+X_S: none
+```
+
+Security ist das handelbare Aktieninstrument, OilSecurityId der Öl-Signalstrom und CashEtfSecurityId der defensive handelbare ETF. Echte Öl-, Aktien- und ETF-Daten mit USD-Preisen und Mengenmetadaten sind nötig. IDs dürfen übereinstimmen und werden nur einmal abonniert. Gleichbleibende oder fallende Ölpreise wählen den defensiven ETF. Monatliche Rotation nach vollständiger Historie, ohne zusätzlichen Aktien-SMA-Filter.
+
+Ziele werden einmal je UTC-Monat nach synchronen abgeschlossenen Kerzen aller unterschiedlichen Instrumente fixiert. Native Mengenschritte und Mindestmengen gelten. Vollständige Schließungen umgehen MinTradeUsd, kleinere andere Anpassungen entfallen. Alle ausstehenden Orders werden vor dem Senden erfasst; Reduzierungen kommen vor Käufen, weitere Ausführungen gleichen Restziele ab. Nur Long-Allokation ohne separaten Stopp oder Gewinnziel.
+
+## Standardparameter
+
+| Parameter | Standardwert |
+|---|---|
+| `OilSecurityId` | `Paths.HistoryDefaultSecurity2` |
+| `CashEtfSecurityId` | `Paths.HistoryDefaultSecurity2` |
+| `Lookback` | `20` |
+| `MinTradeUsd` | `200m` |
+| `CandleType` | `TimeSpan.FromDays(1).TimeFrame()` |
+
+## Quellcode
+
+[C#](CS/CrudeOilPredictsEquityStrategy.cs) | [Python](PY/crude_oil_predicts_equity_strategy.py)

@@ -183,6 +183,9 @@ public class SeasonalityAdjustedMomentumStrategy : Strategy
 		if (candle.State != CandleStates.Finished)
 			return;
 
+		if (!_momentum.IsFormed)
+			return;
+
 		var momentumAvgValue = _momentumAverage.Process(momentumValue, candle.OpenTime, true).ToDecimal();
 
 		if (!_momentum.IsFormed || !_momentumAverage.IsFormed)

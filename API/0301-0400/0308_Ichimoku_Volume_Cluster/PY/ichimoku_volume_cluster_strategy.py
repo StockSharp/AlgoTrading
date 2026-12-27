@@ -1,133 +1,166 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan, Math, Decimal
-from StockSharp.Messages import DataType, CandleStates, Unit
-from StockSharp.Algo.Indicators import Ichimoku, SimpleMovingAverage, StandardDeviation
+from System import DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from StockSharp.Algo.Indicators import *
 from StockSharp.Algo.Strategies import Strategy
-from indicator_extensions import *
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, Unit, UnitTypes
+from indicator_extensions import process_candle, process_float, to_decimal
+
 
 class ichimoku_volume_cluster_strategy(Strategy):
-    """
-    Strategy based on Ichimoku Cloud with volume cluster confirmation.
-    """
-
     def __init__(self):
         super(ichimoku_volume_cluster_strategy, self).__init__()
-
-        self._tenkan_period = self.Param("TenkanPeriod", 9) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Tenkan-sen Period", "Period for Tenkan-sen (Conversion Line)", "Ichimoku Settings")
-
-        self._kijun_period = self.Param("KijunPeriod", 26) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Kijun-sen Period", "Period for Kijun-sen (Base Line)", "Ichimoku Settings")
-
-        self._senkou_span_b_period = self.Param("SenkouSpanBPeriod", 52) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Senkou Span B Period", "Period for Senkou Span B (Leading Span B)", "Ichimoku Settings")
-
-        self._volume_avg_period = self.Param("VolumeAvgPeriod", 20) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Volume Average Period", "Period for volume average and standard deviation", "Volume Settings")
-
-        self._volume_std_dev_multiplier = self.Param("VolumeStdDevMultiplier", 2.0) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Volume StdDev Multiplier", "Standard deviation multiplier for volume threshold", "Volume Settings")
-
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromHours(1))) \
-            .SetDisplay("Candle Type", "Type of candles for strategy", "General")
-
-        self._volume_avg = None
-        self._volume_std_dev = None
+        self._pTenkanPeriod = self.Param("TenkanPeriod", 9).SetDisplay("Tenkan Period", "Tenkan Period", "Strategy")
+        self._pKijunPeriod = self.Param("KijunPeriod", 26).SetDisplay("Kijun Period", "Kijun Period", "Strategy")
+        self._pSenkouSpanBPeriod = self.Param("SenkouSpanBPeriod", 52).SetDisplay("Senkou Span BPeriod", "Senkou Span BPeriod", "Strategy")
+        self._pVolumeAvgPeriod = self.Param("VolumeAvgPeriod", 20).SetDisplay("Volume Avg Period", "Volume Avg Period", "Strategy")
+        self._pVolumeStdDevMultiplier = self.Param("VolumeStdDevMultiplier", 2.0).SetDisplay("Volume Std Dev Multiplier", "Volume Std Dev Multiplier", "Strategy")
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromHours(1))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self.OrderRegistering += self._record_pending
+        self._reset_state()
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def TenkanPeriod(self):
+        return int(self._pTenkanPeriod.Value)
+
+    @TenkanPeriod.setter
+    def TenkanPeriod(self, value):
+        self._pTenkanPeriod.Value = value
+
+    @property
+    def KijunPeriod(self):
+        return int(self._pKijunPeriod.Value)
+
+    @KijunPeriod.setter
+    def KijunPeriod(self, value):
+        self._pKijunPeriod.Value = value
+
+    @property
+    def SenkouSpanBPeriod(self):
+        return int(self._pSenkouSpanBPeriod.Value)
+
+    @SenkouSpanBPeriod.setter
+    def SenkouSpanBPeriod(self, value):
+        self._pSenkouSpanBPeriod.Value = value
+
+    @property
+    def VolumeAvgPeriod(self):
+        return int(self._pVolumeAvgPeriod.Value)
+
+    @VolumeAvgPeriod.setter
+    def VolumeAvgPeriod(self, value):
+        self._pVolumeAvgPeriod.Value = value
+
+    @property
+    def VolumeStdDevMultiplier(self):
+        return float(self._pVolumeStdDevMultiplier.Value)
+
+    @VolumeStdDevMultiplier.setter
+    def VolumeStdDevMultiplier(self, value):
+        self._pVolumeStdDevMultiplier.Value = value
+
+    @property
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    def GetWorkingSecurities(self):
+        if self.Security is None:
+            return []
+        return [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        pass
+
+    def OnReseted(self):
+        super(ichimoku_volume_cluster_strategy, self).OnReseted()
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(ichimoku_volume_cluster_strategy, self).OnStarted2(time)
-
-        vol_period = int(self._volume_avg_period.Value)
-        self._volume_avg = SimpleMovingAverage()
-        self._volume_avg.Length = vol_period
-        self._volume_std_dev = StandardDeviation()
-        self._volume_std_dev.Length = vol_period
-
-        ichimoku = Ichimoku()
-        ichimoku.Tenkan.Length = int(self._tenkan_period.Value)
-        ichimoku.Kijun.Length = int(self._kijun_period.Value)
-        ichimoku.SenkouB.Length = int(self._senkou_span_b_period.Value)
-
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.BindEx(ichimoku, self._process_candle).Start()
-
-        self.StartProtection(Unit(0), Unit(0), True)
-
+        self._reset_state()
+        self._cloud = Ichimoku()
+        self._cloud.Tenkan.Length = self.TenkanPeriod
+        self._cloud.Kijun.Length = self.KijunPeriod
+        self._cloud.SenkouB.Length = self.SenkouSpanBPeriod
+        self._volume_mean = SimpleMovingAverage()
+        self._volume_mean.Length = self.VolumeAvgPeriod
+        self._volume_deviation = StandardDeviation()
+        self._volume_deviation.Length = self.VolumeAvgPeriod
+        subscription = self.SubscribeCandles(self.CandleType)
+        subscription.Bind(self._process_candle).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, ichimoku)
             self.DrawOwnTrades(area)
+            self._plot(area, self._cloud)
+            self._plot(self.CreateChartArea(), self._volume_mean)
 
-            volume_area = self.CreateChartArea()
-            if volume_area is not None:
-                self.DrawIndicator(volume_area, self._volume_avg)
+    def _plot(self, area, indicator):
+        element = self.DrawIndicator(area, indicator)
 
-    def _process_candle(self, candle, ichimoku_value):
-        if candle.State != CandleStates.Finished:
+        def draw(_, value):
+            data = area.Chart.CreateData()
+            data.Group(value.Time).Add(element, value)
+            area.Chart.Draw(data)
+
+        indicator.Changed += draw
+
+    def _record_pending(self, order):
+        self._pending_order = order
+
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _number_value(self, indicator, number, time):
+        value = process_float(indicator, number, time, True)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-
-        volume = candle.TotalVolume
-
-        volume_avg_value = float(process_float(self._volume_avg, volume, candle.ServerTime, True))
-
-        volume_std_dev_value = float(process_float(self._volume_std_dev, volume, candle.ServerTime, True))
-
-        if not self.IsFormedAndOnlineAndAllowTrading():
+        self._last_time = candle.OpenTime
+        result = process_candle(self._cloud,candle)
+        mean = self._number_value(self._volume_mean,candle.TotalVolume,candle.OpenTime)
+        deviation = self._number_value(self._volume_deviation,candle.TotalVolume,candle.OpenTime)
+        if not self._cloud.IsFormed or not self._volume_mean.IsFormed or not self._volume_deviation.IsFormed or result.Tenkan is None or result.Kijun is None or result.SenkouA is None or result.SenkouB is None or not self._can_trade:
             return
-
-        tenkan = ichimoku_value.Tenkan
-        kijun = ichimoku_value.Kijun
-        senkou_a = ichimoku_value.SenkouA
-        senkou_b = ichimoku_value.SenkouB
-
-        if tenkan is None or kijun is None or senkou_a is None or senkou_b is None:
-            return
-
-        tenkan_f = float(tenkan)
-        kijun_f = float(kijun)
-        senkou_a_f = float(senkou_a)
-        senkou_b_f = float(senkou_b)
-        close_price = float(candle.ClosePrice)
-
-        price_above_cloud = close_price > max(senkou_a_f, senkou_b_f)
-        price_below_cloud = close_price < min(senkou_a_f, senkou_b_f)
-
-        vsm = float(self._volume_std_dev_multiplier.Value)
-        volume_threshold = volume_avg_value + vsm * volume_std_dev_value
-        has_volume_spike = float(volume) > volume_threshold
-
-        long_entry = price_above_cloud and tenkan_f > kijun_f and has_volume_spike and self.Position <= 0
-        short_entry = price_below_cloud and tenkan_f < kijun_f and has_volume_spike and self.Position >= 0
-
-        long_exit = price_below_cloud and self.Position > 0
-        short_exit = price_above_cloud and self.Position < 0
-
-        if long_entry:
-            position_size = self.Volume + Math.Abs(self.Position)
-            self.BuyMarket(position_size)
-        elif short_entry:
-            position_size = self.Volume + Math.Abs(self.Position)
-            self.SellMarket(position_size)
-        elif long_exit:
-            self.SellMarket(Math.Abs(self.Position))
-        elif short_exit:
-            self.BuyMarket(Math.Abs(self.Position))
+        tenkan,kijun = float(result.Tenkan),float(result.Kijun)
+        low,high = min(float(result.SenkouA),float(result.SenkouB)),max(float(result.SenkouA),float(result.SenkouB))
+        price = float(candle.ClosePrice)
+        spike = float(candle.TotalVolume) > mean+self.VolumeStdDevMultiplier*deviation
+        side = 1 if spike and price > high and tenkan > kijun else -1 if spike and price < low and tenkan < kijun else 0
+        if side != 0 and (self.Position == 0 or (self.Position > 0) != (side > 0)):
+            self._apply_target(self.Volume if side > 0 else Decimal.Negate(self.Volume))
+        elif (price < low or price < kijun) if self.Position > 0 else (self.Position < 0 and (price > high or price > kijun)):
+            self._apply_target(0)
 
     def CreateClone(self):
         return ichimoku_volume_cluster_strategy()

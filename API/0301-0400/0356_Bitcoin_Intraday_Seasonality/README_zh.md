@@ -1,30 +1,34 @@
-# Bitcoin Intraday Seasonality 策略
+# Bitcoin Intraday Seasonality
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-在预先设定的日内小时内做多比特币的策略。
+该策略的 C# 与 Python 实现均按以下确立的收盘规则交易。
 
-测试显示年化收益约为45%，在加密货币市场表现最佳。
+## 交易规则
 
-系统监控小时K线。在选定的UTC时间段内，它持有与账户价值相等的多头仓位，其余时间保持空仓。低于最小美元金额的订单会被忽略。
+C、O、H、L、V 分别为已完成蜡烛的收盘价、开盘价、最高价、最低价和成交量。L_entry / S_entry 为开多 / 开空；X_L / X_S 为全平对应仓位。E 为实际平均成交入场价。
 
-## 细节
+```text
+hour=UTC hour immediately after the completed candle close
+budget=max(Portfolio.CurrentValue,0)
+target=floor(budget/C/VolumeStep)*VolumeStep if hour in HoursLong else 0
 
-- **入场条件**：在指定的UTC小时内持有比特币多头。
-- **多/空**：仅多头。
-- **出场条件**：在非指定时间退出。
-- **止损**：无。
-- **默认值**：
-  - `HoursLong` = [0, 1, 2, 3]
-  - `MinTradeUsd` = 200
-  - `CandleType` = TimeSpan.FromHours(1)
-- **过滤器**：
-  - 类别：季节性
-  - 方向：多头
-  - 指标：无
-  - 止损：无
-  - 复杂度：基础
-  - 时间框架：日内 (1小时)
-  - 季节性：是
-  - 神经网络：否
-  - 背离：否
-  - 风险等级：中
+L_entry: target-position > 0 AND abs(target-position)*C >= MinTradeUsd
+S_entry: none
+X_L: target = 0; full liquidation bypasses MinTradeUsd
+X_S: none
+```
+
+HoursLong 指定每个交易日的 UTC 小时。按实际蜡烛结束之后的小时决策，不加星期或月首周限制。数量按原生交易步长取整；低于 MinTradeUsd 仍允许全平。资金基准为 Portfolio.CurrentValue。
+
+## 默认参数
+
+| 参数 | 默认值 |
+|---|---|
+| `HoursLong` | `new[] { 0, 1, 2, 3 }` |
+| `MinTradeUsd` | `200m` |
+| `CandleType` | `TimeSpan.FromHours(1).TimeFrame()` |
+
+## 源代码
+
+[C#](CS/BitcoinIntradaySeasonalityStrategy.cs) | [Python](PY/bitcoin_intraday_seasonality_strategy.py)

@@ -1,25 +1,39 @@
 # 3x Supertrend 戦略
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
 
-**3x Supertrend**戦略は、異なる期間と乗数を持つ3つのATRベースのバンドを使用します。
-価格が3つのバンドすべてを上回り、高速バンドが上昇トレンドに切り替わると
-ロングポジションを建てます。価格がすべてのバンドを下回ると、強気モメンタムの喪失を示し、取引を閉じます。
+以下の式が新規建て、決済、建玉管理の規則を定義します。パラメーター名は両実装の公開設定に対応します。
 
-## 詳細
-- **データ**: 価格ローソク足。
-- **エントリー条件**: 価格がすべてのバンドより上で、高速バンドが上向きに転換。
-- **エグジット条件**: 価格がすべてのバンドを下回る。
-- **ストップ**: なし。
-- **デフォルト値**:
-  - `AtrPeriod1` = 11
-  - `Factor1` = 1
-  - `AtrPeriod2` = 12
-  - `Factor2` = 2
-  - `AtrPeriod3` = 13
-  - `Factor3` = 3
-- **フィルター**:
-  - カテゴリ: トレンドフォロー
-  - 方向: ロングのみ
-  - インジケーター: ATRベースのSupertrend
-  - 複雑さ: 中程度
-  - リスクレベル: 中
+## 売買ルール
+
+以下の式が新規建て、決済、建玉管理の規則を定義します。パラメーター名は両実装の公開設定に対応します。
+
+C、O、H、L、V は確定足の終値、始値、高値、安値、出来高です。L / S は買い / 売りの新規建て、X_L / X_S は対応する建玉の全決済です。E は実際の平均約定建値です。
+
+```text
+L := SuperTrend_1 changes bearish->bullish && C>ST_1 && C>ST_2 && C>ST_3
+S := false
+X_L := C<ST_1 && C<ST_2 && C<ST_3
+```
+
+## データと約定
+
+シグナルは確定足と形成済み履歴を使用します。注文数量は実際の約定建玉から求め、全反転には既存建玉の決済を含めます。銘柄の数量制限と数量刻みを守ります。
+
+## 既定のパラメーター
+
+| パラメーター | 既定値 |
+|---|---|
+| CandleType | 30 min |
+| AtrPeriod1 | 11 |
+| Factor1 | 1 |
+| AtrPeriod2 | 12 |
+| Factor2 | 2 |
+| AtrPeriod3 | 13 |
+| Factor3 | 3 |
+| CooldownBars | 10 |
+
+## ソースコード
+
+- [C#](CS/TripleSupertrendStrategy.cs)
+- [Python](PY/triple_supertrend_strategy.py)

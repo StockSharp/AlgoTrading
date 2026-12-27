@@ -1,34 +1,39 @@
 # RSI + EMA 趋势策略
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-该策略将经典的相对强弱指数（RSI）与两条指数移动平均线（EMA）趋势过滤器相结合。RSI 用于衡量短期的超买和超卖状态，而快慢两条 EMA 则界定了市场的大方向。只有当快 EMA 高于慢 EMA 时才允许开仓，从而避免在强劲趋势中逆势操作。
+## 交易规则
 
-当价格推动 RSI 跌至超卖水平且快 EMA 位于慢 EMA 之上时，视为上升趋势中的短期回调，策略开多仓。相反，如果 RSI 上穿超买阈值并且快 EMA 仍然高于慢 EMA，则开空仓，预期在更大趋势框架内出现短暂回落。
+```text
+rsi = RSI(C, RsiLength); fast = EMA(C, Ma1Length); slow = EMA(C, Ma2Length)
+L: rsi < RsiOversold AND fast > slow; S: rsi > RsiOverbought AND fast > slow
+X_L: rsi > RsiOverbought; X_S: rsi < RsiOversold; exits take priority
+```
 
-一旦 RSI 从相反方向离开极值区域，仓位即被平掉，表示均值回归行情已接近结束。该方法结构简单，适合在趋势明显且流动性良好的市场中捕捉短期动量波动。
+仅在指标完整形成后计算新的确定足。SMA 与总体标准差包含当前收盘；EMA 以 SMA 初始化，ATR/RSI 使用 Wilder 平滑。订单按实际仓位调整到 +Volume、-Volume 或零。重复时间及未完成订单不会产生重复下单。
 
-## 细节
+C、O、H、L、V 分别为已完成蜡烛的收盘价、开盘价、最高价、最低价和成交量。L / S 为开多 / 开空；X_L / X_S 为全平对应仓位。E 为实际平均成交入场价。
 
-- **入场条件**：
-  - **做多**：`RSI < oversold` 且 `EMA1 > EMA2`。
-  - **做空**：`RSI > overbought` 且 `EMA1 > EMA2`。
-- **方向**：双向。
-- **出场条件**：
-  - **多单**：`RSI > overbought`。
-  - **空单**：`RSI < oversold`。
-- **止损**：无内置。
-- **默认参数**：
-  - `RSI Length` = 14。
-  - `Overbought/Oversold` = 70 / 30。
-  - `EMA Lengths` = 150 / 600。
-- **筛选**：
-  - 类型：动量
-  - 方向：双向
-  - 指标：多个
-  - 止损：否
-  - 复杂度：基础
-  - 时间框架：日内
-  - 季节性：否
-  - 神经网络：否
-  - 背离：否
-  - 风险等级：中等
+信号订单后，CooldownBars 在指定数量的后续已形成样本内禁止新入场；信号离场和原生保护在暂停期间继续生效。
+
+不另设止损或止盈；上述离场信号以市价单全平。
+
+`C_d[-n]` 是 C_d 之前 n 个已观测日线交易时段的终值。排名仅用较早日期；`crosses above/below` 比较当前与前一已形成值，单纯相等不构成交叉。
+
+## 默认参数
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `30 min` |
+| `RsiLength` | `14` |
+| `RsiOverbought` | `70` |
+| `RsiOversold` | `30` |
+| `Ma1Length` | `20` |
+| `Ma2Length` | `50` |
+| `CooldownBars` | `10` |
+
+## 数据与执行
+
+[C#](CS/RsiEmaStrategy.cs) · [Python](PY/rsi_ema_strategy.py)
+
+这些是可执行的交易规则，并非盈利声明。日历测试把完整 BTC/TON 存档足放到指定日期验证机制，不代表股票、基金、外汇、商品或决算的历史收益。

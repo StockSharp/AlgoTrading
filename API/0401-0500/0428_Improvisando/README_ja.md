@@ -1,30 +1,39 @@
 # Improvisando戦略
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
 
-ImpravisandoはEMAの基本的なトレンドフィルターとRSIのスイングを組み合わせています。目標は、EMAが示す優勢な方向に従いながら、RSIが中立の50ラインをクロスしたときにのみエントリーすることです。元の設計ではMACDスタイルのモメンタムも実験しましたが、このシンプルなバージョンは明確さと調整のしやすさに焦点を当てています。
+## 売買ルール
 
-ユーザーはロングおよび/またはショートの取引を個別に有効にできます。
+```text
+ema = EMA(C, EmaLength); rsi = RSI(C, RsiLength)
+L: IsLongEnabled AND C > ema AND rsi crosses above 50
+S: IsShortEnabled AND C < ema AND rsi crosses below 50
+X_L: C < ema AND rsi crosses below 50; X_S: C > ema AND rsi crosses above 50
+```
 
-## 詳細
+指標が完全に形成された後、新しい確定足だけを評価します。SMA と母標準偏差には現在の終値を含め、EMA は SMA で初期化し、ATR/RSI は Wilder 平滑を使います。実際の建玉を +Volume、-Volume、ゼロへ調整し、重複時刻や未完了注文で再発注しません。
 
-- **エントリー条件**:
-  - **ロング**: `Close > EMA` かつ `RSI > 50`
-  - **ショート**: `Close < EMA` かつ `RSI < 50`
-- **ロング/ショート**: 設定可能
-- **エグジット条件**:
-  - 逆シグナル
-- **ストップ**: なし
-- **デフォルト値**:
-  - `EmaLength` = 10
-  - `RsiLength` = 14
-- **フィルター**:
-  - カテゴリ: トレンドフォロー
-  - 方向: 設定可能
-  - インジケーター: EMA, RSI
-  - ストップ: いいえ
-  - 複雑さ: 低
-  - 時間軸: 短期
-  - 季節性: いいえ
-  - ニューラルネットワーク: いいえ
-  - ダイバージェンス: いいえ
-  - リスクレベル: 中
+C、O、H、L、V は確定足の終値、始値、高値、安値、出来高です。L / S は買い / 売りの新規建て、X_L / X_S は対応する建玉の全決済です。E は実際の平均約定建値です。
+
+シグナル注文後、CooldownBars の個数だけ後続の形成済み標本で新規建てを停止します。シグナル決済と標準の保護は待機中も有効です。
+
+独立したストップや利食いは設定しません。記載の決済シグナルで成行の全決済を行います。
+
+`C_d[-n]` は C_d より n 個前の観測日次セッションの終値です。順位は過去の日付だけで計算し、`crosses above/below` は現在と前回の形成済み値を比較します。同値だけでは交差としません。
+
+## 既定のパラメーター
+
+| パラメーター | 既定値 |
+|---|---|
+| `CandleType` | `30 min` |
+| `EmaLength` | `10` |
+| `RsiLength` | `14` |
+| `CooldownBars` | `15` |
+| `IsLongEnabled` | `true` |
+| `IsShortEnabled` | `true` |
+
+## データと約定
+
+[C#](CS/ImprovisandoStrategy.cs) · [Python](PY/improvisando_strategy.py)
+
+実行可能な売買ルールであり、収益を保証しません。カレンダーテストは保存済み BTC/TON の足を丸ごと指定日へ移して仕組みを検証し、株式・ファンド・通貨・商品・決算イベントの過去の収益を示しません。

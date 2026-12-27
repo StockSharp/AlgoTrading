@@ -1,14 +1,36 @@
 # Estratégia de Anomalia de Sentimento Noturno
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-Esta estratégia negocia um ETF de ações apenas durante a noite quando um indicador de sentimento externo sinaliza otimismo extremo. No fechamento, o ETF é comprado se o indicador ultrapassar um limiar e é vendido na manhã seguinte, visando a deriva noturna associada ao sentimento positivo.
+## Regras de negociação
 
-Dados intradiários não são utilizados; o algoritmo reage a valores de sentimento no final do dia e coloca ordens de mercado no fechamento e na abertura do dia seguinte.
+```text
+L: SessionClose <= close_time < SessionClose + CandleType AND published_sentiment > EntryThreshold
+X_L: next_session_date AND close_time >= SessionOpen; target = Volume
+PublishedAt <= actual_candle_close; actual_candle_close - PublishedAt <= MaxAge; Sentiment in [-1, 1]
+```
 
-## Detalhes
+`C_d[-n]` é o fechamento n sessões diárias observadas antes de C_d. A classificação usa apenas datas anteriores. `crosses above/below` compara valores formados atuais e anteriores; igualdade isolada não é cruzamento.
 
-- **Instrumento**: ETF de ações e série de dados de sentimento.
-- **Sinal**: valor de sentimento acima do `Threshold` configurável.
-- **Período de manutenção**: fechamento do mercado até a abertura do dia seguinte.
-- **Posicionamento**: comprado quando o sentimento é alto, caso contrário sem posição.
-- **Controle de risco**: ordem ignorada quando o valor da negociação estiver abaixo de `MinTradeUsd`.
+## Parâmetros padrão
+
+| Parâmetro | Padrão |
+|---|---|
+| `EntryThreshold` | `0.4` |
+| `CandleType` | `4 h` |
+| `SignalHistoryFile` | `null` — Caminho obrigatório |
+| `MaxAge` | `1 d` |
+| `SessionOpen` | `9 h` |
+| `SessionClose` | `16 h` |
+
+## Dados e execução
+
+```csv
+PublishedAt,SecurityId,Sentiment
+```
+
+SignalHistoryFile é obrigatório com o cabeçalho abaixo. Sentiment fica em [-1,1], PublishedAt usa UTC .NET O e publicações duplicadas são rejeitadas. No fechamento usa-se o último valor já publicado até o fechamento real e com idade máxima MaxAge. Acima de EntryThreshold compra-se uma vez por data, liquidando toda a posição na primeira vela concluída após SessionOpen de um dia útil posterior. A posição de sexta pode atravessar o fim de semana. Não há stop ou alvo separado.
+
+[C#](CS/OvernightSentimentAnomalyStrategy.cs) · [Python](PY/overnight_sentiment_anomaly_strategy.py)
+
+São regras executáveis, não promessa de rentabilidade. Os testes de calendário atribuem datas explícitas a velas completas do arquivo BTC/TON para validar a mecânica; não representam retornos históricos de ações, fundos, moedas, commodities ou resultados.

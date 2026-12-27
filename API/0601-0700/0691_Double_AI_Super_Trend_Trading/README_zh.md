@@ -1,9 +1,33 @@
-# 双重AI超级趋势交易策略
+# Double AI Super Trend Trading — 策略
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-该策略结合两个SuperTrend指标与加权移动平均线来确认趋势方向。当两个SuperTrend都处于多头且价格WMA高于各自的SuperTrend WMA时开多仓；当两个SuperTrend都处于空头且价格WMA低于其SuperTrend WMA时开空仓。仓位由第一个SuperTrend的ATR追踪止损进行管理。
+两个SuperTrend方向与各自价格/趋势线WMA均需一致；第一个SuperTrend的ATR追踪带反转时优先平仓。
 
-- **多头**：两个SuperTrend均为多头且价格WMA高于SuperTrend WMA。
-- **空头**：两个SuperTrend均为空头且价格WMA低于SuperTrend WMA。
-- **指标**：SuperTrend、WMA、ATR。
-- **止损**：基于第一个SuperTrend的追踪止损。
+### 规则与公式
+
+公式明确原描述未规定的枢轴确认、过滤组合、数量及退出优先级。
+
+```text
+ST_i = SuperTrend(ATR(AtrPeriod_i),Multiplier_i)
+long = ST_1.up && ST_2.up && WMA(C,WmaLength1)>WMA(ST_1.line,WmaLength1)
+    && WMA(C,WmaLength2)>WMA(ST_2.line,WmaLength2)
+short = mirrored conditions
+exitLong = !ST_1.up; exitShort = ST_1.up
+```
+
+C#与Python按下列规则处理已完成K线。`C/O/H/L/V`为收盘/开盘/最高/最低/成交量，`A`为实际平均入场成交价。交叉需前一有效观察。订单将真实仓位调整到完整目标数量。保护在完成收盘时检查并发市场单，不保证在阈值成交；退出优先。日期和时段采用UTC，时段由OpenTime确定。百分比单位为`1 = 1%`。
+
+均线只使用完成的观察，EMA由初始SMA播种。SD为总体标准差，回归横坐标为观察序号。高周期仅由完整基础周期桶组成，保留最近完成值。枢轴信号须等待全部右侧确认柱完成。
+
+### 参数及默认值
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `1 min` |
+| `AtrPeriod1` | `10` |
+| `Multiplier1` | `3` |
+| `AtrPeriod2` | `20` |
+| `Multiplier2` | `4` |
+| `WmaLength1` | `10` |
+| `WmaLength2` | `20` |

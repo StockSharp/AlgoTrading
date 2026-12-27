@@ -1,19 +1,22 @@
-# Verbesserte Bollinger-Bands-Strategie
+# Bollinger Bands Enhanced Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Kauft, wenn der Preis unter das untere Bollinger Band fällt, während der Markt über einem 200-Perioden-EMA bleibt.  
-Ein Stop Loss wird bei `Einstieg - ATR * Stop` gesetzt, und nachdem der Preis `ATR * Trail` über den Einstieg gestiegen ist, wird das mittlere Band zum Trailing-Ziel.
+Nur Long: Ein Rücksetzer wird gekauft, wenn die gesamte Signalkerze über `EMA(EmaPeriod)` liegt: Low strikt über EMA und höchstens am unteren Bollinger-Band. Bänder sind `SMA(close, BollingerPeriod) ± BollingerMultiplier × Populationsstandardabweichung`, einschließlich aktueller Kerze.
 
-## Details
+Wilder-ATR über `AtrPeriod` wird am Einstiegssignal eingefroren. Vom tatsächlichen mittleren Fill liegt der Stopp `StopAtr × ATR` darunter, die Aktivierung `TrailAtr × ATR` darüber. Berührt Low einer späteren fertigen Kerze den Stopp, schließt die volle Position. Nach Erreichen der Aktivierung durch High können folgende Kerzen auch bei Schluss strikt unter der aktuellen Mittel-SMA aussteigen. Aktivierung gilt erst ab der nächsten Kerze, nicht rückwirkend; Stopp hat Vorrang. Beide Ausstiege sind Marketorders nach Kerzenende; die Aktivierung ist weder Gewinnorder noch ATR-Trailing-Stopp.
 
-- **Einstiegskriterien**: `Low > EMA` und `Low <= Unteres Band`.
-- **Long/Short**: Nur Long.
-- **Ausstiegskriterien**: Schlusskurs unter dem mittleren Band nach Aktivierung des Trailings oder Tiefstkurs unter dem Stop.
-- **Stops**: ATR-basierter Stop Loss.
-- **Standardwerte**:
-  - Bollinger-Periode = 20
-  - EMA-Periode = 200
-  - ATR-Periode = 14
-  - Stop ATR = 1.75
-  - Trail ATR = 2.25
+Indikatoren werden nur mit abgeschlossenen Kerzen fortgeschrieben. Signalorders handeln die volle Differenz zwischen Zielmenge und tatsächlich ausgeführter Position und warten auf das Ende der vorherigen Order. C# und Python verwenden dieselben Regeln.
+
+## Parameter und Standardwerte
+
+| Parameter | Standardwert |
+|---|---|
+| `BollingerPeriod` | `20` |
+| `BollingerMultiplier` | `2` |
+| `EmaPeriod` | `200` |
+| `AtrPeriod` | `14` |
+| `StopAtr` | `1.75` |
+| `TrailAtr` | `2.25` |
+| `CandleType` | `00:01:00` |
 

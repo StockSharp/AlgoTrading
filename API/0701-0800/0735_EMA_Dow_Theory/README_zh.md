@@ -1,27 +1,28 @@
-# EMA 道氏理论策略
+# EMA Dow Theory — 策略
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-该策略将快慢指数移动平均线（EMA）交叉与简化的道氏理论趋势过滤结合。趋势依据最近的波峰与波谷确定。当EMA方向与趋势一致且价格突破相应的波动极值时开仓。
+两侧各SwingLength柱确认摆动点；EMA47≥50且突破最近确认高点做多，EMA47<50且跌破确认低点做空。
 
-## 细节
+### 规则与公式
 
-- **入场条件**：
-  - **多头**：快EMA ≥ 慢EMA 且价格突破最近的波峰。
-  - **空头**：快EMA < 慢EMA 且价格跌破最近的波谷。
-- **出场条件**：相反信号。
-- **止损/止盈**：无。
-- **默认参数**：
-  - 快EMA周期 = 47
-  - 慢EMA周期 = 50
-  - 波动周期 = 6 根K线
-- **筛选**：
-  - 类型：趋势跟随
-  - 方向：双向
-  - 指标：EMA、波峰/波谷
-  - 止损：无
-  - 复杂度：中等
-  - 时间框架：中期
-  - 季节性：否
-  - 神经网络：否
-  - 背离：否
-  - 风险等级：中等
+公式明确原描述未规定的枢轴确认、过滤组合、数量及退出优先级。
+
+```text
+confirmed swing = unique high/low with SwingLength observations on both sides
+long = EMA(C,FastEmaLength)>=EMA(C,SlowEmaLength) && C>lastConfirmedHigh
+short = EMA(C,FastEmaLength)<EMA(C,SlowEmaLength) && C<lastConfirmedLow
+```
+
+C#与Python按下列规则处理已完成K线。`C/O/H/L/V`为收盘/开盘/最高/最低/成交量，`A`为实际平均入场成交价。交叉需前一有效观察。订单将真实仓位调整到完整目标数量。保护在完成收盘时检查并发市场单，不保证在阈值成交；退出优先。日期和时段采用UTC，时段由OpenTime确定。百分比单位为`1 = 1%`。
+
+均线只使用完成的观察，EMA由初始SMA播种。SD为总体标准差，回归横坐标为观察序号。高周期仅由完整基础周期桶组成，保留最近完成值。枢轴信号须等待全部右侧确认柱完成。
+
+### 参数及默认值
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `1 min` |
+| `FastEmaLength` | `47` |
+| `SlowEmaLength` | `50` |
+| `SwingLength` | `6` |

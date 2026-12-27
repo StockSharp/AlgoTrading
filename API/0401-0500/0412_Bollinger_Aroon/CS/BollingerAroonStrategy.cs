@@ -1,209 +1,167 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
+
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
-
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Bollinger Bands + Aroon Strategy.
-/// Buys when price touches lower Bollinger Band with Aroon Up confirming uptrend.
-/// Exits when price reaches upper Bollinger Band or Aroon signals weakness.
-/// </summary>
+/// <summary>Bollinger Aroon strategy.</summary>
 public class BollingerAroonStrategy : Strategy
 {
-	private readonly StrategyParam<DataType> _candleTypeParam;
-	private readonly StrategyParam<int> _bbLength;
-	private readonly StrategyParam<decimal> _bbMultiplier;
-	private readonly StrategyParam<int> _aroonLength;
-	private readonly StrategyParam<decimal> _aroonConfirmation;
-	private readonly StrategyParam<decimal> _aroonStop;
-
-	/// <summary>
-	/// Candle type for strategy calculation.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleTypeParam.Value;
-		set => _candleTypeParam.Value = value;
-	}
-
-	/// <summary>
-	/// Bollinger Bands period.
-	/// </summary>
-	public int BBLength
-	{
-		get => _bbLength.Value;
-		set => _bbLength.Value = value;
-	}
-
-	/// <summary>
-	/// Bollinger Bands standard deviation multiplier.
-	/// </summary>
-	public decimal BBMultiplier
-	{
-		get => _bbMultiplier.Value;
-		set => _bbMultiplier.Value = value;
-	}
-
-	/// <summary>
-	/// Aroon indicator period.
-	/// </summary>
-	public int AroonLength
-	{
-		get => _aroonLength.Value;
-		set => _aroonLength.Value = value;
-	}
-
-	/// <summary>
-	/// Aroon confirmation level.
-	/// </summary>
-	public decimal AroonConfirmation
-	{
-		get => _aroonConfirmation.Value;
-		set => _aroonConfirmation.Value = value;
-	}
-
-	/// <summary>
-	/// Aroon stop level.
-	/// </summary>
-	public decimal AroonStop
-	{
-		get => _aroonStop.Value;
-		set => _aroonStop.Value = value;
-	}
-
-	private BollingerBands _bollinger;
-	private Aroon _aroon;
-	private int _cooldownRemaining;
-
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<int> _pBBLength;
+	private readonly StrategyParam<decimal> _pBBMultiplier;
+	private readonly StrategyParam<int> _pAroonLength;
+	private readonly StrategyParam<decimal> _pAroonConfirmation;
+	private readonly StrategyParam<decimal> _pAroonStop;
+	private SimpleMovingAverage _mean;
+	private StandardDeviation _deviation;
+	private readonly Queue<decimal> _highs = [];
+	private DateTime _lastTime;
+	private Order _pendingOrder;
+	/// <summary>Initializes the strategy parameters.</summary>
 	public BollingerAroonStrategy()
 	{
-		_candleTypeParam = Param(nameof(CandleType), TimeSpan.FromMinutes(15).TimeFrame())
-			.SetDisplay("Candle type", "Candle type for strategy calculation.", "General");
-
-		_bbLength = Param(nameof(BBLength), 20)
-			.SetGreaterThanZero()
-			.SetDisplay("BB Period", "Bollinger Bands period", "Bollinger Bands");
-
-		_bbMultiplier = Param(nameof(BBMultiplier), 2.0m)
-			.SetDisplay("BB StdDev", "Bollinger Bands standard deviation multiplier", "Bollinger Bands");
-
-		_aroonLength = Param(nameof(AroonLength), 288)
-			.SetGreaterThanZero()
-			.SetDisplay("Aroon Period", "Aroon indicator period", "Aroon");
-
-		_aroonConfirmation = Param(nameof(AroonConfirmation), 90m)
-			.SetDisplay("Aroon Confirmation", "Aroon confirmation level", "Aroon");
-
-		_aroonStop = Param(nameof(AroonStop), 70m)
-			.SetDisplay("Aroon Stop", "Aroon stop level", "Aroon");
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(15).TimeFrame()).SetDisplay("Candle type", "Candle type for strategy calculation.", "General");
+		_pBBLength = Param(nameof(BBLength), 20).SetGreaterThanZero().SetDisplay("BB Period", "Bollinger Bands period", "Bollinger Bands");
+		_pBBMultiplier = Param(nameof(BBMultiplier), 2.0m).SetDisplay("BB StdDev", "Bollinger Bands standard deviation multiplier", "Bollinger Bands");
+		_pAroonLength = Param(nameof(AroonLength), 288).SetGreaterThanZero().SetDisplay("Aroon Period", "Aroon indicator period", "Aroon");
+		_pAroonConfirmation = Param(nameof(AroonConfirmation), 90m).SetDisplay("Aroon Confirmation", "Aroon confirmation level", "Aroon");
+		_pAroonStop = Param(nameof(AroonStop), 70m).SetDisplay("Aroon Stop", "Aroon stop level", "Aroon");
+		OrderRegistering += order => _pendingOrder = order;
 	}
 
-	/// <inheritdoc />
-	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-		=> [(Security, CandleType)];
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType { get => _pCandleType.Value; set => _pCandleType.Value = value; }
+	/// <summary>BBLength.</summary>
+	public int BBLength { get => _pBBLength.Value; set => _pBBLength.Value = value; }
+	/// <summary>BBMultiplier.</summary>
+	public decimal BBMultiplier { get => _pBBMultiplier.Value; set => _pBBMultiplier.Value = value; }
+	/// <summary>Aroon Length.</summary>
+	public int AroonLength { get => _pAroonLength.Value; set => _pAroonLength.Value = value; }
+	/// <summary>Aroon Confirmation.</summary>
+	public decimal AroonConfirmation { get => _pAroonConfirmation.Value; set => _pAroonConfirmation.Value = value; }
+	/// <summary>Aroon Stop.</summary>
+	public decimal AroonStop { get => _pAroonStop.Value; set => _pAroonStop.Value = value; }
 
-	/// <inheritdoc />
+	/// <inheritdoc/>
+	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities() => Security is null ? [] : [(Security, CandleType)];
+	/// <inheritdoc/>
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-
-		_bollinger = null;
-		_aroon = null;
-		_cooldownRemaining = 0;
+		ResetState();
 	}
 
-	/// <inheritdoc />
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_mean = null;
+		_deviation = null;
+		_highs.Clear();
+	}
+
+	/// <inheritdoc/>
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		_bollinger = new BollingerBands
+		ResetState();
+		_mean = new SimpleMovingAverage
 		{
-			Length = BBLength,
-			Width = BBMultiplier
+			Length = BBLength
 		};
-
-		_aroon = new Aroon { Length = AroonLength };
-
+		_deviation = new StandardDeviation
+		{
+			Length = BBLength
+		};
+		if (BBLength < 2 || BBMultiplier <= 0m)
+			throw new InvalidOperationException("Positive band parameters are required.");
+		if (AroonLength < 2)
+			throw new InvalidOperationException("AroonLength must be at least two.");
 		var subscription = SubscribeCandles(CandleType);
-
-		subscription
-			.BindEx(_bollinger, _aroon, OnProcess)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _bollinger);
 			DrawOwnTrades(area);
+			Plot(area, _mean);
 		}
 	}
 
-	private void OnProcess(ICandleMessage candle,
-		IIndicatorValue bollingerValue, IIndicatorValue aroonValue)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		if (!_bollinger.IsFormed || !_aroon.IsFormed)
-			return;
-
-		var bb = (BollingerBandsValue)bollingerValue;
-		if (bb.LowBand is not decimal lowerBand ||
-			bb.UpBand is not decimal upperBand ||
-			bb.MovingAverage is not decimal middleBand)
-			return;
-
-		var aa = (AroonValue)aroonValue;
-		if (aa.Up is not decimal aroonUp)
-			return;
-
-		if (!IsFormedAndOnlineAndAllowTrading())
-			return;
-
-		if (_cooldownRemaining > 0)
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
 		{
-			_cooldownRemaining--;
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
+	}
+
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading() && (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		var mean = CandleValue(_mean, candle);
+		var deviation = CandleValue(_deviation, candle);
+		_highs.Enqueue(candle.HighPrice);
+		if (_highs.Count > AroonLength)
+			_highs.Dequeue();
+		if (!_mean.IsFormed || !_deviation.IsFormed || _highs.Count < AroonLength)
+			return;
+		var highs = _highs.ToArray();
+		var maximum = highs.Max();
+		var age = highs.Length - 1 - Array.FindLastIndex(highs, value => value == maximum);
+		var up = 100m * (AroonLength - age) / AroonLength;
+		TradeSignals(candle.ClosePrice < mean - BBMultiplier * deviation && up > AroonConfirmation, false, candle.ClosePrice >= mean + BBMultiplier * deviation || up < AroonStop, false);
+	}
+
+	private void TradeSignals(bool buy, bool sell, bool closeLong, bool closeShort)
+	{
+		if (!CanTrade)
+			return;
+		if (Position > 0m && closeLong || Position < 0m && closeShort)
+		{
+			ApplyTarget(0m);
 			return;
 		}
 
-		var close = candle.ClosePrice;
-
-		// Long entry: price at/below lower BB + Aroon Up confirming uptrend
-		if (close <= lowerBand && aroonUp > AroonConfirmation && Position <= 0)
+		var direction = buy ? 1 : sell ? -1 : 0;
+		if (direction != 0 && Position == 0m)
 		{
-			if (Position < 0)
-				BuyMarket(Math.Abs(Position));
-			BuyMarket(Volume);
-			_cooldownRemaining = 12;
-		}
-		// Short entry: price at/above upper BB + Aroon Up weak
-		else if (close >= upperBand && aroonUp < AroonStop && Position >= 0)
-		{
-			if (Position > 0)
-				SellMarket(Math.Abs(Position));
-			SellMarket(Volume);
-			_cooldownRemaining = 12;
-		}
-		// Exit long: price reaches upper band or Aroon signals weakness
-		else if (Position > 0 && (close >= upperBand || aroonUp < AroonStop))
-		{
-			SellMarket(Math.Abs(Position));
-			_cooldownRemaining = 12;
-		}
-		// Exit short: price reaches lower band or Aroon signals strength
-		else if (Position < 0 && (close <= lowerBand || aroonUp > AroonConfirmation))
-		{
-			BuyMarket(Math.Abs(Position));
-			_cooldownRemaining = 12;
+			ApplyTarget(direction * Volume);
+			return;
 		}
 	}
 }

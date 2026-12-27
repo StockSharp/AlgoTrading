@@ -1,184 +1,188 @@
 import clr
 
 clr.AddReference("StockSharp.Messages")
+clr.AddReference("StockSharp.BusinessEntities")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
 
-from System import TimeSpan, Math
-from StockSharp.Messages import DataType, Unit, UnitTypes, CandleStates
-from StockSharp.Algo.Indicators import BollingerBands, SimpleMovingAverage, AverageTrueRange
+from System import DateTime, DateTimeKind, TimeSpan, Decimal, Math, ValueTuple, InvalidOperationException
+from System.Globalization import CultureInfo
+from StockSharp.Messages import DataType, CandleStates, OrderStates, Unit, UnitTypes, Level1Fields
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Algo.Indicators import StandardDeviation, SimpleMovingAverage, AverageTrueRange
 from StockSharp.Algo.Strategies import Strategy
-from datatype_extensions import *
-from indicator_extensions import *
+from indicator_extensions import process_candle, process_float, to_decimal
+
 
 class bollinger_band_width_breakout_strategy(Strategy):
-    """
-    Strategy that trades on Bollinger Band width breakouts.
-    When Bollinger Band width increases significantly above its average,
-    it enters position in the direction determined by price movement.
-    """
-
     def __init__(self):
         super(bollinger_band_width_breakout_strategy, self).__init__()
-
-        self._bollinger_length = self.Param("BollingerLength", 20) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Bollinger Length", "Period of the Bollinger Bands indicator", "Indicators") \
-            .SetCanOptimize(True) \
-            .SetOptimize(10, 50, 5)
-
-        self._bollinger_deviation = self.Param("BollingerDeviation", 2.0) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Bollinger Deviation", "Standard deviation multiplier for Bollinger Bands", "Indicators") \
-            .SetCanOptimize(True) \
-            .SetOptimize(1.0, 3.0, 0.5)
-
-        self._avg_period = self.Param("AvgPeriod", 20) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Average Period", "Period for Bollinger width average calculation", "Indicators") \
-            .SetCanOptimize(True) \
-            .SetOptimize(10, 50, 5)
-
-        self._multiplier = self.Param("Multiplier", 2.0) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Multiplier", "Standard deviation multiplier for breakout detection", "Indicators") \
-            .SetCanOptimize(True) \
-            .SetOptimize(1.0, 3.0, 0.5)
-
-        self._candle_type = self.Param("CandleType", tf(5)) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-
-        self._stop_multiplier = self.Param("StopMultiplier", 2) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Stop Multiplier", "ATR multiplier for stop-loss", "Risk Management") \
-            .SetCanOptimize(True) \
-            .SetOptimize(1, 5, 1)
-
-        self._bollinger = None
-        self._width_average = None
-        self._atr = None
+        self._pBollingerLength = self.Param("BollingerLength", 20).SetDisplay("Bollinger Length", "Bollinger Length", "Strategy")
+        self._pBollingerDeviation = self.Param("BollingerDeviation", 2.0).SetDisplay("Bollinger Deviation", "Bollinger Deviation", "Strategy")
+        self._pAvgPeriod = self.Param("AvgPeriod", 20).SetDisplay("Avg Period", "Avg Period", "Strategy")
+        self._pMultiplier = self.Param("Multiplier", 2.0).SetDisplay("Multiplier", "Multiplier", "Strategy")
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._pStopMultiplier = self.Param("StopMultiplier", 2).SetDisplay("Stop Multiplier", "Stop Multiplier", "Strategy")
+        self._reset_state()
+        self.OrderRegistering += self._record_pending
+        self.OwnTradeReceived += self._on_fill
 
     @property
     def BollingerLength(self):
-        return self._bollinger_length.Value
+        return self._pBollingerLength.Value
 
     @BollingerLength.setter
     def BollingerLength(self, value):
-        self._bollinger_length.Value = value
+        self._pBollingerLength.Value = value
 
     @property
     def BollingerDeviation(self):
-        return self._bollinger_deviation.Value
+        return float(self._pBollingerDeviation.Value)
 
     @BollingerDeviation.setter
     def BollingerDeviation(self, value):
-        self._bollinger_deviation.Value = value
+        self._pBollingerDeviation.Value = value
 
     @property
     def AvgPeriod(self):
-        return self._avg_period.Value
+        return self._pAvgPeriod.Value
 
     @AvgPeriod.setter
     def AvgPeriod(self, value):
-        self._avg_period.Value = value
+        self._pAvgPeriod.Value = value
 
     @property
     def Multiplier(self):
-        return self._multiplier.Value
+        return float(self._pMultiplier.Value)
 
     @Multiplier.setter
     def Multiplier(self, value):
-        self._multiplier.Value = value
+        self._pMultiplier.Value = value
 
     @property
     def CandleType(self):
-        return self._candle_type.Value
+        return self._pCandleType.Value
 
     @CandleType.setter
     def CandleType(self, value):
-        self._candle_type.Value = value
+        self._pCandleType.Value = value
 
     @property
     def StopMultiplier(self):
-        return self._stop_multiplier.Value
+        return self._pStopMultiplier.Value
 
     @StopMultiplier.setter
     def StopMultiplier(self, value):
-        self._stop_multiplier.Value = value
+        self._pStopMultiplier.Value = value
 
     def GetWorkingSecurities(self):
-        return [(self.Security, self.CandleType)]
+        return [] if self.Security is None else [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._entry_price = 0.0
+        self._filled_position = 0.0
+        self._samples = []
+        self._entry_atr = 0.0
 
     def OnReseted(self):
         super(bollinger_band_width_breakout_strategy, self).OnReseted()
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(bollinger_band_width_breakout_strategy, self).OnStarted2(time)
-
-        # Create indicators
-        self._bollinger = BollingerBands()
-        self._bollinger.Length = self.BollingerLength
-        self._bollinger.Width = self.BollingerDeviation
-        self._width_average = SimpleMovingAverage()
-        self._width_average.Length = self.AvgPeriod
+        self._reset_state()
+        self._deviation = StandardDeviation()
+        self._deviation.Length = self.BollingerLength
+        self._average = SimpleMovingAverage()
+        self._average.Length = self.BollingerLength
         self._atr = AverageTrueRange()
         self._atr.Length = self.BollingerLength
-
-        # Create subscription
         subscription = self.SubscribeCandles(self.CandleType)
-
-        # Bind Bollinger Bands and ATR
-        subscription.BindEx(self._bollinger, self._atr, self.ProcessBollinger).Start()
-
-        self.StartProtection(
-            takeProfit=Unit(2, UnitTypes.Percent),
-            stopLoss=Unit(1, UnitTypes.Percent)
-        )
-
-        # Create chart area for visualization
+        subscription.Bind(self._process_candle).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, self._bollinger)
             self.DrawOwnTrades(area)
+            self._plot(area, self._average)
+            self._plot(self.CreateChartArea(), self._deviation)
 
-    def ProcessBollinger(self, candle, bollinger_value, atr_value):
-        if candle.State != CandleStates.Finished:
+    def _plot(self, area, indicator):
+        element = self.DrawIndicator(area, indicator)
+
+        def draw(_, value):
+            data = area.Chart.CreateData()
+            data.Group(value.Time).Add(element, value)
+            area.Chart.Draw(data)
+
+        indicator.Changed += draw
+
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _on_fill(self, strategy, trade):
+        position = float(self.Position)
+        if position == 0:
+            self._entry_price = 0.0
+        elif self._filled_position == 0 or (position > 0) != (self._filled_position > 0):
+            self._entry_price = float(trade.Trade.TradePrice)
+        elif abs(position) > abs(self._filled_position):
+            self._entry_price = (self._entry_price*abs(self._filled_position)+float(trade.Trade.TradePrice)*float(trade.Trade.TradeVolume))/abs(position)
+        self._filled_position = position
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-
-        if not bollinger_value.IsFinal or not atr_value.IsFinal or bollinger_value.IsEmpty or atr_value.IsEmpty:
+        self._last_time = candle.OpenTime
+        deviation = self._candle_value(self._deviation, candle)
+        average_price = self._candle_value(self._average, candle)
+        atr = self._candle_value(self._atr, candle)
+        if not all(x.IsFormed for x in (self._deviation, self._average, self._atr)):
             return
-
-        # Calculate Bollinger Band width
-        if bollinger_value.UpBand is None or bollinger_value.LowBand is None:
+        indicator_value = 2*self.BollingerDeviation*deviation
+        value = indicator_value
+        self._samples.append(value)
+        if len(self._samples) > self.AvgPeriod:
+            self._samples.pop(0)
+        if len(self._samples) < self.AvgPeriod:
             return
-
-        upper_band = float(bollinger_value.UpBand)
-        lower_band = float(bollinger_value.LowBand)
-        last_width = upper_band - lower_band
-
-        # Process width through average
-        avg_result = process_float(self._width_average, last_width, candle.ServerTime, True)
-        avg_width = float(avg_result)
-
-        # Skip if indicators are not formed yet
-        if not self._width_average.IsFormed:
+        mean = sum(self._samples)/len(self._samples)
+        sd = Math.Sqrt(sum((v-mean)**2 for v in self._samples)/len(self._samples))
+        lower, upper = mean-self.Multiplier*sd, mean+self.Multiplier*sd
+        if not self._can_trade:
             return
+        if self.Position != 0:
+            if value <= mean or (1 if self.Position > 0 else -1)*(float(candle.ClosePrice)-self._entry_price) <= -self.StopMultiplier*self._entry_atr:
+                self._apply_target(0)
+            return
+        if sd <= 0:
+            return
+        side = (1 if float(candle.ClosePrice) > average_price else -1 if float(candle.ClosePrice) < average_price else 0) if value > upper else 0
+        if side == 0:
+            return
+        self._entry_atr = atr
+        self._apply_target(self.Volume if side > 0 else Decimal.Negate(self.Volume))
 
-        # Check if trading is allowed
-
-        # Bollinger width breakout detection
-        if last_width > avg_width * (1.0 + self.Multiplier / 10.0):
-            # Determine direction based on price and bands
-            upper_distance = abs(float(candle.ClosePrice) - upper_band)
-            lower_distance = abs(float(candle.ClosePrice) - lower_band)
-            price_direction = upper_distance < lower_distance
-
-            if price_direction and self.Position == 0:
-                self.BuyMarket()
-            elif not price_direction and self.Position == 0:
-                self.SellMarket()
+    def _record_pending(self, order):
+        self._pending_order = order
 
     def CreateClone(self):
         return bollinger_band_width_breakout_strategy()

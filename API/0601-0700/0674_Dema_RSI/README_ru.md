@@ -3,19 +3,36 @@
 
 Стратегия торгует пересечения RSI двойной экспоненциальной скользящей средней и её сглаженного значения. Длинная позиция открывается при пересечении RSI выше сглаженной линии, короткая – при обратном пересечении. Позиции защищаются тейк‑профитом, трейлинг‑стопом и опциональным фильтром торговой сессии.
 
-## Параметры
-- Тип свечей
-- Длина MA
-- Длина RSI
-- Длина сглаживания RSI
-- Тейк-профит в пунктах
-- Трейлинг-стоп в пунктах
-- Использовать сессию
-- Начало сессии
-- Конец сессии
+Таблица задаёт исполняемый контракт параметров C# и Python. Опубликованные численные defaults сохранены; значения, отсутствовавшие в исходном описании, выбраны явно для реализации. Ниже уточнены неоднозначные формулы и моменты исполнения.
 
-### Исполняемый контракт RSI(DEMA)
+## Правила расчёта и исполнения
 
-Значения по умолчанию: `CandleType=1m`, `MaLength=20`, `RsiLength=14`, `RsiSmoothingLength=5`, `TakeProfitPoints=0`, `TrailStopPoints=0`, `UseSession=false`, `SessionStart=09:00`, `SessionEnd=17:00`. По завершённой свече вычисляем `EMA1=EMA(Close,20)`, `EMA2=EMA(EMA1,20)`, `DEMA=2×EMA1−EMA2`, `R=RSI(DEMA,14)`, `S=SMA(R,5)`. Покупка при **предыдущем** `R <= S` и **текущем** `R > S` из нуля или шорта; продажа при предыдущем `R >= S` и текущем `R < S` из нуля или лонга. Разворотный объём — `Volume + abs(Position)`. При `UseSession=true` входы разрешены в интервале `[SessionStart,SessionEnd)` (поддерживается переход через полночь); выходы по защите не зависят от расписания. `TakeProfitPoints` и `TrailStopPoints` — **минимальные шаги цены инструмента**, а не проценты. Ненулевые значения включают нативный тейк-профит и трейлинг-стоп с абсолютным расстоянием, нуль отключает соответствующую защиту.
+Индикаторы обновляются только завершёнными свечами. Сигнальная заявка исполняет всю разницу между целевым объёмом и фактической позицией, дожидаясь завершения предыдущей заявки. Правила C# и Python совпадают.
 
-Фильтр сессии использует текущее время принятия решения в UTC: открытие сигнальной свечи внутри сессии не разрешает вход после её окончания. Пустые значения RSI при прогреве не передаются в сглаживающее среднее.
+Нативная защита проверяется на обновлениях цены относительно фактических исполнений. Фильтр входа не запрещает защитные выходы. Ноль отключает соответствующий необязательный вид защиты.
+
+```text
+EMA1 = EMA(Close,MaLength); only formed EMA1 values enter EMA2 = EMA(EMA1,MaLength)
+DEMA = 2*EMA1-EMA2; only formed EMA2 values enter WilderRSI(DEMA,RsiLength)
+only formed, nonempty RSI values enter S = SMA(RSI,RsiSmoothingLength)
+previousRSI <= previousS and RSI > S and Position <= 0 => target +Volume
+previousRSI >= previousS and RSI < S and Position >= 0 => target -Volume
+UseSession=true gates entries by current UTC decision time in [SessionStart,SessionEnd)
+overnight sessions wrap midnight; equal start/end means unrestricted
+TakeProfitPoints/TrailStopPoints are minimum-price ticks; zero disables that protection leg
+enabled native market protection uses actual fills and can exit outside the entry session
+```
+
+## Параметры и значения по умолчанию
+
+| Параметр | По умолчанию |
+|---|---|
+| `CandleType` | `1 Minutes` |
+| `MaLength` | `20` |
+| `RsiLength` | `14` |
+| `RsiSmoothingLength` | `5` |
+| `TakeProfitPoints` | `0` |
+| `TrailStopPoints` | `0` |
+| `UseSession` | `false` |
+| `SessionStart` | `TimeSpan.FromHours(9)` |
+| `SessionEnd` | `TimeSpan.FromHours(17)` |

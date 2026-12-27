@@ -1,29 +1,36 @@
 # Estratégia de Exceeded Candle
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-Esta abordagem baseada em padrões procura velas de engolfo altista que excedam a barra anterior enquanto o preço ainda está abaixo da banda média de Bollinger. A ideia é que uma forte reversão dentro de um recuo pode impulsionar o preço de volta à banda superior. A estratégia opera apenas comprado e cancela entradas quando três velas baixistas consecutivas aparecem.
+## Regras de negociação
 
-Sempre que o preço atinge a banda superior de Bollinger, a posição é fechada, capturando o rápido recuo. O método é adequado para períodos curtos onde as bandas de volatilidade capturam oscilações de reversão à média.
+```text
+middle = SMA(C, BBLength); upper = middle + BBMultiplier * SD_population(C, BBLength)
+L: C[t-1] < O[t-1] AND C > O AND C > O[t-1] AND C < middle AND NOT(all three preceding candles are red)
+X_L: C > upper; S = disabled
+```
 
-## Detalhes
+São avaliadas novas velas concluídas após formação completa. SMA e desvio populacional incluem o fechamento atual; EMA inicia com SMA e ATR/RSI usam Wilder. As ordens ajustam a posição real para +Volume, -Volume ou zero. Horários duplicados e ordens pendentes impedem envios duplicados.
 
-- **Critérios de entrada**:
-  - **Comprado**: vela anterior vermelha, vela atual verde e fecha acima da abertura anterior, `Close < MiddleBand`, sem três velas vermelhas consecutivas
-- **Comprado/Vendido**: Somente comprado
-- **Critérios de saída**:
-  - **Comprado**: `Close > UpperBand`
-- **Stops**: Nenhum
-- **Valores padrão**:
-  - `BBLength` = 20
-  - `BBMultiplier` = 2.0
-- **Filtros**:
-  - Categoria: Reversão à média
-  - Direção: Somente comprado
-  - Indicadores: Bollinger Bands, price action
-  - Stops: Não
-  - Complexidade: Baixo
-  - Período: Curto prazo
-  - Sazonalidade: Não
-  - Redes neurais: Não
-  - Divergência: Sim
-  - Nível de risco: Médio
+C, O, H, L e V são fechamento, abertura, máxima, mínima e volume da vela concluída. L / S abrem compras / vendas; X_L / X_S encerram toda a posição correspondente. E é o preço médio real de entrada.
+
+Após uma ordem de sinal, CooldownBars bloqueia novas entradas por esse número de amostras formadas seguintes. As saídas por sinal e a proteção nativa continuam ativas na pausa.
+
+Não há stop ou alvo de lucro separado; os sinais de saída indicados encerram toda a posição a mercado.
+
+`C_d[-n]` é o fechamento n sessões diárias observadas antes de C_d. A classificação usa apenas datas anteriores. `crosses above/below` compara valores formados atuais e anteriores; igualdade isolada não é cruzamento.
+
+## Parâmetros padrão
+
+| Parâmetro | Padrão |
+|---|---|
+| `CandleType` | `15 min` |
+| `BBLength` | `20` |
+| `BBMultiplier` | `2` |
+| `CooldownBars` | `10` |
+
+## Dados e execução
+
+[C#](CS/ExceededCandleStrategy.cs) · [Python](PY/exceeded_candle_strategy.py)
+
+São regras executáveis, não promessa de rentabilidade. Os testes de calendário atribuem datas explícitas a velas completas do arquivo BTC/TON para validar a mecânica; não representam retornos históricos de ações, fundos, moedas, commodities ou resultados.

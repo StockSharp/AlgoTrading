@@ -1,37 +1,52 @@
-# Estratégia de Rompimento de Inclinação MACD
+# MACD Slope Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-A estratégia de Rompimento de Inclinação MACD rastreia a taxa de variação do MACD. Uma inclinação incomumente acentuada sugere que uma nova tendência está se formando.
+Negocia rompimentos estatísticos de MACD; as fórmulas definem a direção e as saídas.
 
-Os testes indicam um retorno anual médio de aproximadamente 142%. Funciona melhor no mercado de ações.
+## Regras de negociação
 
-As entradas ocorrem quando a inclinação excede seu nível típico em um múltiplo do desvio padrão, realizando operações na direção da aceleração com um stop protetor.
+C, O, H, L e V são fechamento, abertura, máxima, mínima e volume da vela concluída. L / S abrem compras / vendas; X_L / X_S encerram toda a posição correspondente. E é o preço médio real de entrada.
 
-Atrai traders ativos que buscam exposição antecipada à tendência. As posições são encerradas quando a inclinação retorna às leituras normais. `FastEma` padrão = 12.
+Somente novas velas concluídas são processadas. Os indicadores e toda a janela estatística devem estar formados; a entrada exige desvio diferente de zero. A estatística inclui a amostra atual e usa desvio padrão populacional.
 
-## Detalhes
+```text
+n = SlopePeriod
+k = BreakoutMultiplier
+I[t] = MACD(FastEma,SlowEma) - Signal(SignalMa)
+x[t] = I[t] - I[t−1]
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
 
-- **Critérios de entrada**: O indicador supera a média pelo multiplicador de desvio.
-- **Comprado/Vendido**: Ambas as direções.
-- **Critérios de saída**: O indicador reverte para a média.
-- **Stops**: Sim.
-- **Valores padrão**:
-  - `FastEma` = 12
-  - `SlowEma` = 26
-  - `SignalMa` = 9
-  - `SlopePeriod` = 20
-  - `BreakoutMultiplier` = 2.0m
-  - `StopLossPercent` = 2.0m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **Filtros**:
-  - Categoria: Rompimento
-  - Direção: Ambos
-  - Indicadores: MACD
-  - Stops: Sim
-  - Complexidade: Intermediário
-  - Período: Curto prazo
-  - Sazonalidade: Não
-  - Redes neurais: Não
-  - Divergência: Não
-  - Nível de risco: Médio
+L: x > 0 ∧ x > B+ ∧ I > 0
+S: x < 0 ∧ x < B− ∧ I < 0
+X_L: x ≤ μ ∨ I ≤ 0
+X_S: x ≥ μ ∨ I ≥ 0
+```
 
+n e k são os parâmetros de janela e multiplicador abaixo.
+
+A entrada exige posição zerada e permissão de negociação. Cada ordem a mercado ajusta a posição efetivamente executada para +Volume, -Volume ou zero; uma ordem pendente impede novo envio.
+
+Após uma ordem de sinal, CooldownBars bloqueia novas entradas por esse número de amostras formadas seguintes. As saídas por sinal e a proteção nativa continuam ativas na pausa.
+
+O stop nativo local usa o preço real executado e o percentual indicado abaixo. Monitora bid/ask e encerra toda a posição a mercado; o preço de execução pode diferir do gatilho. Não há alvo de lucro. `StopLossPercent`.
+
+## Parâmetros padrão
+
+```text
+FastEma = 12
+SlowEma = 26
+SignalMa = 9
+SlopePeriod = 20
+BreakoutMultiplier = 2
+StopLossPercent = 2
+CooldownBars = 1200
+CandleType = 5 min
+```
+
+## Código-fonte
+
+[C#](CS/MacdSlopeBreakoutStrategy.cs) | [Python](PY/macd_slope_breakout_strategy.py)

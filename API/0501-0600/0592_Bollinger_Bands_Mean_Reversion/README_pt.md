@@ -1,22 +1,17 @@
-# Estratégia de Reversão à Média com Bollinger Bands
+# Bollinger Bands Mean Reversion Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-Esta estratégia compra quando o preço fecha abaixo da banda inferior de Bollinger e sai quando o preço fecha acima da banda superior.
+Compra recuos para reversão à média e mantém apenas posições compradas. Bandas Bollinger: `SMA(close, BollingerLength) ± BollingerMultiplier × desvio padrão populacional(close, BollingerLength)`, incluindo a vela atual. Após formar a janela, fechamento estritamente abaixo da banda inferior abre `Volume` sem posição anterior.
 
-## Detalhes
+Fechamento estritamente acima da banda superior fecha toda a compra realmente executada. Igualdade com qualquer banda não gera sinal. Não há cruzamento EMA, venda a descoberto, saída pela banda central ou stop protetor. Entradas e saídas são a mercado após concluir a vela.
 
-- **Critérios de entrada**:
-  - **Comprado**: Fechamento abaixo da banda inferior.
-- **Comprado/Vendido**: Somente comprado.
-- **Critérios de saída**: Fechamento acima da banda superior.
-- **Stops**: Nenhum.
-- **Valores padrão**:
-  - Comprimento de Bollinger Bands 20.
-  - Multiplicador 2.
-- **Filtros**:
-  - Categoria: Reversão à média
-  - Direção: Comprado
-  - Indicadores: Bollinger Bands
-  - Stops: Não
-  - Complexidade: Simples
-  - Período: Curto prazo
+Os indicadores avançam apenas com velas concluídas. As ordens cobrem toda a diferença entre o alvo e a posição realmente executada, aguardando o término da ordem anterior. C# e Python usam as mesmas regras.
+
+## Parâmetros e valores padrão
+
+| Parâmetro | Valor padrão |
+|---|---|
+| `BollingerLength` | `20` |
+| `BollingerMultiplier` | `2` |
+| `CandleType` | `00:01:00` |

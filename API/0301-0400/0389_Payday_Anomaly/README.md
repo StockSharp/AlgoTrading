@@ -2,14 +2,29 @@
 
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-This strategy exploits the "payday" effect by holding a broad market ETF around typical salary payment dates. The ETF is owned from two trading days before month-end through the third trading day of the new month, capturing inflows from paycheck contributions.
+## Trading rules
 
-The rest of the month the portfolio is in cash. Daily candles determine the window and market orders adjust the position.
+```text
+L: remaining_weekdays_in_month <= 2 OR weekday_number_in_month <= 3
+X_L: outside_window; no_weekend_orders
+```
 
-## Details
+Every distinct input must have a finished candle with the same opening timestamp. C_d denotes the last close of an earlier UTC date; the current date is excluded from price-history scores. Rank ties use security IDs. Capital is a fixed gross budget in the common quote currency; supply prices in USD-compatible units for MinTradeUsd. Targets round down to native volume steps. Small adjustments are skipped, full liquidation is allowed below MinTradeUsd, and sells precede buys. Actual fills and all pending legs are tracked before further submissions.
 
-- **Instrument**: broad market ETF.
-- **Window**: from two days before month end to third trading day of next month.
-- **Positioning**: long during window, flat otherwise.
-- **Data**: daily candles.
-- **Risk control**: trade skipped if order value below `MinTradeUsd`.
+UTC dates use a Monday–Friday calendar without an exchange-holiday feed. Decisions execute on the first available finished candle in the scheduled interval; a daily candle cannot execute retroactively at its open. Hold the entry quantity within the interval and close the whole actual position outside it. Entry sizing uses Capital and native lot steps; there is no separate stop or take profit.
+
+`C_d[-n]` is the close n observed daily sessions before C_d. Ranking uses only earlier dates. `crosses above/below` compares the current and previous formed values. Equal values alone do not signal a crossover.
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| `CandleType` | `1 d` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Inputs and execution
+
+[C#](CS/PaydayAnomalyStrategy.cs) · [Python](PY/payday_anomaly_strategy.py)
+
+These are executable trading rules, not a claim of profitability. Calendar tests move whole packaged BTC/TON candles onto explicit dates to verify mechanics; they do not represent historical stock, fund, currency, commodity or earnings returns.

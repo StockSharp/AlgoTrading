@@ -1,25 +1,35 @@
 # Backward Number of Bars Strategy
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-This strategy keeps a long position only during the most recent bars counted back from the current time. It demonstrates how to restrict trading to a moving historical window.
+AnchorTime must be UTC; DateTime.MinValue captures the strategy's start time.
 
-## Details
+## Trading rules
 
-- **Entry Criteria**: Candle time is within the last *N* bars from the start time.
-- **Exit Criteria**: Candle time falls outside this window.
-- **Long/Short**: Long only.
-- **Stops**: None.
-- **Default Values**:
-  - `Bar count` = 50
-  - `Candle type` = 1-minute candles
-- **Filters**:
-  - Category: Time based
-  - Direction: Long
-  - Indicators: None
-  - Stops: No
-  - Complexity: Simple
-  - Timeframe: Short-term
-  - Seasonality: No
-  - Neural networks: No
-  - Divergence: No
-  - Risk level: Low
+The formulas below specify the strategy's entry, exit and position-management rules. Parameter names refer to the public settings in both implementations.
+
+C, O, H, L and V denote the finished candle's close, open, high, low and volume. L / S are long / short entries; X_L / X_S close the entire corresponding position. E is the actual average entry price.
+
+```text
+anchor := AnchorTime=DateTime.MinValue ? startup_UTC : AnchorTime
+inside := OpenTime in [anchor-BarCount*CandleType,anchor]
+target := inside ? Volume : 0
+!inside => target=0
+```
+
+## Inputs and execution
+
+Signals use finished candles and formed history. Order quantities use actual filled positions; a full reversal includes liquidation of the existing exposure. Native security quantity limits and volume steps apply.
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| CandleType | 1 min |
+| BarCount | 50 |
+| AnchorTime | DateTime.MinValue |
+
+## Source
+
+- [C#](CS/BackwardNumberOfBarsStrategy.cs)
+- [Python](PY/backward_number_of_bars_strategy.py)

@@ -3,20 +3,35 @@
 
 Esta estratégia compra um valor fixo da moeda cotada em intervalos regulares, seja em um dia da semana escolhido ou após um número definido de candles. Opcionalmente fecha todas as posições após uma data de fim especificada.
 
-### Agenda e volume executados
+A tabela define o contrato executável comum a C# e Python. Valores numéricos publicados são preservados; valores ausentes da descrição original são decisões explícitas de implementação. As regras esclarecem cálculos e momentos de execução ambíguos.
 
-Padrões: `CandleType=5m`, `CapitalToInvest=200` **unidades da moeda cotada**, `StartDate=DateTime.MinValue`, `EndDate=DateTime.MaxValue`, `CloseAllOnLastCandle=false`, `UseDayOfWeek=false`, `DayOfWeek=Wednesday`, `EveryXCandles=72`.
+## Regras de cálculo e execução
 
-Negocia somente candles concluídos no intervalo `StartDate <= data < EndDate`. No modo intervalo compra **a cada 72 candles elegíveis**; no modo semanal compra **no primeiro candle elegível de cada quarta-feira**, uma vez por data. `200 / Close` é arredondado **para baixo** a `Security.VolumeStep`, respeitando os limites do instrumento. Somente **compras a mercado** acumulativas, sem cruzamentos EMA nem short. Em EndDate param as compras; com `CloseAllOnLastCandle=true`, vende toda a **posição real restante** uma vez na primeira oportunidade elegível. Não existe stop de preço independente; o slippage pode alterar o valor executado. Os números padrão foram definidos nesta implementação porque o README original não os especificava.
+Os indicadores avançam apenas com velas concluídas. As ordens cobrem toda a diferença entre o alvo e a posição realmente executada, aguardando o término da ordem anterior. C# e Python usam as mesmas regras.
 
+O orçamento pressupõe cotação na mesma moeda. A quantidade é arredondada para baixo ao passo e verificada contra os limites. A execução pode alterar o valor real. Um arquivo curto ou alvo inalcançável não comprova saídas padrão.
 
+```text
+dates: StartDate.Date <= candle.OpenTime.Date < EndDate.Date
+UseDayOfWeek=false: buy after every EveryXCandles eligible online finished candles
+UseDayOfWeek=true: buy at most once on each selected UTC weekday date
+quantity = floor(min(CapitalToInvest/Close,MaxVolume)/VolumeStep)*VolumeStep
+skip quantities below MinVolume; decimal arithmetic preserves exact step multiples
+each order adds to the actual held long; no shorts or EMA signal
+at/after EndDate stop buying
+CloseAllOnLastCandle=true liquidates the actual remaining long once at/after EndDate
+false leaves the accumulated holding; no forced test-end liquidation
+```
 
-## Parâmetros
-- Tipo de candle
-- Capital a investir por operação
-- Data de início
-- Data de fim
-- Fechar tudo no último candle
-- Usar modo de dia da semana
-- Dia da semana
-- A cada X candles
+## Parâmetros e valores padrão
+
+| Parâmetro | Valor padrão |
+|---|---|
+| `CandleType` | `5 Minutes` |
+| `CapitalToInvest` | `200` |
+| `StartDate` | `DateTime.MinValue` |
+| `EndDate` | `DateTime.MaxValue` |
+| `CloseAllOnLastCandle` | `false` |
+| `UseDayOfWeek` | `false` |
+| `DayOfWeek` | `DayOfWeek.Wednesday` |
+| `EveryXCandles` | `72` |

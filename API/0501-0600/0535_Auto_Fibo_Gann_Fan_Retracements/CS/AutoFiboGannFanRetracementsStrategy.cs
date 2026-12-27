@@ -1,153 +1,118 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Auto Fibonacci Gann Fan Retracements strategy.
-/// Uses Highest/Lowest channel breakouts with EMA trend filter.
-/// Buys when price breaks above highest channel with uptrend, sells on break below lowest with downtrend.
-/// </summary>
+/// <summary>Auto Fibo Gann Fan Retracements strategy.</summary>
 public class AutoFiboGannFanRetracementsStrategy : Strategy
 {
-	private readonly StrategyParam<DataType> _candleType;
-	private readonly StrategyParam<int> _channelLength;
-	private readonly StrategyParam<int> _emaLength;
-	private readonly StrategyParam<int> _cooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<int> _pChannelLength;
+	private readonly Queue<(int index, decimal high, decimal low)> _bars = new();
+	private (int index, decimal price)? _high, _low;
+	private int _index;
 
-	private decimal _prevHighest;
-	private decimal _prevLowest;
-	private int _barIndex;
-	private int _lastTradeBar;
+	/// <summary>Current retracements between the latest observed swing extrema.</summary>
+	public IReadOnlyList<decimal> FibonacciLevels { get; private set; } = [];
 
-	/// <summary>
-	/// Candle type.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
+	/// <summary>Gann fan levels projected one observation ahead from the latest swing.</summary>
+	public IReadOnlyList<decimal> GannLevels { get; private set; } = [];
+	private DateTime _lastTime;
 
-	/// <summary>
-	/// Channel lookback length.
-	/// </summary>
-	public int ChannelLength
-	{
-		get => _channelLength.Value;
-		set => _channelLength.Value = value;
-	}
-
-	/// <summary>
-	/// EMA trend filter period.
-	/// </summary>
-	public int EmaLength
-	{
-		get => _emaLength.Value;
-		set => _emaLength.Value = value;
-	}
-
-	/// <summary>
-	/// Cooldown bars between trades.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Constructor.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public AutoFiboGannFanRetracementsStrategy()
 	{
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(1).TimeFrame())
-			.SetDisplay("Candle Type", "Type of candles to use", "General");
-
-		_channelLength = Param(nameof(ChannelLength), 20)
-			.SetGreaterThanZero()
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(1).TimeFrame()).SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pChannelLength = Param(nameof(ChannelLength), 20).SetGreaterThanZero()
 			.SetDisplay("Channel Length", "Highest/Lowest lookback", "Indicators");
+	}
 
-		_emaLength = Param(nameof(EmaLength), 50)
-			.SetGreaterThanZero()
-			.SetDisplay("EMA Length", "EMA trend filter period", "Indicators");
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
 
-		_cooldownBars = Param(nameof(CooldownBars), 350)
-			.SetDisplay("Cooldown Bars", "Bars between trades", "Trading");
+	/// <summary>Channel Length.</summary>
+	public int ChannelLength
+	{
+		get => _pChannelLength.Value;
+		set => _pChannelLength.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-		_prevHighest = 0;
-		_prevLowest = 0;
-		_barIndex = 0;
-		_lastTradeBar = 0;
+		ResetState();
+	}
+
+	private void ResetState()
+	{
+		_lastTime = default;
+		_bars.Clear();
+		_high = _low = null;
+		_index = -1;
+		FibonacciLevels = [];
+		GannLevels = [];
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		var highest = new Highest { Length = ChannelLength };
-		var lowest = new Lowest { Length = ChannelLength };
-		var ema = new ExponentialMovingAverage { Length = EmaLength };
-
+		ResetState();
+		if (ChannelLength < 2)
+			throw new InvalidOperationException("At least two observations are required to detect swing extrema.");
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(highest, lowest, ema, ProcessCandle)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, ema);
-			DrawOwnTrades(area);
 		}
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal highestValue, decimal lowestValue, decimal emaValue)
+	private void ProcessCandle(ICandleMessage candle)
 	{
-		if (candle.State != CandleStates.Finished)
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
-
-		_barIndex++;
-
-		var cooldownOk = _barIndex - _lastTradeBar > CooldownBars;
-
-		// Breakout above previous highest with uptrend
-		var breakUp = _prevHighest > 0 && candle.ClosePrice > _prevHighest && candle.ClosePrice > emaValue;
-		// Breakout below previous lowest with downtrend
-		var breakDown = _prevLowest > 0 && candle.ClosePrice < _prevLowest && candle.ClosePrice < emaValue;
-
-		if (breakUp && Position <= 0 && cooldownOk)
-		{
-			BuyMarket();
-			_lastTradeBar = _barIndex;
-		}
-		else if (breakDown && Position >= 0 && cooldownOk)
-		{
-			SellMarket();
-			_lastTradeBar = _barIndex;
-		}
-
-		_prevHighest = highestValue;
-		_prevLowest = lowestValue;
+		_lastTime = candle.OpenTime;
+		_index++;
+		_bars.Enqueue((_index, candle.HighPrice, candle.LowPrice));
+		if (_bars.Count > ChannelLength)
+			_bars.Dequeue();
+		if (_bars.Count < ChannelLength)
+			return;
+		if (candle.HighPrice >= _bars.Max(bar => bar.high))
+			_high = (_index, candle.HighPrice);
+		if (candle.LowPrice <= _bars.Min(bar => bar.low))
+			_low = (_index, candle.LowPrice);
+		if (_high is not { } high || _low is not { } low || high.index == low.index)
+			return;
+		var first = high.index < low.index ? high : low;
+		var last = high.index > low.index ? high : low;
+		var range = last.price - first.price;
+		FibonacciLevels = new[] { 0m, .236m, .382m, .5m, .618m, .786m, 1m }.Select(ratio => last.price - range * ratio).ToArray();
+		var slope = range / (last.index - first.index);
+		GannLevels = new[] { .125m, .25m, 1m / 3m, .5m, 1m, 2m, 3m, 4m, 8m }.Select(ratio => last.price + slope * ratio * (_index - last.index + 1)).ToArray();
+		LogInfo("Fibonacci: {0}; Gann: {1}", string.Join(", ", FibonacciLevels), string.Join(", ", GannLevels));
 	}
+
 }

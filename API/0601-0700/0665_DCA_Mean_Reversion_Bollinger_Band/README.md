@@ -3,20 +3,34 @@
 
 Buys a fixed dollar amount when price crosses below the lower Bollinger Band or on the first day of each month. All positions are closed on a specified date.
 
-### Exact C#/Python trade contract
+The table is the executable parameter contract shared by C# and Python. Published numerical defaults are preserved; values absent from the original description are explicit implementation choices. The rules below define ambiguous calculations and execution timing.
 
-Default parameters: `InvestmentAmount=200` quote-currency units, `OpenDate=DateTime.MinValue`, `CloseDate=DateTime.MaxValue`, `StrategyMode=Combined`, `BollingerPeriod=20`, `BollingerMultiplier=2`, `CandleType=5 minutes`. On **finished candles**, calculate Bollinger lower band using SMA20 minus 2 standard deviations. The Bollinger buy occurs when the previous finished `Close >= previous lower band` and the current `Close < current lower band`. Monthly buy occurs **once per calendar month**, on the first available eligible finished candle after indicator warmup. Modes: `Bollinger` (crossings only), `Monthly` (one buy/month), `Combined` (either; one order if both occur together). Between `OpenDate <= date < CloseDate`, each signal buys `floor((InvestmentAmount / Close) / VolumeStep) × VolumeStep`, subject to instrument min/max volume. Buys add to the held long; the strategy **never shorts**. At or after `CloseDate`, on the first trading candle it sells the **entire remaining positive position**, and makes no new buys. No stop-loss, short signal or EMA crossover; price slippage can affect the executed quote value. The original README did not specify numerical defaults; they are explicit implementation choices.
+## Calculation and execution rules
 
+Indicators advance only on finished candles. Signal orders use the full difference between the target quantity and the actually filled position, and wait for the previous order to finish. C# and Python implement the same rules.
 
+Quote budgets assume an instrument quoted in the budget currency. Quantity is rounded down to the security volume step and checked against its limits. Market fills can change the actual notional. A short archive or an unreachable profit threshold does not establish default exit behavior.
 
-## Parameters
-- `InvestmentAmount` - amount invested each time
-- `OpenDate` - start date for buying
-- `CloseDate` - date to close all positions
-- `StrategyMode` - BB mean reversion, monthly DCA or combined
-- `BollingerPeriod` - Bollinger Bands period
-- `BollingerMultiplier` - standard deviation multiplier
-- `CandleType` - timeframe for Bollinger calculation
+```text
+M = SMA(Close,BollingerPeriod); L = M-BollingerMultiplier*populationSD(Close)
+dates: OpenDate.Date <= candle.OpenTime.Date < CloseDate.Date
+Bollinger signal: previousClose >= previousL and Close < L
+monthly signal: first eligible formed finished candle in each new UTC calendar month
+StrategyMode=Bollinger/Monthly/Combined selects the signals; simultaneous signals make one order
+each signal buys floor(min(InvestmentAmount/Close,MaxVolume)/VolumeStep)*VolumeStep
+quantities below MinVolume are skipped; all purchases add to the actual long
+at/after CloseDate, sell the full remaining long once
+decimal arithmetic preserves exact volume-step multiples in both languages
+```
 
-## Indicators
-- Bollinger Bands
+## Parameters and defaults
+
+| Parameter | Default |
+|---|---|
+| `CandleType` | `5 Minutes` |
+| `InvestmentAmount` | `200` |
+| `OpenDate` | `DateTime.MinValue` |
+| `CloseDate` | `DateTime.MaxValue` |
+| `StrategyMode` | `"Combined"` |
+| `BollingerPeriod` | `20` |
+| `BollingerMultiplier` | `2` |

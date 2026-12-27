@@ -31,6 +31,7 @@ public class BollingerVolatilityBreakoutStrategy : Strategy
 	private decimal _stopPrice;
 	private Order _pendingOrder;
 	private int _cooldown;
+	private DateTime _lastTime;
 
 	/// <summary>
 	/// Period for Bollinger bands calculation.
@@ -147,6 +148,7 @@ public class BollingerVolatilityBreakoutStrategy : Strategy
 		_stopPrice = 0m;
 		_pendingOrder = null;
 		_cooldown = 0;
+		_lastTime = default;
 	}
 
 	/// <inheritdoc />
@@ -166,11 +168,12 @@ public class BollingerVolatilityBreakoutStrategy : Strategy
 		_atrSma = new SimpleMovingAverage { Length = AtrPeriod };
 		_atrStdDev = new StandardDeviation { Length = AtrPeriod };
 		_cooldown = 0;
+		_lastTime = default;
 
 		var subscription = SubscribeCandles(CandleType);
 
 		subscription
-			.BindEx(_bollingerBands, ProcessCandle)
+			.Bind(ProcessCandle)
 			.Start();
 
 		var area = CreateChartArea();
@@ -186,12 +189,13 @@ public class BollingerVolatilityBreakoutStrategy : Strategy
 
 	private bool IsOrderPending => _pendingOrder is not null && _pendingOrder.State is not (OrderStates.Done or OrderStates.Failed);
 
-	private void ProcessCandle(ICandleMessage candle, IIndicatorValue bollingerValue)
+	private void ProcessCandle(ICandleMessage candle)
 	{
-		if (candle.State != CandleStates.Finished)
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
+		_lastTime = candle.OpenTime;
 
-		var typedBands = (BollingerBandsValue)bollingerValue;
+		var typedBands = (BollingerBandsValue)_bollingerBands.Process(candle);
 
 		if (typedBands.UpBand is not decimal upperBand ||
 			typedBands.LowBand is not decimal lowerBand ||
@@ -199,6 +203,8 @@ public class BollingerVolatilityBreakoutStrategy : Strategy
 			return;
 
 		var atrValue = _atr.Process(candle).ToDecimal();
+		if (!_atr.IsFormed)
+			return;
 		var atrAverageValue = _atrSma.Process(atrValue, candle.OpenTime, true).ToDecimal();
 		var atrStdDevValue = _atrStdDev.Process(atrValue, candle.OpenTime, true).ToDecimal();
 

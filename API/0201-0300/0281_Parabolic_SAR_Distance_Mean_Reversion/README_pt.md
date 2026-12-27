@@ -1,32 +1,53 @@
-# Estratégia de Reversão à Média por Distância do Parabolic SAR
+# Parabolic SAR Distance Mean Reversion
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-A estratégia de Reversão à Média por Distância do Parabolic SAR concentra-se em leituras extremas do indicador Parabolic SAR para explorar a reversão. Grandes desvios do nível normal raramente persistem.
+Negocia o retorno de Parabolic SAR à faixa móvel de desvio; as fórmulas definem a direção e as saídas.
 
-As operações são acionadas quando o indicador se afasta muito da sua média e começa a reverter. Tanto as configurações compradas quanto as vendidas incluem um stop protetor.
+## Regras de negociação
 
-Adequada para traders de swing que esperam oscilações, a estratégia fecha as posições assim que o Parabolic SAR retorna ao equilíbrio. Parâmetro inicial `AccelerationFactor` = 0.02m.
+C, O, H, L e V são fechamento, abertura, máxima, mínima e volume da vela concluída. L / S abrem compras / vendas; X_L / X_S encerram toda a posição correspondente. E é o preço médio real de entrada.
 
-## Detalhes
+Somente novas velas concluídas são processadas. Os indicadores e toda a janela estatística devem estar formados; a entrada exige desvio diferente de zero. A estatística inclui a amostra atual e usa desvio padrão populacional.
 
-- **Critérios de entrada**: O indicador cruza de volta em direção à média.
-- **Comprado/Vendido**: Ambas as direções.
-- **Critérios de saída**: O indicador reverte para a média.
-- **Stops**: Sim.
-- **Valores padrão**:
-  - `AccelerationFactor` = 0.02m
-  - `AccelerationLimit` = 0.2m
-  - `LookbackPeriod` = 20
-  - `DeviationMultiplier` = 2.0m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **Filtros**:
-  - Categoria: Mean Reversion
-  - Direção: Ambos
-  - Indicadores: Parabolic SAR
-  - Stops: Sim
-  - Complexidade: Intermediário
-  - Período: Curto prazo
-  - Sazonalidade: Não
-  - Redes neurais: Não
-  - Divergência: Não
-  - Nível de risco: Médio
+```text
+n = LookbackPeriod
+k = DeviationMultiplier
+P = SAR(AccelerationFactor, step=AccelerationFactor, max=AccelerationLimit)
+x = |C - P|
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
+R−[t] = (x[t−1] < B−[t−1]) ∧ (x[t] ≥ B−[t])
+R+[t] = (x[t−1] > B+[t−1]) ∧ (x[t] ≤ B+[t])
+
+L: R+ ∧ C < P
+S: R+ ∧ C > P
+X_L: x ≤ μ ∨ C > P
+X_S: x ≤ μ ∨ C < P
+```
+
+n e k são os parâmetros de janela e multiplicador abaixo. R− / R+ representam o retorno de baixo / de cima da banda anterior para a faixa atual, não uma entrada enquanto o extremo persiste.
+
+A entrada exige posição zerada e permissão de negociação. Cada ordem a mercado ajusta a posição efetivamente executada para +Volume, -Volume ou zero; uma ordem pendente impede novo envio.
+
+Após uma ordem de sinal, CooldownBars bloqueia novas entradas por esse número de amostras formadas seguintes. As saídas por sinal e a proteção nativa continuam ativas na pausa.
+
+O stop nativo local usa o preço real executado e o percentual indicado abaixo. Monitora bid/ask e encerra toda a posição a mercado; o preço de execução pode diferir do gatilho. Não há alvo de lucro. `StopLossPercent`.
+
+## Parâmetros padrão
+
+```text
+AccelerationFactor = 0.02
+AccelerationLimit = 0.2
+LookbackPeriod = 20
+DeviationMultiplier = 2
+StopLossPercent = 2
+CooldownBars = 1200
+CandleType = 5 min
+```
+
+## Código-fonte
+
+[C#](CS/ParabolicSarDistanceMeanReversionStrategy.cs) | [Python](PY/parabolic_sar_distance_mean_reversion_strategy.py)

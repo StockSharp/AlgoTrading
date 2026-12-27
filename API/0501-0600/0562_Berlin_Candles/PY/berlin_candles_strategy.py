@@ -1,92 +1,140 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
-clr.AddReference("StockSharp.BusinessEntities")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan
-from StockSharp.Messages import DataType, CandleStates
-from StockSharp.Algo.Indicators import ExponentialMovingAverage, DonchianChannels, CandleIndicatorValue
+from System import DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from StockSharp.Algo.Indicators import *
 from StockSharp.Algo.Strategies import Strategy
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, Sides, Unit, UnitTypes
+from indicator_extensions import process_candle, process_float, to_decimal
 
 
 class berlin_candles_strategy(Strategy):
     def __init__(self):
         super(berlin_candles_strategy, self).__init__()
-        self._smoothing = self.Param("Smoothing", 1) \
-            .SetDisplay("Smoothing", "EMA smoothing for Berlin open", "Berlin")
-        self._baseline_period = self.Param("BaselinePeriod", 26) \
-            .SetDisplay("Baseline Period", "Donchian baseline period", "Berlin")
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-        self._prev_ema = 0.0
-        self._is_initialized = False
-        self._cooldown = 0
+        self._pSmoothing = self.Param("Smoothing", 1).SetDisplay("Smoothing", "Smoothing", "Strategy")
+        self._pBaselinePeriod = self.Param("BaselinePeriod", 26).SetDisplay("Baseline Period", "Baseline Period", "Strategy")
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self.OrderRegistering += self._record_pending
+        self._reset_state()
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def Smoothing(self):
+        return int(self._pSmoothing.Value)
 
-    @candle_type.setter
-    def candle_type(self, value):
-        self._candle_type.Value = value
+    @Smoothing.setter
+    def Smoothing(self, value):
+        self._pSmoothing.Value = value
+
+    @property
+    def BaselinePeriod(self):
+        return int(self._pBaselinePeriod.Value)
+
+    @BaselinePeriod.setter
+    def BaselinePeriod(self, value):
+        self._pBaselinePeriod.Value = value
+
+    @property
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    def GetWorkingSecurities(self):
+        if self.Security is None:
+            return []
+        return [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._range = []
+        self._ha_open = None
+        self._ha_close = None
 
     def OnReseted(self):
         super(berlin_candles_strategy, self).OnReseted()
-        self._prev_ema = 0.0
-        self._is_initialized = False
-        self._cooldown = 0
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(berlin_candles_strategy, self).OnStarted2(time)
-        self._ema = ExponentialMovingAverage()
-        self._ema.Length = self._smoothing.Value + 1
-        self._donchian = DonchianChannels()
-        self._donchian.Length = self._baseline_period.Value
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.Bind(self._ema, self.OnProcess).Start()
+        self._reset_state()
+        self._open = ExponentialMovingAverage()
+        self._open.Length = self.Smoothing
+        self._close = ExponentialMovingAverage()
+        self._close.Length = self.Smoothing
+        if self.BaselinePeriod < 1:
+            raise InvalidOperationException("A positive baseline period is required.")
+        subscription = self.SubscribeCandles(self.CandleType)
+        subscription.Bind(self._process_candle).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, self._donchian)
             self.DrawOwnTrades(area)
+            self._plot(area, self._open)
+            self._plot(area, self._close)
 
-    def OnProcess(self, candle, ema_val):
-        if candle.State != CandleStates.Finished:
+    def _plot(self, area, indicator):
+        element = self.DrawIndicator(area, indicator)
+
+        def draw(_, value):
+            data = area.Chart.CreateData()
+            data.Group(value.Time).Add(element, value)
+            area.Chart.Draw(data)
+
+        indicator.Changed += draw
+
+    def _record_pending(self, order):
+        self._pending_order = order
+
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _number_value(self, indicator, number, time):
+        value = process_float(indicator, number, time, True)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-        ema_v = float(ema_val)
-        donchian_result = self._donchian.Process(CandleIndicatorValue(self._donchian, candle))
-        middle = donchian_result.Middle
-        if middle is None:
+        self._last_time = candle.OpenTime
+        ha_open = (float(candle.OpenPrice) + float(candle.ClosePrice)) / 2.0 if self._ha_open is None else (self._ha_open + self._ha_close) / 2.0
+        ha_close = float(candle.OpenPrice + candle.HighPrice + candle.LowPrice + candle.ClosePrice) / 4.0
+        self._ha_open, self._ha_close = ha_open, ha_close
+        open_value = self._number_value(self._open, ha_open, candle.OpenTime)
+        close = self._number_value(self._close, ha_close, candle.OpenTime)
+        self._range.append((float(candle.HighPrice), float(candle.LowPrice)))
+        if len(self._range) > self.BaselinePeriod:
+            self._range.pop(0)
+        if len(self._range) < self.BaselinePeriod or not self._open.IsFormed:
             return
-        middle_v = float(middle)
-        if not self._is_initialized:
-            self._prev_ema = ema_v
-            self._is_initialized = True
+        middle = (max(value[0] for value in self._range) + min(value[1] for value in self._range)) / 2.0
+        is_buy = close > open_value and close > middle
+        is_sell = close < open_value and close < middle
+        if not self._can_trade:
             return
-        open_expr = self._prev_ema
-        close_expr = float(candle.ClosePrice)
-        high_v = float(candle.HighPrice)
-        low_v = float(candle.LowPrice)
-        if open_expr > close_expr:
-            open_value = min(open_expr, high_v)
-            close_value = max(close_expr, low_v)
-        else:
-            open_value = max(open_expr, low_v)
-            close_value = min(close_expr, high_v)
-        if self._cooldown > 0:
-            self._cooldown -= 1
-            self._prev_ema = ema_v
-            return
-        if close_value > open_value and close_value > middle_v and self.Position <= 0:
-            self.BuyMarket()
-            self._cooldown = 100
-        elif close_value < open_value and close_value < middle_v and self.Position >= 0:
-            self.SellMarket()
-            self._cooldown = 100
-        self._prev_ema = ema_v
+        if is_buy and self.Position <= 0:
+            self._apply_target(self.Volume)
+        elif is_sell and self.Position >= 0:
+            self._apply_target(Decimal.Negate(self.Volume))
 
     def CreateClone(self):
         return berlin_candles_strategy()

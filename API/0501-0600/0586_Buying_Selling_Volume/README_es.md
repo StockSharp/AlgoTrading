@@ -1,27 +1,22 @@
-# Estrategia de Volumen de Compra y Venta
+# Buying Selling Volume Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Esta estrategia utiliza la distribución del volumen de compra y venta para detectar presión.
-Se abre una posición larga cuando el volumen de compra domina y la métrica de volumen
-supera una banda de volatilidad mientras el precio está por encima del VWAP semanal. Una posición corta
-utiliza las condiciones opuestas.
+Los volúmenes comprador y vendedor se estiman con OHLC: `buy = volume × (close − low) / (high − low)`, `sell = volume − buy`; rango cero reparte por igual. La presión es `abs(buy − sell)`. Su umbral es la SMA de `Length` más `StdDev` desviaciones poblacionales, incluyendo la vela actual. VWAP semanal pondera `(high + low + close) / 3` por volumen y reinicia los lunes a las 00:00 UTC. Presión sobre el umbral, dominio comprador y cierre sobre VWAP fijan `+Volume`; dominio vendedor y cierre bajo VWAP fijan `−Volume`, con reversión completa.
 
-## Detalles
+Se congela ATR de Wilder al entrar y los niveles parten del precio medio realmente ejecutado. `ProfitTargetLong`, `StopLossLong`, `ProfitTargetShort` y `StopLossShort` son porcentajes del ATR: 100 equivale a un ATR, no al 100% del precio. Velas posteriores terminadas prueban high/low; el stop tiene prioridad si se tocan ambos. Una orden de mercado cierra todo después de la vela. Son estimaciones OHLC y salidas por vela, no datos del agresor ni protección intravela.
 
-- **Criterios de entrada**:
-  - **Largo**: Volumen de compra ajustado > volumen de venta ajustado, métrica de volumen por encima de la banda superior, close por encima del VWAP semanal.
-  - **Corto**: Volumen de venta ajustado > volumen de compra ajustado, métrica de volumen por encima de la banda superior, close por debajo del VWAP semanal.
-- **Largo/Corto**: Ambos.
-- **Criterios de salida**: Señal opuesta o take profit/stop loss basado en ATR.
-- **Stops**: Multiplicadores de porcentaje ATR mediante `ProfitTargetLong`, `StopLossLong`, `ProfitTargetShort`, `StopLossShort`.
-- **Valores predeterminados**:
-  - Length 20, StdDev 2.
-  - ProfitTargetLong 100, StopLossLong 1.
-  - ProfitTargetShort 100, StopLossShort 5.
-- **Filtros**:
-  - Categoría: Basado en volumen
-  - Dirección: Ambos
-  - Indicadores: Personalizado
-  - Stops: Sí
-  - Complejidad: Moderado
-  - Marco temporal: Medio plazo
+Los indicadores avanzan solo con velas terminadas. Las órdenes cubren toda la diferencia entre el objetivo y la posición realmente ejecutada, esperando a que termine la orden anterior. C# y Python aplican las mismas reglas.
+
+## Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `Length` | `20` |
+| `StdDev` | `2` |
+| `AtrLength` | `14` |
+| `ProfitTargetLong` | `100` |
+| `StopLossLong` | `1` |
+| `ProfitTargetShort` | `100` |
+| `StopLossShort` | `5` |
+| `CandleType` | `00:01:00` |

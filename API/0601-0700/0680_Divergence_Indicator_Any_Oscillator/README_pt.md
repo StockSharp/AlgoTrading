@@ -1,21 +1,33 @@
-# Indicador de Divergência (Qualquer Oscilador)
+# Divergence Indicator Any Oscillator — Estratégia
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-Detecta divergências regulares e ocultas entre o preço e o RSI. A estratégia compra em divergências de alta e vende em divergências de baixa.
+Detecta divergências regulares e ocultas opcionais de preço/RSI entre pivôs confirmados dentro do intervalo permitido.
 
-## Parâmetros
-- **Pivot Left** – barras à esquerda do pivô
-- **Pivot Right** – barras à direita do pivô
-- **Min Range** – barras mínimas entre pivôs
-- **Max Range** – barras máximas entre pivôs
-- **RSI Length** – período do RSI
-- **Candle Type** – tipo de série de velas
+### Regras e fórmulas
 
-## Indicador
-- RSI
+As fórmulas definem detalhes antes ambíguos de confirmação, filtros, volume e prioridade de saída.
 
-## Regras
-- **Entrada**:
-  - Comprar quando o preço faz uma mínima mais baixa enquanto o RSI faz uma mínima mais alta (divergência de alta)
-  - Vender quando o preço faz uma máxima mais alta enquanto o RSI faz uma máxima mais baixa (divergência de baixa)
-  - Divergências ocultas operam na direção oposta
+```text
+regularBull = pivotLow<previousLow && RSI>previousRSI
+hiddenBull = pivotLow>previousLow && RSI<previousRSI
+regularBear = pivotHigh>previousHigh && RSI<previousRSI
+hiddenBear = pivotHigh<previousHigh && RSI>previousRSI
+MinRange<=distance<=MaxRange; hidden signals require IsHiddenEnabled
+```
+
+C# e Python processam velas concluídas. `C/O/H/L/V` são fechamento/abertura/máxima/mínima/volume; `A` é o preço médio real de entrada. Cruzamentos exigem a observação anterior. Ordens alcançam o alvo completo desde a posição real. A proteção é verificada no fechamento e envia ordem a mercado, sem garantir o preço do limite. Saídas têm prioridade. Datas e sessões usam UTC e OpenTime. Percentuais: `1 = 1%`.
+
+Médias usam observações concluídas; EMA inicia pela SMA. SD é o desvio populacional e regressões usam índices das observações. Períodos superiores exigem blocos completos e mantêm o último valor concluído. Pivôs aguardam todas as barras de confirmação à direita.
+
+### Parâmetros e valores padrão
+
+| Parâmetro | Valor padrão |
+|---|---|
+| `CandleType` | `1 min` |
+| `PivotLeft` | `5` |
+| `PivotRight` | `5` |
+| `MinRange` | `5` |
+| `MaxRange` | `60` |
+| `RsiLength` | `14` |
+| `IsHiddenEnabled` | `true` |

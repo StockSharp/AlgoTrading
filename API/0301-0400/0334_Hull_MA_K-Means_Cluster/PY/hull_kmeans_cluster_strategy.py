@@ -1,157 +1,222 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan, Math
-from StockSharp.Messages import DataType, Unit, UnitTypes, CandleStates
-from StockSharp.Algo.Indicators import HullMovingAverage, RelativeStrengthIndex
+from System import DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from StockSharp.Algo.Indicators import *
 from StockSharp.Algo.Strategies import Strategy
-
-
-NEUTRAL = 0
-BULLISH = 1
-BEARISH = 2
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, Unit, UnitTypes
+from indicator_extensions import process_candle, process_float, to_decimal
 
 
 class hull_kmeans_cluster_strategy(Strategy):
-    """Strategy that trades based on Hull Moving Average direction with K-Means clustering for market state detection."""
-
     def __init__(self):
         super(hull_kmeans_cluster_strategy, self).__init__()
-
-        self._hull_period = self.Param("HullPeriod", 9) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Hull MA Period", "Period for Hull Moving Average", "Indicator Settings")
-
-        self._cluster_data_length = self.Param("ClusterDataLength", 50) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Cluster Data Length", "Number of periods to use for clustering", "Clustering Settings")
-
-        self._rsi_period = self.Param("RsiPeriod", 14) \
-            .SetGreaterThanZero() \
-            .SetDisplay("RSI Period", "Period for RSI calculation as a clustering feature", "Indicator Settings")
-
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-
-        self._price_change_data = []
-        self._rsi_data = []
-        self._volume_ratio_data = []
-
-        self._prev_hull_value = 0.0
-        self._last_price = 0.0
-        self._avg_volume = 0.0
-        self._current_market_state = NEUTRAL
+        self._pHullPeriod = self.Param("HullPeriod", 9).SetDisplay("Hull Period", "Hull Period", "Strategy")
+        self._pClusterDataLength = self.Param("ClusterDataLength", 50).SetDisplay("Cluster Data Length", "Cluster Data Length", "Strategy")
+        self._pRsiPeriod = self.Param("RsiPeriod", 14).SetDisplay("Rsi Period", "Rsi Period", "Strategy")
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._pAtrPeriod = self.Param("AtrPeriod", 14).SetDisplay("Atr Period", "Atr Period", "Strategy")
+        self._pAtrMultiplier = self.Param("AtrMultiplier", 2.0).SetDisplay("Atr Multiplier", "Atr Multiplier", "Strategy")
+        self.OrderRegistering += self._record_pending
+        self.OwnTradeReceived += self._record_fill
+        self._reset_state()
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def HullPeriod(self):
+        return int(self._pHullPeriod.Value)
+
+    @HullPeriod.setter
+    def HullPeriod(self, value):
+        self._pHullPeriod.Value = value
+
+    @property
+    def ClusterDataLength(self):
+        return int(self._pClusterDataLength.Value)
+
+    @ClusterDataLength.setter
+    def ClusterDataLength(self, value):
+        self._pClusterDataLength.Value = value
+
+    @property
+    def RsiPeriod(self):
+        return int(self._pRsiPeriod.Value)
+
+    @RsiPeriod.setter
+    def RsiPeriod(self, value):
+        self._pRsiPeriod.Value = value
+
+    @property
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    @property
+    def AtrPeriod(self):
+        return int(self._pAtrPeriod.Value)
+
+    @AtrPeriod.setter
+    def AtrPeriod(self, value):
+        self._pAtrPeriod.Value = value
+
+    @property
+    def AtrMultiplier(self):
+        return float(self._pAtrMultiplier.Value)
+
+    @AtrMultiplier.setter
+    def AtrMultiplier(self, value):
+        self._pAtrMultiplier.Value = value
 
     def GetWorkingSecurities(self):
-        return [(self.Security, self.candle_type)]
+        if self.Security is None:
+            return []
+        return [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._features = []
+        self._previous_hull = self._previous_price = None
+        self._latest_atr = self._fill_price = self._stop_distance = 0.0
 
     def OnReseted(self):
         super(hull_kmeans_cluster_strategy, self).OnReseted()
-        self._prev_hull_value = 0.0
-        self._current_market_state = NEUTRAL
-        self._last_price = 0.0
-        self._avg_volume = 0.0
-        self._price_change_data = []
-        self._rsi_data = []
-        self._volume_ratio_data = []
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(hull_kmeans_cluster_strategy, self).OnStarted2(time)
-
-        hull_ma = HullMovingAverage()
-        hull_ma.Length = int(self._hull_period.Value)
-
-        rsi = RelativeStrengthIndex()
-        rsi.Length = int(self._rsi_period.Value)
-
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.Bind(hull_ma, rsi, self.ProcessCandle).Start()
-
+        self._reset_state()
+        if self.ClusterDataLength < 3:
+            raise InvalidOperationException("Clustering requires at least three observations.")
+        self._hull = HullMovingAverage()
+        self._hull.Length = self.HullPeriod
+        self._rsi = RelativeStrengthIndex()
+        self._rsi.Length = self.RsiPeriod
+        self._atr = AverageTrueRange()
+        self._atr.Length = self.AtrPeriod
+        subscription = self.SubscribeCandles(self.CandleType)
+        subscription.Bind(self._process_candle).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, hull_ma)
             self.DrawOwnTrades(area)
+            self._plot(area, self._hull)
+            self._plot(self.CreateChartArea(), self._atr)
 
-        self.StartProtection(
-            takeProfit=Unit(0),
-            stopLoss=Unit(2, UnitTypes.Absolute)
-        )
+    def _plot(self, area, indicator):
+        element = self.DrawIndicator(area, indicator)
 
-    def ProcessCandle(self, candle, hull_value, rsi_value):
-        if candle.State != CandleStates.Finished:
+        def draw(_, value):
+            data = area.Chart.CreateData()
+            data.Group(value.Time).Add(element, value)
+            area.Chart.Draw(data)
+
+        indicator.Changed += draw
+
+    def _record_pending(self, order):
+        self._pending_order = order
+
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-
-        if not self.IsFormedAndOnlineAndAllowTrading():
+        self._last_time = candle.OpenTime
+        hull = self._candle_value(self._hull,candle)
+        rsi = self._candle_value(self._rsi,candle)
+        self._latest_atr = self._candle_value(self._atr,candle)
+        prior_hull,prior_price = self._previous_hull,self._previous_price
+        price = float(candle.ClosePrice)
+        self._previous_price = price
+        if self._hull.IsFormed:
+            self._previous_hull = hull
+        if not self._rsi.IsFormed or prior_price is None or prior_price <= 0:
             return
+        self._features.append([(price-prior_price)/prior_price,rsi/100.0,float(candle.TotalVolume)])
+        self._features = self._features[-self.ClusterDataLength:]
+        if len(self._features) < self.ClusterDataLength or not self._hull.IsFormed or not self._atr.IsFormed or prior_hull is None:
+            return
+        cluster = self._cluster_state()
+        stopped = self._stop_distance > 0 and (price <= self._fill_price-self._stop_distance if self.Position > 0 else price >= self._fill_price+self._stop_distance)
+        self._trade_signals(hull > prior_hull and cluster > 0,hull < prior_hull and cluster < 0,hull < prior_hull or stopped,hull > prior_hull or stopped)
 
-        hull_val = float(hull_value)
-        rsi_val = float(rsi_value)
-        self._update_feature_data(candle, rsi_val)
+    def _trade_signals(self,buy,sell,close_long,close_short):
+        if not self._can_trade:
+            return
+        side = 1 if buy else -1 if sell else 0
+        position = float(self.Position)
+        if side != 0 and (position > 0)-(position < 0) != side:
+            self._apply_target(self.Volume if side > 0 else Decimal.Negate(self.Volume))
+            return
+        if position != 0:
+            if close_long if position > 0 else close_short:
+                self._apply_target(0)
 
-        data_len = int(self._cluster_data_length.Value)
-        if len(self._price_change_data) >= data_len and \
-           len(self._rsi_data) >= data_len and \
-           len(self._volume_ratio_data) >= data_len:
-            self._current_market_state = self._detect_market_state()
+    def _cluster_state(self):
+        rows = [list(row) for row in self._features]
+        for feature in range(3):
+            minimum = min(row[feature] for row in rows)
+            span = max(row[feature] for row in rows)-minimum
+            for row in rows:
+                row[feature] = (row[feature]-minimum)/span if span > 0 else 0.5
+        ordered = sorted(rows,key=lambda row:(row[0]+row[1],row[2]))
+        centers = [list(ordered[0]),list(ordered[len(ordered)//2]),list(ordered[-1])]
+        def nearest(row):
+            best,distance = 0,float("inf")
+            for c in range(3):
+                squared = sum((row[j]-centers[c][j])**2 for j in range(3))
+                if squared < distance:
+                    best,distance = c,squared
+            return best
+        for iteration in range(32):
+            sums,counts = [[0.0]*3 for _ in range(3)],[0]*3
+            for row in rows:
+                c = nearest(row)
+                counts[c] += 1
+                for j in range(3):
+                    sums[c][j] += row[j]
+            changed = False
+            for c in range(3):
+                if counts[c] == 0:
+                    continue
+                for j in range(3):
+                    coordinate = sums[c][j]/counts[c]
+                    changed = changed or coordinate != centers[c][j]
+                    centers[c][j] = coordinate
+            if not changed:
+                break
+        current = nearest(rows[-1])
+        ranking = sorted(range(3),key=lambda c:(centers[c][0]+centers[c][1],centers[c][2]))
+        return -1 if current == ranking[0] else 1 if current == ranking[2] else 0
 
-        is_hull_rising = hull_val > self._prev_hull_value
-
-        if is_hull_rising and self._current_market_state == BULLISH and self.Position <= 0:
-            self.BuyMarket(self.Volume + Math.Abs(self.Position))
-        elif not is_hull_rising and self._current_market_state == BEARISH and self.Position >= 0:
-            self.SellMarket(self.Volume + Math.Abs(self.Position))
-
-        self._prev_hull_value = hull_val
-        self._last_price = float(candle.ClosePrice)
-
-    def _update_feature_data(self, candle, rsi_value):
-        data_len = int(self._cluster_data_length.Value)
-        close_price = float(candle.ClosePrice)
-
-        if self._last_price != 0.0:
-            price_change = (close_price - self._last_price) / self._last_price * 100.0
-            self._price_change_data.append(price_change)
-            while len(self._price_change_data) > data_len:
-                self._price_change_data.pop(0)
-
-        self._rsi_data.append(rsi_value)
-        while len(self._rsi_data) > data_len:
-            self._rsi_data.pop(0)
-
-        total_volume = float(candle.TotalVolume)
-        if self._avg_volume == 0.0:
-            self._avg_volume = total_volume
-        else:
-            self._avg_volume = 0.9 * self._avg_volume + 0.1 * total_volume
-
-        volume_ratio = total_volume / (self._avg_volume if self._avg_volume != 0.0 else 1.0)
-        self._volume_ratio_data.append(volume_ratio)
-        while len(self._volume_ratio_data) > data_len:
-            self._volume_ratio_data.pop(0)
-
-    def _detect_market_state(self):
-        if len(self._price_change_data) == 0 or len(self._rsi_data) == 0 or len(self._volume_ratio_data) == 0:
-            return NEUTRAL
-
-        avg_price_change = sum(self._price_change_data) / len(self._price_change_data)
-        avg_rsi = sum(self._rsi_data) / len(self._rsi_data)
-        avg_volume_ratio = sum(self._volume_ratio_data) / len(self._volume_ratio_data)
-
-        if avg_rsi > 60.0 and avg_price_change > 0.1 and avg_volume_ratio > 1.1:
-            return BULLISH
-        elif avg_rsi < 40.0 and avg_price_change < -0.1 and avg_volume_ratio > 1.1:
-            return BEARISH
-        else:
-            return NEUTRAL
+    def _record_fill(self,subscription,trade):
+        if self.Position != 0:
+            self._fill_price = float(trade.Trade.TradePrice)
+            self._stop_distance = self._latest_atr*self.AtrMultiplier
 
     def CreateClone(self):
         return hull_kmeans_cluster_strategy()

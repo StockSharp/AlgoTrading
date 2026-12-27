@@ -1,40 +1,43 @@
 # Tendency EMA + RSI Strategy
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-This strategy layers a fast/medium EMA crossover on top of a slower trend EMA
-and an RSI filter. Long trades require the fast EMA to cross above the medium
-EMA while both remain above the slow trend line and the candle closes bullish.
-Short trades mirror these rules. RSI extremes close positions, and an optional
-"close after X bars" feature locks in profits if price moves in the expected
-direction quickly.
+## Trading rules
 
-The approach aims to participate only in pullback entries that align with the
-prevailing trend, using the RSI to exit when momentum becomes overstretched. It
-works best on intraday charts where EMA crossovers offer timely signals and
-multiple setups occur each session.
+```text
+A/B/Cema = EMA(C, EmaALength/EmaBLength/EmaCLength); rsi = RSI(C, RsiLength)
+L: IsLongEnabled AND A crosses above B AND A > Cema AND B > Cema AND C > O
+S: IsShortEnabled AND A crosses below B AND A < Cema AND B < Cema AND C < O
+X_L: rsi > 70; X_S: rsi < 30; exits take priority
+ProfitBars > 0 AND held_bars >= ProfitBars AND (C - actual_average_entry) * position_sign > 0 => X
+```
 
-## Details
+Only new finished candles are evaluated after complete indicator warmup. SMA and population standard deviation include the current close; EMA uses an SMA seed, and ATR/RSI use Wilder smoothing. Orders target the actual position at +Volume, -Volume or zero. Duplicate timestamps and pending orders cannot produce duplicate submissions.
 
-- **Entry Criteria**:
-  - Fast EMA crosses above medium EMA, both above slow EMA, bullish candle.
-  - Fast EMA crosses below medium EMA, both below slow EMA, bearish candle.
-- **Long/Short**: Long enabled, short optional.
-- **Exit Criteria**:
-  - RSI > 70 closes long; RSI < 30 closes short.
-  - Optional: close after X bars if trade is profitable.
-- **Stops**: None built‑in.
-- **Default Values**:
-  - RSI length = 14.
-  - EMA A/B/C lengths = 9/21/50.
-  - Close after X bars = off, X = 5.
-- **Filters**:
-  - Category: Trend + Momentum
-  - Direction: Both (long default)
-  - Indicators: EMA, RSI
-  - Stops: No
-  - Complexity: Moderate
-  - Timeframe: Short
-  - Seasonality: No
-  - Neural networks: No
-  - Divergence: No
-  - Risk level: Medium
+C, O, H, L and V denote the finished candle's close, open, high, low and volume. L / S are long / short entries; X_L / X_S close the entire corresponding position. E is the actual average entry price.
+
+After a signal order, CooldownBars blocks new entries for that many subsequent formed samples. Signal exits and native protection remain active during the pause.
+
+No separate stop loss or take profit is configured; the listed signal exits close the position at market.
+
+`C_d[-n]` is the close n observed daily sessions before C_d. Ranking uses only earlier dates. `crosses above/below` compares the current and previous formed values. Equal values alone do not signal a crossover.
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| `CandleType` | `30 min` |
+| `RsiLength` | `14` |
+| `EmaALength` | `10` |
+| `EmaBLength` | `20` |
+| `EmaCLength` | `100` |
+| `CooldownBars` | `10` |
+| `IsLongEnabled` | `true` |
+| `IsShortEnabled` | `false` |
+| `ProfitBars` | `0` |
+
+## Inputs and execution
+
+[C#](CS/TendencyEmaRsiStrategy.cs) · [Python](PY/tendency_ema_rsi_strategy.py)
+
+These are executable trading rules, not a claim of profitability. Calendar tests move whole packaged BTC/TON candles onto explicit dates to verify mechanics; they do not represent historical stock, fund, currency, commodity or earnings returns.

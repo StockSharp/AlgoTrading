@@ -3,19 +3,36 @@
 
 该策略交易双指数移动平均线的 RSI 与其平滑值的交叉。RSI 上穿平滑线时开多，下穿时开空。持仓可通过止盈、追踪止损和可选的交易时段过滤来保护。
 
-## 参数
-- K线类型
-- MA 长度
-- RSI 长度
-- RSI 平滑长度
-- 止盈点数
-- 追踪止损点数
-- 使用交易时段
-- 会话开始时间
-- 会话结束时间
+此表是 C# 与 Python 共用的可执行参数契约。保留已公布的数值默认值；原说明未给出的值是明确的实现选择。以下规则明确有歧义的计算和执行时机。
 
-### 实际 RSI(DEMA) 条件
+## 计算与执行规则
 
-默认：`CandleType=1m`、`MaLength=20`、`RsiLength=14`、`RsiSmoothingLength=5`、`TakeProfitPoints=0`、`TrailStopPoints=0`、`UseSession=false`、`SessionStart=09:00`、`SessionEnd=17:00`。对已完成K线计算 `EMA1=EMA(Close,20)`、`EMA2=EMA(EMA1,20)`、`DEMA=2×EMA1−EMA2`、`R=RSI(DEMA,14)`、`S=SMA(R,5)`。若**上一根** `R <= S` 且**当前** `R > S`，从空仓或空头转为做多；反向交叉 `上一根 R >= S` 且 `当前 R < S` 则做空，反转数量 `Volume + abs(Position)`。启用 `UseSession=true` 时入场限于 `[SessionStart,SessionEnd)`，可跨午夜，保护平仓不受限制。`TakeProfitPoints` 和 `TrailStopPoints` 单位为**证券最小价格刻度**；非零时使用原生绝对距离止盈与追踪止损，零表示关闭。
+指标仅在 K 线完成后更新。信号订单数量为目标数量与实际成交仓位的完整差额，并等待上一订单结束。C# 与 Python 实现相同规则。
 
-交易时段按当前 UTC 决策时间判断；即使信号 K 线在时段内开盘，也不能在时段结束后入场。预热时的空 RSI 值不输入平滑均线。
+原生保护基于实际成交并在价格更新时检查。入场过滤器不阻止保护退出。零值关闭对应可选保护。
+
+```text
+EMA1 = EMA(Close,MaLength); only formed EMA1 values enter EMA2 = EMA(EMA1,MaLength)
+DEMA = 2*EMA1-EMA2; only formed EMA2 values enter WilderRSI(DEMA,RsiLength)
+only formed, nonempty RSI values enter S = SMA(RSI,RsiSmoothingLength)
+previousRSI <= previousS and RSI > S and Position <= 0 => target +Volume
+previousRSI >= previousS and RSI < S and Position >= 0 => target -Volume
+UseSession=true gates entries by current UTC decision time in [SessionStart,SessionEnd)
+overnight sessions wrap midnight; equal start/end means unrestricted
+TakeProfitPoints/TrailStopPoints are minimum-price ticks; zero disables that protection leg
+enabled native market protection uses actual fills and can exit outside the entry session
+```
+
+## 参数及默认值
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `1 Minutes` |
+| `MaLength` | `20` |
+| `RsiLength` | `14` |
+| `RsiSmoothingLength` | `5` |
+| `TakeProfitPoints` | `0` |
+| `TrailStopPoints` | `0` |
+| `UseSession` | `false` |
+| `SessionStart` | `TimeSpan.FromHours(9)` |
+| `SessionEnd` | `TimeSpan.FromHours(17)` |

@@ -1,35 +1,52 @@
 # Keltner Kalman Filter
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
- 
-The **Keltner Kalman Filter** strategy is built around combining Keltner Channels with a Kalman Filter to identify trends and trade opportunities.
 
-Testing indicates an average annual return of about 73%. It performs best in the crypto market.
+The strategy follows the finished-candle rules below in both C# and Python.
 
-Signals trigger when Keltner confirms filtered entries on intraday (15m) data. This makes the method suitable for active traders.
+## Trading rules
 
-Stops rely on ATR multiples and factors like EmaPeriod, AtrPeriod. Adjust these defaults to balance risk and reward.
+C, O, H, L and V denote the finished candle's close, open, high, low and volume. L_entry / S_entry are long / short entries; X_L / X_S close the entire corresponding position. E is the actual average entry price.
 
-## Details
-- **Entry Criteria**: see implementation for indicator conditions.
-- **Long/Short**: Both directions.
-- **Exit Criteria**: opposite signal or stop logic.
-- **Stops**: Yes, using indicator-based calculations.
-- **Default Values**:
-  - `EmaPeriod = 20`
-  - `AtrPeriod = 14`
-  - `AtrMultiplier = 2.0m`
-  - `KalmanProcessNoise = 0.01m`
-  - `KalmanMeasurementNoise = 0.1m`
-  - `CandleType = TimeSpan.FromMinutes(15).TimeFrame()`
-- **Filters**:
-  - Category: Trend following
-  - Direction: Both
-  - Indicators: Keltner
-  - Stops: Yes
-  - Complexity: Intermediate
-  - Timeframe: Intraday (15m)
-  - Seasonality: No
-  - Neural Networks: No
-  - Divergence: No
-  - Risk Level: Medium
+Only new finished candles are processed. Every required indicator and complete secondary window must form first. SMA and SD include the current sample; SD is the population standard deviation. Duplicate and older candles are ignored.
 
+```text
+p = EMA(C,EmaPeriod); a=ATR(AtrPeriod)
+x = scalar Kalman(C,KalmanProcessNoise,KalmanMeasurementNoise)
+slope = OLS(x[t-9..t])
+
+L_entry: C > p+AtrMultiplier*a AND slope > 0
+S_entry: C < p-AtrMultiplier*a AND slope < 0
+X_L: C <= p OR slope <= 0
+X_S: C >= p OR slope >= 0
+```
+
+```text
+x[0]=C[0]; P[0]=1
+Ppred=P+Q; gain=Ppred/(Ppred+R)
+x=x+gain*(C-x); P=(1-gain)*Ppred
+```
+
+New entries require a flat position. Signal exits take priority while a position is held. Orders adjust the actual filled position to +Volume, -Volume or zero with one market order; an unfinished order blocks another submission.
+
+Local native protection uses actual filled entry prices, monitors bid/ask and exits the complete position at market. SL and TP distances below are percentages; an absent TP means no take profit.
+
+```text
+SL = 2 %
+TP = 2 %
+```
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| `EmaPeriod` | `20` |
+| `AtrPeriod` | `14` |
+| `AtrMultiplier` | `2.0m` |
+| `KalmanProcessNoise` | `0.01m` |
+| `KalmanMeasurementNoise` | `0.1m` |
+| `CandleType` | `TimeSpan.FromMinutes(15).TimeFrame()` |
+
+## Source
+
+[C#](CS/KeltnerKalmanStrategy.cs) | [Python](PY/keltner_kalman_strategy.py)

@@ -3,32 +3,28 @@
 
 この戦略は、ローソク足のヒゲの合計長さが移動平均にオフセットを加えた値を超えたときにロングポジションを建て、一定のバー数保有した後にポジションを決済します。
 
-### 検証可能な売買条件（C# / Python）
+表は C# と Python 共通の実行可能なパラメーター仕様です。公表済みの数値初期値は維持し、元の説明にない値は実装上の選択として明示します。以下の規則で曖昧な計算と執行時刻を定義します。
 
-**確定1分足**のヒゲ合計を `W = max(0, High − max(Open, Close)) + max(0, min(Open, Close) − Low)` と定義します。現在の足を除く**直前20本の確定足**で `VWMA(W) = sum(Wᵢ × Volumeᵢ) / sum(Volumeᵢ)` を計算し、出来高がすべてゼロの場合は単純平均に切り替えます。`MaType=Simple` は常に単純平均です。`MaOffset=10` は**最小価格刻み10ティック分**で、閾値は `VWMA(W) + 10 × Security.PriceStep` です。20本のウォームアップ後、ノーポジションかつ `W > 閾値` のとき**ロングのみ**を建てます。その後**確定足18本**で残りのロングを全決済します。ショート、損切り、利確はありません。既定値: `MaLength=20`、`MaType=VolumeWeighted`、`MaOffset=10`、`HoldPeriods=18`、`CandleType=1分足`。
+## 計算と執行の規則
 
+指標は確定足だけで更新します。シグナル注文は目標数量と実際の約定建玉との差全量を発注し、前の注文が終了するまで待ちます。C# と Python は同じ規則を実装します。
 
+```text
+W = max(0,High-max(Open,Close)) + max(0,min(Open,Close)-Low)
+window = PREVIOUS MaLength finished candles, excluding the signal candle
+MaType=VolumeWeighted: average = sum(W*Volume)/sum(Volume)
+MaType=Simple or all volumes zero: average = arithmetic mean(W)
+flat and W > average + MaOffset*Security.PriceStep => buy Volume
+close the actual remaining long after exactly HoldPeriods subsequent finished candles
+no short or independent price stop
+```
 
-## 詳細
+## パラメーターと初期値
 
-- **エントリー条件**: ヒゲの合計長さがオフセット付き移動平均より大きい。
-- **エグジット条件**: `Hold periods` バー保有後にポジションを決済。
-- **ロング/ショート**: ロングのみ。
-- **ストップ**: なし。
-- **デフォルト値**:
-  - `MA length` = 20
-  - `MA type` = VolumeWeighted
-  - `MA offset` = 10
-  - `Hold periods` = 18
-  - `Candle type` = 1分足ローソク
-- **フィルター**:
-  - カテゴリ: ボラティリティ
-  - 方向: ロング
-  - インジケーター: Moving Average、ヒゲ長さ
-  - ストップ: いいえ
-  - 複雑さ: シンプル
-  - 時間軸: イントラデイ
-  - 季節性: いいえ
-  - ニューラルネットワーク: いいえ
-  - ダイバージェンス: いいえ
-  - リスクレベル: 中
+| パラメーター | 初期値 |
+|---|---|
+| `CandleType` | `1 Minutes` |
+| `MaLength` | `20` |
+| `MaType` | `"VolumeWeighted"` |
+| `MaOffset` | `10` |
+| `HoldPeriods` | `18` |

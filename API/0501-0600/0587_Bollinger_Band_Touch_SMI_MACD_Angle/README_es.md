@@ -1,34 +1,24 @@
-# Estrategia de Toque de Bollinger Band con Ángulos SMI y MACD
+# Bollinger Band Touch with SMI and MACD Angle Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-La estrategia compra cuando el precio toca la banda inferior de Bollinger y tanto los ángulos SMI como MACD apuntan hacia arriba. La posición se cierra una vez que el precio alcanza la banda superior de Bollinger.
+La estrategia solo compra, usando bandas Bollinger con la vela actual y ángulos del SMI real y del histograma MACD. En `SmiLength`, `D = close − (máximo high + mínimo low) / 2`, `R = máximo high − mínimo low`. Ambos se suavizan dos veces con EMA de `SmiSignalLength`; SMI es `200 × D suavizado / R suavizado`, o cero si el rango es cero. El histograma MACD es `EMA(MacdFast) − EMA(MacdSlow)` menos su `EMA(MacdSignal)`.
 
-## Detalles
+Cada ángulo es `atan(actual − anterior) × 180 / pi`. Desde cero, cierre igual o bajo banda inferior, `0 < ángulo SMI < SmiAngleThreshold` y `0 < ángulo histograma < MacdAngleThreshold` compran. Cierre igual o sobre banda superior cierra todo. Todas las ventanas y valores previos deben estar listos. El ángulo MACD usa diferencias de precio sin normalizar y depende de sus unidades. Las velas predeterminadas son de una hora; no hay stop protector.
 
-- **Criterios de entrada**:
-  - **Largo**: El precio de cierre toca o cae por debajo de la banda inferior de Bollinger y los ángulos SMI/MACD son positivos pero por debajo de sus umbrales.
-- **Largo/Corto**: Solo largos.
-- **Criterios de salida**:
-  - **Largo**: El precio de cierre toca o supera la banda superior de Bollinger.
-- **Stops**: Ninguno.
-- **Valores predeterminados**:
-  - `BollingerLength` = 20
-  - `BollingerMultiplier` = 2.0
-  - `SmiLength` = 14
-  - `SmiSignalLength` = 3
-  - `MacdFast` = 12
-  - `MacdSlow` = 26
-  - `MacdSignal` = 9
-  - `SmiAngleThreshold` = 60
-  - `MacdAngleThreshold` = 50
-- **Filtros**:
-  - Categoría: Reversión a la media
-  - Dirección: Solo largos
-  - Indicadores: Bollinger Bands, Stochastic (SMI), MACD
-  - Stops: Ninguno
-  - Complejidad: Bajo
-  - Marco temporal: 1H
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Medio
+Los indicadores avanzan solo con velas terminadas. Las órdenes cubren toda la diferencia entre el objetivo y la posición realmente ejecutada, esperando a que termine la orden anterior. C# y Python aplican las mismas reglas.
+
+## Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `BollingerLength` | `20` |
+| `BollingerMultiplier` | `2` |
+| `SmiLength` | `14` |
+| `SmiSignalLength` | `3` |
+| `MacdFast` | `12` |
+| `MacdSlow` | `26` |
+| `MacdSignal` | `9` |
+| `SmiAngleThreshold` | `60` |
+| `MacdAngleThreshold` | `50` |
+| `CandleType` | `01:00:00` |

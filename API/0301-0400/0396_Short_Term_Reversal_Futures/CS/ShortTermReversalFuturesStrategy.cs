@@ -13,6 +13,7 @@ using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 using StockSharp.Configuration;
 /// <summary>Short Term Reversal Futures strategy.</summary>
@@ -24,10 +25,13 @@ public class ShortTermReversalFuturesStrategy : Strategy
 	private readonly StrategyParam<int> _pK;
 	private readonly StrategyParam<decimal> _pCapital;
 	private readonly StrategyParam<decimal> _pMinTradeUsd;
+	private readonly StrategyParam<decimal> _pStopMultiplier;
+	private readonly Dictionary<Security, decimal> _stopDistances = [];
 	private Security[] _basket = [];
 	private readonly Dictionary<Security, (DateTime open, decimal price)> _latest = [];
 	private readonly Dictionary<Security, SortedDictionary<DateTime, decimal>> _history = [];
 	private readonly Dictionary<Security, decimal> _targets = [];
+	private readonly Dictionary<Security, IChartTradeElement> _tradeLayers = [];
 	private readonly List<Order> _pending = [];
 	private DateTime _lastBasketTime;
 	private int _lastPeriod;
@@ -40,7 +44,18 @@ public class ShortTermReversalFuturesStrategy : Strategy
 		_pK = Param(nameof(K), 1).SetDisplay("K", "Number of distinct instruments per ranked side", "Strategy");
 		_pCapital = Param(nameof(Capital), 10000m).SetDisplay("Capital", "Gross allocation budget in the quote currency", "Strategy");
 		_pMinTradeUsd = Param(nameof(MinTradeUsd), 200m).SetDisplay("Min Trade Usd", "Minimum nonzero target adjustment value", "Strategy");
-		OwnTradeReceived += (_, _) => Reconcile();
+		_pStopMultiplier = Param(nameof(StopMultiplier), 0m).SetDisplay("Stop multiplier", "Multiple of the mean absolute daily move. Zero disables the stop.", "Risk");
+		OwnTradeReceived += (_, trade) =>
+		{
+			if (_tradeLayers.TryGetValue(trade.Order.Security, out var layer))
+			{
+				var chart = GetChart();
+				var data = chart.CreateData();
+				data.Group(trade.Trade.ServerTime).Add(layer, trade);
+				chart.Draw(data);
+			}
+			Reconcile();
+		};
 	}
 
 	/// <summary>Lookback Period.</summary>
@@ -56,6 +71,9 @@ public class ShortTermReversalFuturesStrategy : Strategy
 	/// <summary>Min Trade Usd.</summary>
 	public decimal MinTradeUsd { get => _pMinTradeUsd.Value; set => _pMinTradeUsd.Value = value; }
 
+	/// <summary>Multiple of the mean absolute daily move, or zero to disable the stop.</summary>
+	public decimal StopMultiplier { get => _pStopMultiplier.Value; set => _pStopMultiplier.Value = value; }
+
 	/// <inheritdoc/>
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities() => ResolveInputs().Select(s => (s, CandleType));
 	/// <inheritdoc/>
@@ -69,8 +87,10 @@ public class ShortTermReversalFuturesStrategy : Strategy
 	{
 		_basket = [];
 		_latest.Clear();
+		_tradeLayers.Clear();
 		_history.Clear();
 		_targets.Clear();
+		_stopDistances.Clear();
 		_pending.Clear();
 		_lastBasketTime = default;
 		_lastPeriod = 0;
@@ -83,6 +103,8 @@ public class ShortTermReversalFuturesStrategy : Strategy
 			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
 		ResetState();
+		if (StopMultiplier < 0m)
+			throw new InvalidOperationException("The stop multiplier cannot be negative.");
 		if (Capital <= 0m || MinTradeUsd < 0m)
 			throw new InvalidOperationException("A positive budget and a nonnegative minimum trade value are required.");
 		_basket = ResolveInputs().ToArray();
@@ -100,7 +122,14 @@ public class ShortTermReversalFuturesStrategy : Strategy
 			throw new InvalidOperationException("Positive complete lookback windows are required.");
 		foreach (var security in _basket)
 		{
-			SubscribeCandles(CandleType, security: security).Bind(candle => ProcessBasketCandle(security, candle)).Start();
+			var candles = SubscribeCandles(CandleType, security: security);
+			if (CreateChartArea() is { } area)
+			{
+				area.Title = security.Id;
+				DrawCandles(area, candles);
+				_tradeLayers[security] = area.AddTrades();
+			}
+			candles.Bind(candle => ProcessBasketCandle(security, candle)).Start();
 			Subscribe(new Subscription(DataType.Level1, security));
 		}
 	}
@@ -111,6 +140,17 @@ public class ShortTermReversalFuturesStrategy : Strategy
 			return;
 		_latest[security] = (candle.OpenTime, candle.ClosePrice);
 		_history[security][candle.OpenTime.Date] = candle.ClosePrice;
+		if (StopMultiplier > 0m && _stopDistances.TryGetValue(security, out var distance) && distance > 0m)
+		{
+			var position = ((IPositionProvider)this).GetPosition(Portfolio, security, null, null);
+			if (position?.AveragePrice is > 0m && position.CurrentValue is decimal size && size != 0m
+				&& Math.Sign(size) * (candle.ClosePrice - position.AveragePrice.Value) <= -distance)
+			{
+				_targets[security] = 0m;
+				Reconcile();
+			}
+		}
+
 		if (_latest.Count != _basket.Length || _latest.Values.Any(row => row.open != candle.OpenTime) || _lastBasketTime >= candle.OpenTime || !IsFormedAndOnlineAndAllowTrading())
 			return;
 		_lastBasketTime = candle.OpenTime;
@@ -175,6 +215,13 @@ public class ShortTermReversalFuturesStrategy : Strategy
 		var closes = _history[security].Where(row => row.Key < time.Date).Select(row => row.Value).ToArray();
 		if (closes.Length <= LookbackPeriod)
 			return false;
+		if (StopMultiplier > 0m)
+		{
+			var movement = 0m;
+			for (var i = closes.Length - LookbackPeriod; i < closes.Length; i++)
+				movement += Math.Abs(closes[i] - closes[i - 1]);
+			_stopDistances[security] = StopMultiplier * movement / LookbackPeriod;
+		}
 		score = 1m - closes[^1] / closes[^(LookbackPeriod + 1)];
 		return true;
 	}

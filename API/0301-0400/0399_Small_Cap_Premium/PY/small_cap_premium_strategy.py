@@ -1,186 +1,280 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
+clr.AddReference("StockSharp.Charting.Interfaces")
+import StockSharp.Charting
+clr.ImportExtensions(StockSharp.Charting)
 clr.AddReference("StockSharp.Algo")
-clr.AddReference("StockSharp.BusinessEntities")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
+clr.AddReference("StockSharp.Configuration")
 
-from System import TimeSpan, Math
-from StockSharp.Messages import DataType, CandleStates, Unit, UnitTypes
-from StockSharp.Algo.Indicators import ExponentialMovingAverage, SimpleMovingAverage, StandardDeviation
+from System import Array, String, Int32, DateTimeKind, DayOfWeek, DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from System.Globalization import CultureInfo, DateTimeStyles, NumberStyles
+from System.IO import File
+from StockSharp.Configuration import Paths
+from StockSharp.Algo.Indicators import *
+from StockSharp.Algo import ProcessStates
 from StockSharp.Algo.Strategies import Strategy
-from StockSharp.BusinessEntities import Security
-from indicator_extensions import *
+from StockSharp.BusinessEntities import EntitiesExtensions, Order, Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, OrderTypes, Sides, Unit, UnitTypes
+from indicator_extensions import process_candle, process_float, to_decimal
+
 
 class small_cap_premium_strategy(Strategy):
-    """Small-cap premium strategy that trades the primary stock when its synthetic size profile diverges from a benchmark stock."""
-
     def __init__(self):
         super(small_cap_premium_strategy, self).__init__()
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._pUniverse = self.Param("Universe", Array[String]([])).SetDisplay("Universe", "Universe", "Strategy")
+        self._pK = self.Param("K", 1).SetDisplay("K", "K", "Strategy")
+        self._pFactorHistoryFile = self.Param("FactorHistoryFile", None).SetDisplay("Factor History File", "Factor History File", "Strategy")
+        self._pMaxAge = self.Param("MaxAge", TimeSpan.FromDays(120)).SetDisplay("Max Age", "Max Age", "Strategy")
+        self._pCapital = self.Param("Capital", 10000.0).SetDisplay("Capital", "Capital", "Strategy")
+        self._pMinTradeUsd = self.Param("MinTradeUsd", 200.0).SetDisplay("Min Trade Usd", "Min Trade Usd", "Strategy")
 
-        self._security2_id = self.Param("Security2Id", "TONUSDT@BNBFT") \
-            .SetDisplay("Benchmark Security Id", "Identifier of the benchmark stock", "General")
 
-        self._size_length = self.Param("SizeLength", 10) \
-            .SetRange(2, 80) \
-            .SetDisplay("Size Length", "Smoothing length for the synthetic size proxy", "Indicators")
+        self.OwnTradeReceived += self._on_fill
 
-        self._normalization_period = self.Param("NormalizationPeriod", 24) \
-            .SetRange(5, 120) \
-            .SetDisplay("Normalization Period", "Lookback period used to normalize the size spread", "Indicators")
-
-        self._entry_threshold = self.Param("EntryThreshold", 1.1) \
-            .SetRange(0.2, 5.0) \
-            .SetDisplay("Entry Threshold", "Z-score threshold required to open a position", "Signals")
-
-        self._exit_threshold = self.Param("ExitThreshold", 0.25) \
-            .SetRange(0.0, 2.0) \
-            .SetDisplay("Exit Threshold", "Z-score threshold required to close a position", "Signals")
-
-        self._cooldown_bars = self.Param("CooldownBars", 8) \
-            .SetRange(0, 120) \
-            .SetDisplay("Cooldown Bars", "Closed candles to wait before another position change", "Risk")
-
-        self._stop_loss = self.Param("StopLoss", 3.0) \
-            .SetRange(0.5, 10.0) \
-            .SetDisplay("Stop Loss %", "Stop loss percentage", "Risk")
-
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))) \
-            .SetDisplay("Candle Type", "Time frame for candles", "General")
-
-        self._benchmark = None
-        self._primary_size = None
-        self._benchmark_size = None
-        self._spread_average = None
-        self._spread_deviation = None
-        self._latest_primary_size = 0.0
-        self._latest_benchmark_size = 0.0
-        self._previous_z_score = None
-        self._primary_updated = False
-        self._benchmark_updated = False
-        self._cooldown_remaining = 0
+        self._reset_state()
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    @property
+    def Universe(self):
+        return self._pUniverse.Value
+
+    @Universe.setter
+    def Universe(self, value):
+        self._pUniverse.Value = value
+
+    @property
+    def K(self):
+        return int(self._pK.Value)
+
+    @K.setter
+    def K(self, value):
+        self._pK.Value = value
+
+    @property
+    def FactorHistoryFile(self):
+        return self._pFactorHistoryFile.Value
+
+    @FactorHistoryFile.setter
+    def FactorHistoryFile(self, value):
+        self._pFactorHistoryFile.Value = value
+
+    @property
+    def MaxAge(self):
+        return self._pMaxAge.Value
+
+    @MaxAge.setter
+    def MaxAge(self, value):
+        self._pMaxAge.Value = value
+
+    @property
+    def Capital(self):
+        return float(self._pCapital.Value)
+
+    @Capital.setter
+    def Capital(self, value):
+        self._pCapital.Value = value
+
+    @property
+    def MinTradeUsd(self):
+        return float(self._pMinTradeUsd.Value)
+
+    @MinTradeUsd.setter
+    def MinTradeUsd(self, value):
+        self._pMinTradeUsd.Value = value
+
+    def GetWorkingSecurities(self):
+        return [ValueTuple[Security, DataType](security,self.CandleType) for security in self._resolve_inputs()]
+
+    def _reset_state(self):
+        self._trade_layers = {}
+
+
+        self._basket,self._latest,self._history,self._targets,self._pending = [],{},{},{},[]
+        self._last_basket_time,self._last_period = DateTime.MinValue,0
+
+        self._factors = []
 
     def OnReseted(self):
         super(small_cap_premium_strategy, self).OnReseted()
-        self._benchmark = None
-        self._primary_size = None
-        self._benchmark_size = None
-        self._spread_average = None
-        self._spread_deviation = None
-        self._latest_primary_size = 0.0
-        self._latest_benchmark_size = 0.0
-        self._previous_z_score = None
-        self._primary_updated = False
-        self._benchmark_updated = False
-        self._cooldown_remaining = 0
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(small_cap_premium_strategy, self).OnStarted2(time)
+        self._reset_state()
 
-        sec2_id = str(self._security2_id.Value)
-        if not sec2_id:
-            raise Exception("Benchmark security identifier is not specified.")
 
-        s = Security()
-        s.Id = sec2_id
-        self._benchmark = s
+        if self.Capital <= 0 or self.MinTradeUsd < 0:
+            raise InvalidOperationException("A positive budget and a nonnegative minimum trade value are required.")
+        self._basket = list(self._resolve_inputs())
+        if not self._basket or any(s.VolumeStep is None or s.VolumeStep <= 0 or s.MinVolume is None or s.MinVolume <= 0 or s.MaxVolume is None or s.MaxVolume <= 0 for s in self._basket):
+            raise InvalidOperationException("Configured instruments need positive native volume metadata.")
+        for security in self._basket:
+            self._history[security.Id] = {}
 
-        size_len = int(self._size_length.Value)
-        norm_period = int(self._normalization_period.Value)
+        if self.Universe is None or len(self.Universe) < 1 or any(not identifier or not identifier.strip() for identifier in self.Universe) or len(set(identifier.upper() for identifier in self.Universe)) != len(self.Universe):
+            raise InvalidOperationException("Universe must contain distinct instrument IDs.")
+        if self.MaxAge <= TimeSpan.Zero or not self.FactorHistoryFile or not File.Exists(self.FactorHistoryFile):
+            raise InvalidOperationException("FactorHistoryFile and a positive MaxAge are required.")
+        lines = list(File.ReadAllLines(self.FactorHistoryFile))
+        if len(lines) < 2 or lines[0].strip() != "PublishedAt,SecurityId,MarketCapitalization":
+            raise InvalidOperationException("FactorHistoryFile has an invalid header or no observations.")
+        keys = set()
+        for line in lines[1:]:
+            row = [cell.strip() for cell in line.split(",")]
+            if len(row) != 3:
+                raise InvalidOperationException("FactorHistoryFile contains an invalid row.")
+            try:
+                published = DateTime.ParseExact(row[0],"O",CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind)
+                values = [Decimal.Parse(cell,NumberStyles.Float,CultureInfo.InvariantCulture) for cell in row[2:]]
+            except:
+                raise InvalidOperationException("FactorHistoryFile contains an invalid timestamp or factor.")
+            key = (published.Ticks,row[1].upper())
+            if published.Kind != DateTimeKind.Utc or not row[1] or key in keys or any(value <= 0 for value in values):
+                raise InvalidOperationException("FactorHistoryFile contains an invalid or duplicate published factor.")
+            keys.add(key)
+            self._factors.append((published,row[1],values))
+        if self.K < 1 or len(self._basket) < 2*self.K:
+            raise InvalidOperationException("The universe must cover two distinct ranked sides.")
+        for security in self._basket:
+            candles = self.SubscribeCandles(self.CandleType, security=security)
+            area = self.CreateChartArea()
+            if area is not None:
+                area.Title = security.Id
+                self.DrawCandles(area, candles)
+                self._trade_layers[security.Id] = area.AddTrades()
+            candles.Bind(lambda candle, security=security: self._process_basket_candle(security, candle)).Start()
+            self.Subscribe(Subscription(DataType.Level1,security))
 
-        self._primary_size = ExponentialMovingAverage()
-        self._primary_size.Length = size_len
-        self._benchmark_size = ExponentialMovingAverage()
-        self._benchmark_size.Length = size_len
-        self._spread_average = SimpleMovingAverage()
-        self._spread_average.Length = norm_period
-        self._spread_deviation = StandardDeviation()
-        self._spread_deviation.Length = norm_period
 
-        primary_subscription = self.SubscribeCandles(self.candle_type, True, self.Security)
-        benchmark_subscription = self.SubscribeCandles(self.candle_type, True, self._benchmark)
-
-        primary_subscription.Bind(self._process_primary_candle).Start()
-        benchmark_subscription.Bind(self._process_benchmark_candle).Start()
-
-        self.StartProtection(
-            Unit(2, UnitTypes.Percent),
-            Unit(float(self._stop_loss.Value), UnitTypes.Percent)
-        )
-
-    def _process_primary_candle(self, candle):
-        if candle.State != CandleStates.Finished:
+    def _process_basket_candle(self,security,candle):
+        if candle.State != CandleStates.Finished or candle.ClosePrice <= 0:
             return
-
-        self._latest_primary_size = self._update_size(self._primary_size, candle)
-        self._primary_updated = True
-        self._try_process_spread(candle.OpenTime)
-
-    def _process_benchmark_candle(self, candle):
-        if candle.State != CandleStates.Finished:
+        identifier = security.Id
+        if identifier in self._latest and self._latest[identifier][0] >= candle.OpenTime:
             return
-
-        self._latest_benchmark_size = self._update_size(self._benchmark_size, candle)
-        self._benchmark_updated = True
-        self._try_process_spread(candle.OpenTime)
-
-    def _update_size(self, average, candle):
-        price_base = max(float(candle.ClosePrice), 1.0)
-        range_ratio = (float(candle.HighPrice) - float(candle.LowPrice)) / price_base
-        size_proxy = 1.0 / price_base + (range_ratio * 0.5)
-
-        return float(process_float(average, size_proxy, candle.OpenTime, True))
-
-    def _try_process_spread(self, time):
-        if not self._primary_updated or not self._benchmark_updated:
+        self._latest[identifier] = (candle.OpenTime,candle.CloseTime,candle.OpenPrice,candle.ClosePrice)
+        self._history[identifier][candle.OpenTime.Date] = candle.ClosePrice
+        if len(self._latest) != len(self._basket) or any(row[0] != candle.OpenTime for row in self._latest.values()) or self._last_basket_time >= candle.OpenTime or not self.IsFormedAndOnlineAndAllowTrading():
             return
+        self._last_basket_time = candle.OpenTime
+        cutoff = min(row[1] for row in self._latest.values())
+        period = candle.OpenTime.Year*100+candle.OpenTime.Month
+        if self._last_period != period and self._select_targets(candle.OpenTime,cutoff):
+            self._last_period = period
+        self._reconcile()
 
-        self._primary_updated = False
-        self._benchmark_updated = False
+    def _resolve_inputs(self):
+        result,seen = [],set()
+        for identifier in self._input_ids():
+            if not identifier or identifier.upper() in seen:
+                continue
+            seen.add(identifier.upper())
+            security = self.Security if self.Security is not None and self.Security.Id.upper() == identifier.upper() else (None if self.Connector is None else EntitiesExtensions.LookupById(self,identifier))
+            if security is None:
+                security = Security()
+                security.Id = identifier
+            result.append(security)
+        return result
 
-        spread = self._latest_primary_size - self._latest_benchmark_size
+    def _units(self,security,budget):
+        step = security.VolumeStep
+        return Decimal.Multiply(Decimal.Floor(Decimal.Divide(Decimal.Divide(max(Decimal(0),Decimal(budget)),self._latest[security.Id][3]),step)),step)
 
-        mean = float(process_float(self._spread_average, spread, time, True))
+    def _on_fill(self, subscription, trade):
+        layer = self._trade_layers.get(trade.Order.Security.Id)
+        if layer is not None:
+            chart = self.GetChart()
+            data = chart.CreateData()
+            data.Group(trade.Trade.ServerTime).Add(layer, trade)
+            chart.Draw(data)
+        self._reconcile()
 
-        deviation = float(process_float(self._spread_deviation, spread, time, True))
-
-        if not self._spread_average.IsFormed or not self._spread_deviation.IsFormed or deviation <= 0:
+    def _reconcile(self):
+        if self.ProcessState != ProcessStates.Started or not self.IsFormedAndOnlineAndAllowTrading() or any(order.State not in (OrderStates.Done,OrderStates.Failed) for order in self._pending):
             return
+        self._pending = []
+        changes = []
+        for security in self._basket:
+            identifier = security.Id
+            if identifier not in self._targets or identifier not in self._latest:
+                continue
+            target = self._targets[identifier]
+            position = self.GetPositionValue(security,self.Portfolio) or Decimal(0)
+            delta = Decimal.Subtract(target,position)
+            if delta == 0 or target != 0 and Decimal.Multiply(Decimal.Abs(delta),self._latest[identifier][3]) < Decimal(self.MinTradeUsd):
+                continue
+            if Decimal.Abs(delta) >= security.MinVolume:
+                changes.append((security,delta))
+        selling = any(delta < 0 for security,delta in changes)
+        submissions = []
+        for security,delta in changes:
+            if selling and delta >= 0:
+                continue
+            quantity = Decimal.Multiply(Decimal.Floor(Decimal.Divide(min(Decimal.Abs(delta),security.MaxVolume),security.VolumeStep)),security.VolumeStep)
+            if quantity < security.MinVolume:
+                continue
+            order = Order()
+            order.Security,order.Portfolio,order.Type = security,self.Portfolio,OrderTypes.Market
+            order.Side,order.Volume = Sides.Buy if delta > 0 else Sides.Sell,quantity
+            submissions.append(order)
+        self._pending.extend(submissions)
+        for order in submissions:
+            self.RegisterOrder(order)
 
-        if not self.IsFormedAndOnlineAndAllowTrading():
-            return
 
-        if self._cooldown_remaining > 0:
-            self._cooldown_remaining -= 1
+    def _input_ids(self):
+        return list(self.Universe) if self.Universe is not None else []
 
-        z_score = (spread - mean) / deviation
-        entry_thresh = float(self._entry_threshold.Value)
-        exit_thresh = float(self._exit_threshold.Value)
-        cooldown = int(self._cooldown_bars.Value)
+    def _read_factor(self,security,cutoff):
+        rows = [row for row in self._factors if row[1].upper() == security.Id.upper() and row[0] <= cutoff]
+        if not rows:
+            return None
+        latest = max(rows,key=lambda row:row[0].Ticks)
+        return latest[2] if cutoff-latest[0] <= self.MaxAge else None
 
-        bullish_entry = self._previous_z_score is not None and self._previous_z_score < entry_thresh and z_score >= entry_thresh
-        bearish_entry = self._previous_z_score is not None and self._previous_z_score > -entry_thresh and z_score <= -entry_thresh
+    def _score(self,security,time,cutoff):
+        closes = [float(value) for day,value in sorted(self._history[security.Id].items()) if day < time.Date]
+        values = self._read_factor(security,cutoff)
+        if values is None:
+            return None
+        score = -float(values[0])
+        return score
 
-        if self._cooldown_remaining == 0 and self.Position == 0:
-            if bullish_entry:
-                self.BuyMarket()
-                self._cooldown_remaining = cooldown
-            elif bearish_entry:
-                self.SellMarket()
-                self._cooldown_remaining = cooldown
-        elif self.Position > 0 and z_score <= exit_thresh:
-            self.SellMarket(self.Position)
-            self._cooldown_remaining = cooldown
-        elif self.Position < 0 and z_score >= -exit_thresh:
-            self.BuyMarket(Math.Abs(self.Position))
-            self._cooldown_remaining = cooldown
+    def _select_targets(self,time,cutoff):
+        scores = []
+        for security in self._basket:
+            score = self._score(security,time,cutoff)
+            if score is None:
+                for instrument in self._basket:
+                    self._targets[instrument.Id] = Decimal(0)
+                return False
+            scores.append((security,score))
+        for security in self._basket:
+            self._targets[security.Id] = Decimal(0)
+        ranked = sorted(scores,key=lambda row:(-row[1],row[0].Id))
 
-        self._previous_z_score = z_score
+        if ranked[0][1] == ranked[-1][1]:
+            return True
+        count = self.K
+        budget = Decimal.Divide(Decimal(self.Capital),Decimal(2*count))
+        for security,score in ranked[:count]:
+            self._targets[security.Id] = self._units(security,budget)
+        for security,score in ranked[-count:]:
+            self._targets[security.Id] = Decimal.Negate(self._units(security,budget))
+        return True
 
     def CreateClone(self):
         return small_cap_premium_strategy()

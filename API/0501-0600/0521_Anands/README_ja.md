@@ -1,31 +1,37 @@
 # Anands戦略
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
 
-このブレイクアウトシステムは、前日のローソク足を使って取引方向を設定します。
-前日の終値がその日の高値を上回っていればロングを探し、安値を下回っていれば弱気になります。
-15分の時間軸では、直近の2本の完成ローソク足を監視します。
-前のローソク足が2本前の高値を上回って終値を付けたときにロングポジションを開きます。
-前の終値が2本前の安値を下回ったときにショートポジションを開きます。
+日次方向は前日の終値と、そのさらに前の確定日の高安範囲を比較します。同日の終値が自分の日足範囲を外れることはありません。
 
-## 詳細
+## 売買ルール
 
-- **エントリー条件**:
-  - 前日の終値がその日のレンジの上/下にあることで強気/弱気バイアスを設定。
-  - **ロング**: 直前の15m終値 > 2本前の高値。
-  - **ショート**: 直前の15m終値 < 2本前の安値。
-- **ロング/ショート**: 両サイド。
-- **エグジット条件**: 定義なし、反対シグナルで決済。
-- **ストップ**: ブレイクアウトバーの反対側に推奨。
-- **デフォルト値**:
-  - `CandleType` = 15分
-- **フィルター**:
-  - カテゴリ: ブレイクアウト
-  - 方向: 両方
-  - インジケーター: ローソク足
-  - ストップ: オプション
-  - 複雑さ: 低
-  - 時間軸: イントラデイ
-  - 季節性: いいえ
-  - ニューラルネットワーク: いいえ
-  - ダイバージェンス: いいえ
-  - リスクレベル: 中
+以下の式が新規建て、決済、建玉管理の規則を定義します。パラメーター名は両実装の公開設定に対応します。
+
+C、O、H、L、V は確定足の終値、始値、高値、安値、出来高です。L / S は買い / 売りの新規建て、X_L / X_S は対応する建玉の全決済です。E は実際の平均約定建値です。
+
+```text
+bias := yesterday.C>preceding_day.H ? +1 : yesterday.C<preceding_day.L ? -1 : 0
+L := bias=+1 && latest_finished.C>preceding_intraday.H
+S := bias=-1 && latest_finished.C<preceding_intraday.L
+required := two_complete_UTC_days
+opposite_signal => reverse_full_position_or_flat_during_cooldown
+IsBreakoutStopEnabled && C beyond opposite_entry_candle_edge => target=0
+```
+
+## データと約定
+
+シグナルは確定足と形成済み履歴を使用します。注文数量は実際の約定建玉から求め、全反転には既存建玉の決済を含めます。銘柄の数量制限と数量刻みを守ります。
+
+## 既定のパラメーター
+
+| パラメーター | 既定値 |
+|---|---|
+| CooldownBars | 10 |
+| CandleType | 15 min |
+| IsBreakoutStopEnabled | false |
+
+## ソースコード
+
+- [C#](CS/AnandsStrategy.cs)
+- [Python](PY/anands_strategy.py)

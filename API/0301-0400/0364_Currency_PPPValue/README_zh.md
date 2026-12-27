@@ -1,19 +1,43 @@
 # 货币PPP价值策略
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-该策略基于购买力平价（PPP）的偏离来寻找价值。低于PPP估值的货币被买入，高于PPP估值的货币被做空。组合每月再平衡，以维持多空敞口。
+## 交易规则
 
-由于PPP数据更新较慢，只有当所需调整超过设定的美元阈值时才会下单。示例代码提供了排序框架，但`TryGetPPPDeviation`函数仍为占位，需要用户自行实现。
+买入分数最高的 K 个，做空最低的 K 个，每个仓位预算为 Capital/(2K)。两组不重叠；全部同分时目标为空仓。目标保持到下次计划决策，不添加隐含止损或止盈。
 
-## 细节
+按月在首次满足条件的同步确定足上调仓。
 
-- **投资范围**：具有PPP估值的货币对。
-- **信号**：做多`K`个最被低估的货币，做空`K`个最被高估的货币。
-- **再平衡**：每月一次。
-- **仓位**：多空等权。
-- **参数**：
-  - `Universe` – 可交易的货币。
-  - `K` – 多头和空头各包含的货币数量。
-  - `MinTradeUsd` – 最小交易金额（美元）。
-  - `CandleType` – 使用的K线周期（默认1天）。
-- **注意**：PPP偏离计算（`TryGetPPPDeviation`）尚未实现，需要用户提供。
+```text
+score = PppValue / current_price - 1; L = top(K, score); S = bottom(K, score)
+```
+
+所有不同输入证券必须具备相同开盘时刻的确定足。C_d 表示更早 UTC 日期的最后收盘，价格评分排除当天。分数相同时按证券 ID 排序。Capital 是共同计价货币的固定总预算，MinTradeUsd 要求美元兼容价格。目标数量向下取整到原生步长；小额调整跳过，全平不受最小金额限制。先卖后买，并在后续下单前跟踪实际成交及全部待处理交易腿。
+
+`C_d[-n]` 是 C_d 之前 n 个已观测日线交易时段的终值。排名仅用较早日期；`crosses above/below` 比较当前与前一已形成值，单纯相等不构成交叉。
+
+## 默认参数
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `4 h` |
+| `Universe` | `[]` |
+| `K` | `1` |
+| `PppHistoryFile` | `null` — 必需路径 |
+| `MaxAge` | `365 d` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## 数据与执行
+
+`PppHistoryFile`
+
+CSV 使用下方标题、UTC .NET O 时间、正数因子和唯一发布时间/证券组合，SharesShort 可为零。决策读取不晚于实际同步足收盘、且未超过 MaxAge 的最新发布。缺少有效数据会延后新配置，并在调仓时清除旧目标。文件经过校验，不从 OHLC 推造因子。
+
+```csv
+PublishedAt,SecurityId,PppValue
+```
+
+[C#](CS/CurrencyPPPValueStrategy.cs) · [Python](PY/currency_ppp_value_strategy.py)
+
+这些是可执行的交易规则，并非盈利声明。日历测试把完整 BTC/TON 存档足放到指定日期验证机制，不代表股票、基金、外汇、商品或决算的历史收益。

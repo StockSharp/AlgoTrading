@@ -1,14 +1,33 @@
 # Estrategia de Rotación de Estilos por Momentum
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Esta estrategia en Python rota entre un conjunto de ETFs de factores y un ETF de mercado amplio. Al final de cada mes, los ETFs se clasifican por su rendimiento total de los últimos tres meses. La cartera invierte completamente en el fondo de mayor rango durante el mes siguiente para capturar el momentum a mediano plazo.
+## Reglas de negociación
 
-El enfoque siempre mantiene un único ETF y lo reevalúa mensualmente. Se utilizan velas diarias para los cálculos y todas las operaciones de rebalanceo se ejecutan al precio de mercado.
+Capital se reparte por igual entre los líderes elegidos y las demás posiciones pasan a cero. Solo largos; el nuevo ranking programado sustituye la cartera anterior, sin stop ni objetivo separados.
 
-## Detalles
+Mensual, en la primera vela terminada sincronizada elegible.
 
-- **Universo**: lista de ETFs de factores y un ETF de referencia de mercado.
-- **Señal**: calcular el rendimiento total de 63 días (tres meses) y seleccionar el instrumento más fuerte.
-- **Rebalanceo**: primer día de negociación de cada mes.
-- **Posicionamiento**: totalmente largo en el ETF seleccionado, todos los demás sin posición.
-- **Control de riesgo**: las órdenes se omiten cuando el valor de la operación requerida cae por debajo de `MinTradeUsd`.
+```text
+score = C_d / C_d[-LookbackPeriod] - 1; selected = top(1, score)
+```
+
+Todos los instrumentos distintos necesitan velas terminadas con la misma apertura. C_d es el último cierre de una fecha UTC anterior; se excluye el día actual de las puntuaciones históricas. Los empates se resuelven por ID. Capital es un presupuesto bruto fijo en la moneda común; MinTradeUsd requiere precios compatibles con USD. Se redondea al paso nativo; ajustes pequeños se omiten, la liquidación completa evita el mínimo y las ventas preceden a las compras. Se contabilizan ejecuciones reales y todas las órdenes pendientes.
+
+`C_d[-n]` es el cierre n sesiones diarias observadas antes de C_d. El ranking solo usa fechas anteriores. `crosses above/below` compara valores formados actuales y anteriores; la igualdad por sí sola no es un cruce.
+
+## Parámetros predeterminados
+
+| Parámetro | Predeterminado |
+|---|---|
+| `LookbackPeriod` | `24` |
+| `CandleType` | `4 h` |
+| `Universe` | `[]` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Datos y ejecución
+
+[C#](CS/MomentumStyleRotationStrategy.cs) · [Python](PY/momentum_style_rotation_strategy.py)
+
+Son reglas ejecutables, no una promesa de rentabilidad. Las pruebas de calendario trasladan velas completas del archivo BTC/TON a fechas explícitas para validar la mecánica; no representan rendimientos históricos de acciones, fondos, divisas, materias primas ni anuncios.

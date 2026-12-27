@@ -3,25 +3,25 @@
 
 Diese Strategie handelt tägliche Ausbrüche anhand der letzten zwei abgeschlossenen Tageskerzen. Offene Positionen werden zu Beginn jedes neuen Tages geschlossen.
 
-## Details
+Die Tabelle definiert den gemeinsamen ausführbaren Parametervertrag von C# und Python. Veröffentlichte Zahlenwerte bleiben erhalten; ursprünglich nicht genannte Werte sind ausdrückliche Implementierungsentscheidungen. Die Regeln präzisieren mehrdeutige Berechnungen und Ausführungszeitpunkte.
 
-- **Einstiegskriterien**:
-  - Long: Der vorherige Tag schließt über dem Körperhoch der vorvorigen Kerze und öffnet unter diesem Niveau.
-  - Short: Der vorherige Tag schließt unter dem Körpertief der vorvorigen Kerze und öffnet über diesem Niveau.
-- **Long/Short**: Beide.
-- **Ausstiegskriterien**:
-  - Position wird zu Beginn eines neuen Tages geschlossen.
-- **Stops**: Nein.
-- **Standardwerte**:
-  - `CandleType` = 1 Day
-- **Filter**:
-  - Kategorie: Ausbruch
-  - Richtung: Beide
-  - Indikatoren: Keine
-  - Stops: Nein
-  - Komplexität: Niedrig
-  - Zeitrahmen: Täglich
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+## Berechnungs- und Ausführungsregeln
+
+Indikatoren werden nur mit abgeschlossenen Kerzen fortgeschrieben. Signalorders handeln die volle Differenz zwischen Zielmenge und tatsächlich ausgeführter Position und warten auf das Ende der vorherigen Order. C# und Python verwenden dieselben Regeln.
+
+```text
+CandleType must be one UTC day; only completed daily candles enter the calculation
+on completion of day D (start of next UTC day), first liquidate any previous position
+bodyHigh/Low = max/min(Open,Close) of day D-1
+day D Open < bodyHigh and day D Close > bodyHigh => open +Volume
+day D Open > bodyLow and day D Close < bodyLow => open -Volume
+otherwise remain flat
+a new entry waits for the full exit fill; even a same-side daily signal closes then reopens
+the final position awaits the next daily boundary, not an artificial test-end close
+```
+
+## Parameter und Standardwerte
+
+| Parameter | Standardwert |
+|---|---|
+| `CandleType` | `1 Days` |

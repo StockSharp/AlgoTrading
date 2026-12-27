@@ -1,117 +1,188 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan
-from StockSharp.Messages import CandleStates
-from StockSharp.Algo.Indicators import MovingAverageConvergenceDivergenceSignal
+from System import DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from StockSharp.Algo.Indicators import *
 from StockSharp.Algo.Strategies import Strategy
-from datatype_extensions import *
-from indicator_extensions import *
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, Sides, Unit, UnitTypes
+from indicator_extensions import process_candle, process_float, to_decimal
+
 
 class arpeet_macd_strategy(Strategy):
-    """
-    Arpeet MACD strategy - trades MACD crossovers with zero-line filter.
-    """
-
     def __init__(self):
         super(arpeet_macd_strategy, self).__init__()
-
-        self._candle_type = self.Param("CandleType", tf(1)) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-        self._fast_length = self.Param("FastLength", 12) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Fast MA", "Fast MA period", "Indicators")
-        self._slow_length = self.Param("SlowLength", 26) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Slow MA", "Slow MA period", "Indicators")
-        self._signal_length = self.Param("SignalLength", 9) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Signal Length", "Signal line period", "Indicators")
-        self._cooldown_bars = self.Param("CooldownBars", 350) \
-            .SetDisplay("Cooldown Bars", "Bars between trades", "Trading")
-
-        self._prev_diff = 0.0
-        self._bar_index = 0
-        self._last_trade_bar = 0
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(1))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._pFastLength = self.Param("FastLength", 12).SetDisplay("Fast Length", "Fast Length", "Strategy")
+        self._pSlowLength = self.Param("SlowLength", 26).SetDisplay("Slow Length", "Slow Length", "Strategy")
+        self._pSignalLength = self.Param("SignalLength", 9).SetDisplay("Signal Length", "Signal Length", "Strategy")
+        self._pCooldownBars = self.Param("CooldownBars", 350).SetDisplay("Cooldown Bars", "Cooldown Bars", "Strategy")
+        self.OrderRegistering += self._record_pending
+        self._reset_state()
 
     @property
-    def CandleType(self): return self._candle_type.Value
+    def CandleType(self):
+        return self._pCandleType.Value
+
     @CandleType.setter
-    def CandleType(self, v): self._candle_type.Value = v
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
     @property
-    def FastLength(self): return self._fast_length.Value
+    def FastLength(self):
+        return int(self._pFastLength.Value)
+
     @FastLength.setter
-    def FastLength(self, v): self._fast_length.Value = v
+    def FastLength(self, value):
+        self._pFastLength.Value = value
+
     @property
-    def SlowLength(self): return self._slow_length.Value
+    def SlowLength(self):
+        return int(self._pSlowLength.Value)
+
     @SlowLength.setter
-    def SlowLength(self, v): self._slow_length.Value = v
+    def SlowLength(self, value):
+        self._pSlowLength.Value = value
+
     @property
-    def SignalLength(self): return self._signal_length.Value
+    def SignalLength(self):
+        return int(self._pSignalLength.Value)
+
     @SignalLength.setter
-    def SignalLength(self, v): self._signal_length.Value = v
+    def SignalLength(self, value):
+        self._pSignalLength.Value = value
+
     @property
-    def CooldownBars(self): return self._cooldown_bars.Value
+    def CooldownBars(self):
+        return int(self._pCooldownBars.Value)
+
     @CooldownBars.setter
-    def CooldownBars(self, v): self._cooldown_bars.Value = v
+    def CooldownBars(self, value):
+        self._pCooldownBars.Value = value
+
+    def GetWorkingSecurities(self):
+        if self.Security is None:
+            return []
+        return [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._cooldown = 0
+        self._bar_index = -1
+        self._entry_index = -1
+        self._peak = 0.0
+        self._previous_difference = None
 
     def OnReseted(self):
         super(arpeet_macd_strategy, self).OnReseted()
-        self._prev_diff = 0.0
-        self._bar_index = 0
-        self._last_trade_bar = 0
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(arpeet_macd_strategy, self).OnStarted2(time)
-
-        macd = MovingAverageConvergenceDivergenceSignal()
-        macd.Macd.ShortMa.Length = self.FastLength
-        macd.Macd.LongMa.Length = self.SlowLength
-        macd.SignalMa.Length = self.SignalLength
-
+        self._reset_state()
+        self._macd_fast = ExponentialMovingAverage()
+        self._macd_fast.Length = self.FastLength
+        self._macd_slow = ExponentialMovingAverage()
+        self._macd_slow.Length = self.SlowLength
+        self._signal = ExponentialMovingAverage()
+        self._signal.Length = self.SignalLength
+        if self.CooldownBars < 0:
+            raise InvalidOperationException("The cooldown cannot be negative.")
         subscription = self.SubscribeCandles(self.CandleType)
-        subscription.BindEx(macd, self.ProcessCandle).Start()
-
+        subscription.Bind(self._process_candle).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, macd)
             self.DrawOwnTrades(area)
+            self._plot(area, self._macd_fast)
+            self._plot(area, self._macd_slow)
+            self._plot(self.CreateChartArea(), self._signal)
 
-    def ProcessCandle(self, candle, value):
-        if candle.State != CandleStates.Finished:
+    def _plot(self, area, indicator):
+        element = self.DrawIndicator(area, indicator)
+
+        def draw(_, value):
+            data = area.Chart.CreateData()
+            data.Group(value.Time).Add(element, value)
+            area.Chart.Draw(data)
+
+        indicator.Changed += draw
+
+    def _record_pending(self, order):
+        self._pending_order = order
+
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _number_value(self, indicator, number, time):
+        value = process_float(indicator, number, time, True)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-
+        self._last_time = candle.OpenTime
         self._bar_index += 1
-
-        macd_val = value.Macd
-        signal_val = value.Signal
-
-        if macd_val is None or signal_val is None:
+        macd = self._candle_value(self._macd_fast, candle) - self._candle_value(self._macd_slow, candle)
+        if not self._macd_fast.IsFormed or not self._macd_slow.IsFormed:
             return
+        signal = self._number_value(self._signal, macd, candle.OpenTime)
+        if not self._signal.IsFormed:
+            return
+        previous = self._previous_difference
+        difference = macd - signal
+        self._previous_difference = difference
+        if previous is None:
+            return
+        is_buy = previous <= 0 and difference > 0 and macd < 0
+        is_sell = previous >= 0 and difference < 0 and macd > 0
+        if self._cooldown > 0:
+            self._cooldown -= 1
+        can_enter = self._cooldown == 0
+        if not self._can_trade:
+            return
+        price = float(candle.ClosePrice)
+        if self.Position > 0:
+            self._peak = max(self._peak, price)
+        expired = False
+        target = None
+        if self.Position > 0 and (False or expired or is_sell):
+            target = Decimal.Zero
+        if self.Position < 0 and (False or expired or is_buy):
+            target = Decimal.Zero
+        if can_enter:
+            if is_buy and self.Position <= 0:
+                target = self.Volume
+            elif is_sell and self.Position >= 0:
+                target = Decimal.Negate(self.Volume)
+        if target is not None and target != self.Position:
+            self._apply_target(target)
+            if target != 0:
+                self._entry_index = self._bar_index
+                self._peak = price
 
-        macd_val = float(macd_val)
-        signal_val = float(signal_val)
-
-        cooldown_ok = self._bar_index - self._last_trade_bar > self.CooldownBars
-
-        diff = macd_val - signal_val
-        crossed_up = diff > 0 and self._prev_diff <= 0
-        crossed_down = diff < 0 and self._prev_diff >= 0
-
-        if crossed_up and macd_val < 0 and self.Position <= 0 and cooldown_ok:
-            self.BuyMarket()
-            self._last_trade_bar = self._bar_index
-        elif crossed_down and macd_val > 0 and self.Position >= 0 and cooldown_ok:
-            self.SellMarket()
-            self._last_trade_bar = self._bar_index
-
-        self._prev_diff = diff
+            self._cooldown = self.CooldownBars
 
     def CreateClone(self):
-        """!! REQUIRED!! Creates a new instance of the strategy."""
         return arpeet_macd_strategy()

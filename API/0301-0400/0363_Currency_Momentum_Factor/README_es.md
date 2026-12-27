@@ -1,21 +1,34 @@
 # Estrategia de Factor de Momentum de Divisas
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Esta estrategia de factor clasifica las divisas por su momentum a medio plazo y construye una cartera largo/corto. Las divisas con el mejor rendimiento durante la ventana de lookback se compran, mientras que las más débiles se venden en corto en tamaños iguales.
+## Reglas de negociación
 
-El momentum se evalúa utilizando velas diarias y el libro se rebalancea el primer día de negociación de cada mes. Las órdenes menores a un valor mínimo en USD se ignoran para reducir el ruido.
+Se compran las K puntuaciones mayores y se venden cortas las K menores, con Capital/(2K) por posición. Los grupos no se solapan; todos los empates producen objetivo nulo. Se mantiene hasta la próxima decisión programada, sin stops ni objetivos ocultos.
 
-## Detalles
+Mensual, en la primera vela terminada sincronizada elegible.
 
-- **Universo**: Lista de pares de divisas o ETFs.
-- **Señal**: Ir largo en las `K` divisas con mayor momentum y corto en las `K` más débiles.
-- **Lookback**: Rendimiento calculado sobre `Lookback` velas diarias (predeterminado 252).
-- **Rebalanceo**: Mensual.
-- **Posicionamiento**: Largo/Corto, dólar neutral.
-- **Parámetros**:
-  - `Universe` – símbolos de divisas negociables.
-  - `Lookback` – número de velas para el momentum.
-  - `K` – cantidad de activos a ir largo y corto.
-  - `MinTradeUsd` – tamaño mínimo de operación.
-  - `CandleType` – marco temporal de las velas (predeterminado: 1 día).
-- **Nota**: El ejemplo carece de cálculo real de momentum con fines de demostración.
+```text
+score = C_d / C_d[-Lookback] - 1; L = top(K, score); S = bottom(K, score)
+```
+
+Todos los instrumentos distintos necesitan velas terminadas con la misma apertura. C_d es el último cierre de una fecha UTC anterior; se excluye el día actual de las puntuaciones históricas. Los empates se resuelven por ID. Capital es un presupuesto bruto fijo en la moneda común; MinTradeUsd requiere precios compatibles con USD. Se redondea al paso nativo; ajustes pequeños se omiten, la liquidación completa evita el mínimo y las ventas preceden a las compras. Se contabilizan ejecuciones reales y todas las órdenes pendientes.
+
+`C_d[-n]` es el cierre n sesiones diarias observadas antes de C_d. El ranking solo usa fechas anteriores. `crosses above/below` compara valores formados actuales y anteriores; la igualdad por sí sola no es un cruce.
+
+## Parámetros predeterminados
+
+| Parámetro | Predeterminado |
+|---|---|
+| `Lookback` | `40` |
+| `CandleType` | `4 h` |
+| `Universe` | `[]` |
+| `K` | `1` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Datos y ejecución
+
+[C#](CS/CurrencyMomentumFactorStrategy.cs) · [Python](PY/currency_momentum_factor_strategy.py)
+
+Son reglas ejecutables, no una promesa de rentabilidad. Las pruebas de calendario trasladan velas completas del archivo BTC/TON a fechas explícitas para validar la mecánica; no representan rendimientos históricos de acciones, fondos, divisas, materias primas ni anuncios.

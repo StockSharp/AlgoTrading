@@ -1,5 +1,8 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
@@ -7,227 +10,214 @@ using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Trend-following strategy that trades SuperTrend direction only when momentum confirms acceleration.
-/// </summary>
+/// <summary>Supertrend Momentum Filter strategy.</summary>
 public class SupertrendWithMomentumStrategy : Strategy
 {
-	private readonly StrategyParam<int> _supertrendPeriod;
-	private readonly StrategyParam<decimal> _supertrendMultiplier;
-	private readonly StrategyParam<int> _momentumPeriod;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<decimal> _stopLossPercent;
-	private readonly StrategyParam<DataType> _candleType;
-
-	private SuperTrend _supertrend;
-	private Momentum _momentum;
-	private decimal _prevMomentum;
-	private bool _isInitialized;
+	private readonly StrategyParam<int> _pSupertrendPeriod;
+	private readonly StrategyParam<decimal> _pSupertrendMultiplier;
+	private readonly StrategyParam<int> _pMomentumPeriod;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private readonly StrategyParam<decimal> _pStopLossPercent;
+	private readonly StrategyParam<DataType> _pCandleType;
 	private int _cooldown;
+	private SuperTrend _trend;
+	private Momentum _momentum;
+	private decimal? _previousMomentum;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	/// <summary>
-	/// SuperTrend period.
-	/// </summary>
-	public int SupertrendPeriod
-	{
-		get => _supertrendPeriod.Value;
-		set => _supertrendPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// SuperTrend multiplier.
-	/// </summary>
-	public decimal SupertrendMultiplier
-	{
-		get => _supertrendMultiplier.Value;
-		set => _supertrendMultiplier.Value = value;
-	}
-
-	/// <summary>
-	/// Momentum period.
-	/// </summary>
-	public int MomentumPeriod
-	{
-		get => _momentumPeriod.Value;
-		set => _momentumPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Bars to wait between orders.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Stop loss percentage.
-	/// </summary>
-	public decimal StopLossPercent
-	{
-		get => _stopLossPercent.Value;
-		set => _stopLossPercent.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Initializes strategy parameters.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public SupertrendWithMomentumStrategy()
 	{
-		_supertrendPeriod = Param(nameof(SupertrendPeriod), 10)
+		_pSupertrendPeriod = Param(nameof(SupertrendPeriod), 10)
 			.SetRange(2, 50)
 			.SetDisplay("Supertrend Period", "Period of the SuperTrend indicator", "Indicators");
-
-		_supertrendMultiplier = Param(nameof(SupertrendMultiplier), 3m)
+		_pSupertrendMultiplier = Param(nameof(SupertrendMultiplier), 3m)
 			.SetRange(0.5m, 10m)
 			.SetDisplay("Supertrend Multiplier", "Multiplier of the SuperTrend indicator", "Indicators");
-
-		_momentumPeriod = Param(nameof(MomentumPeriod), 14)
+		_pMomentumPeriod = Param(nameof(MomentumPeriod), 14)
 			.SetRange(2, 100)
 			.SetDisplay("Momentum Period", "Period of the Momentum indicator", "Indicators");
-
-		_cooldownBars = Param(nameof(CooldownBars), 84)
+		_pCooldownBars = Param(nameof(CooldownBars), 84)
 			.SetRange(1, 500)
 			.SetDisplay("Cooldown Bars", "Bars to wait between orders", "Risk");
-
-		_stopLossPercent = Param(nameof(StopLossPercent), 2m)
+		_pStopLossPercent = Param(nameof(StopLossPercent), 2m)
 			.SetRange(0.5m, 10m)
 			.SetDisplay("Stop Loss %", "Stop loss percentage", "Risk");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 			.SetDisplay("Candle Type", "Type of candles to use", "General");
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Supertrend Period.</summary>
+	public int SupertrendPeriod
+	{
+		get => _pSupertrendPeriod.Value;
+		set => _pSupertrendPeriod.Value = value;
+	}
+
+	/// <summary>Supertrend Multiplier.</summary>
+	public decimal SupertrendMultiplier
+	{
+		get => _pSupertrendMultiplier.Value;
+		set => _pSupertrendMultiplier.Value = value;
+	}
+
+	/// <summary>Momentum Period.</summary>
+	public int MomentumPeriod
+	{
+		get => _pMomentumPeriod.Value;
+		set => _pMomentumPeriod.Value = value;
+	}
+
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
+	}
+
+	/// <summary>Stop Loss Percent.</summary>
+	public decimal StopLossPercent
+	{
+		get => _pStopLossPercent.Value;
+		set => _pStopLossPercent.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		if (Security != null)
-			yield return (Security, CandleType);
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
+		ResetState();
+	}
 
-		_supertrend = null;
-		_momentum = null;
-		_prevMomentum = 0m;
-		_isInitialized = false;
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
 		_cooldown = 0;
+		_previousMomentum = null;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		if (Security == null)
-			throw new InvalidOperationException("Security is not specified.");
-
-		_supertrend = new SuperTrend
-		{
-			Length = SupertrendPeriod,
-			Multiplier = SupertrendMultiplier,
-		};
+		ResetState();
+		_trend = new SuperTrend { Length = SupertrendPeriod, Multiplier = SupertrendMultiplier };
 		_momentum = new Momentum { Length = MomentumPeriod };
-		_cooldown = 0;
-		_isInitialized = false;
-
 		var subscription = SubscribeCandles(CandleType);
-
-		subscription
-			.Bind(_supertrend, _momentum, ProcessCandle)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(0m, UnitTypes.Absolute), new Unit(StopLossPercent, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quotes = new Subscription(DataType.Level1, Security);
+			quotes.MarketData.BuildField = field;
+			SubscribeLevel1(quotes).Start();
+		}
 		var area = CreateChartArea();
-
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _supertrend);
-			DrawIndicator(area, _momentum);
 			DrawOwnTrades(area);
+			Plot(area, _trend);
+			Plot(CreateChartArea(), _momentum);
 		}
-
-		StartProtection(new Unit(0, UnitTypes.Absolute), new Unit(StopLossPercent, UnitTypes.Percent), false);
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal supertrendValue, decimal momentumValue)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		if (!_supertrend.IsFormed || !_momentum.IsFormed)
-			return;
-
-		if (ProcessState != ProcessStates.Started)
-			return;
-
-		if (!_isInitialized)
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
 		{
-			_prevMomentum = momentumValue;
-			_isInitialized = true;
-			return;
-		}
-
-		if (_cooldown > 0)
-		{
-			_cooldown--;
-			_prevMomentum = momentumValue;
-			return;
-		}
-
-		var price = candle.ClosePrice;
-		var isAboveSupertrend = price > supertrendValue;
-		var isBelowSupertrend = price < supertrendValue;
-		var isMomentumRising = momentumValue > _prevMomentum;
-		var isMomentumFalling = momentumValue < _prevMomentum;
-
-		if (Position == 0)
-		{
-			if (isAboveSupertrend && isMomentumRising && momentumValue >= 100m)
-			{
-				BuyMarket();
-				_cooldown = CooldownBars;
-			}
-			else if (isBelowSupertrend && isMomentumFalling && momentumValue <= 100m)
-			{
-				SellMarket();
-				_cooldown = CooldownBars;
-			}
-		}
-		else if (Position > 0)
-		{
-			if (isBelowSupertrend || isMomentumFalling)
-			{
-				SellMarket(Math.Abs(Position));
-				_cooldown = CooldownBars;
-			}
-		}
-		else if (Position < 0)
-		{
-			if (isAboveSupertrend || isMomentumRising)
-			{
-				BuyMarket(Math.Abs(Position));
-				_cooldown = CooldownBars;
-			}
-		}
-
-		_prevMomentum = momentumValue;
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
 	}
+
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		var line = CandleValue(_trend, candle);
+		var momentum = CandleValue(_momentum, candle);
+		if (!_trend.IsFormed || !_momentum.IsFormed)
+			return;
+		var previous = _previousMomentum;
+		_previousMomentum = momentum;
+		if (previous is null)
+			return;
+		ExecuteSignals(candle.ClosePrice > line && momentum >= 0m && momentum > previous,
+			candle.ClosePrice < line && momentum <= 0m && momentum < previous,
+			candle.ClosePrice < line || momentum < previous, candle.ClosePrice > line || momentum > previous);
+	}
+
+	private void ExecuteSignals(bool longSignal, bool shortSignal, bool closeLong, bool closeShort)
+	{
+		var cooling = _cooldown > 0;
+		if (cooling)
+			_cooldown--;
+		if (!CanTrade)
+			return;
+		if (Position != 0m)
+		{
+			if (Position > 0m ? closeLong : closeShort)
+			{
+				ApplyTarget(0m);
+				_cooldown = CooldownBars;
+			}
+			return;
+		}
+		if (cooling)
+			return;
+		var side = longSignal ? 1 : shortSignal ? -1 : 0;
+		if (side != 0)
+		{
+			ApplyTarget(side * Volume);
+			_cooldown = CooldownBars;
+		}
+	}
+
 }

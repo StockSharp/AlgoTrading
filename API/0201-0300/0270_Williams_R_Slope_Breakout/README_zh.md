@@ -1,35 +1,51 @@
-# Williams R Slope Breakout 策略
+# Williams R Slope Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Williams R Slope Breakout 策略监控相关指标的变化率。斜率异常陡峭时暗示新的趋势正在形成。
+交易 Williams %R 的统计突破；方向与离场条件见公式。
 
-测试表明年均收益约为 139%，该策略在股票市场表现最佳。
+## 交易规则
 
-当斜率超过常见水平的数倍标准差时入场，顺势交易并设保护性止损。
+C、O、H、L、V 分别为已完成蜡烛的收盘价、开盘价、最高价、最低价和成交量。L / S 为开多 / 开空；X_L / X_S 为全平对应仓位。E 为实际平均成交入场价。
 
-策略适合积极交易者希望提前把握趋势。当斜率恢复到正常水平时平仓。默认 `WilliamsRPeriod` = 14.
+仅处理新的已完成蜡烛。指标与完整统计窗口均须形成；入场要求标准差非零。统计包含当前样本，采用总体标准差。
 
-## 详细信息
+```text
+n = SlopePeriod
+k = BreakoutMultiplier
+I[t] = WilliamsR(WilliamsRPeriod)
+x[t] = I[t] - I[t−1]
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
 
-- **入场条件**: Indicator exceeds average by deviation multiplier.
-- **多空**: Both directions.
-- **出场条件**: Indicator reverts to average.
-- **止损**: Yes.
-- **默认值**:
-  - `WilliamsRPeriod` = 14
-  - `SlopePeriod` = 20
-  - `BreakoutMultiplier` = 2.0m
-  - `StopLossPercent` = 2.0m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **过滤器**:
-  - 分类: Breakout
-  - 方向: Both
-  - 指标: Williams
-  - 止损: Yes
-  - 复杂度: Intermediate
-  - 时间框架: Short-term
-  - 季节性: No
-  - 神经网络: No
-  - 背离: No
-  - 风险级别: Medium
+L: x > 0 ∧ x > B+ ∧ I > CenterLevel
+S: x < 0 ∧ x < B− ∧ I < CenterLevel
+X_L: x ≤ μ
+X_S: x ≥ μ
+```
 
+n 和 k 分别为下列窗口与倍数参数。
+
+仅在空仓且允许交易时入场。市价单根据实际成交仓位调整至 +Volume、-Volume 或零；待处理订单阻止再次提交。
+
+信号订单后，CooldownBars 在指定数量的后续已形成样本内禁止新入场；信号离场和原生保护在暂停期间继续生效。
+
+本地原生止损基于实际入场成交价与下列百分比参数，监控买卖报价并以市价单全平。成交价可能偏离触发价。不设止盈。 `StopLossPercent`.
+
+## 默认参数
+
+```text
+WilliamsRPeriod = 14
+SlopePeriod = 20
+BreakoutMultiplier = 2
+StopLossPercent = 2
+CooldownBars = 1200
+CenterLevel = -50
+CandleType = 5 min
+```
+
+## 源代码
+
+[C#](CS/WilliamsRSlopeBreakoutStrategy.cs) | [Python](PY/williams_r_slope_breakout_strategy.py)

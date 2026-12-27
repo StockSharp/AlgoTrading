@@ -1,301 +1,264 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
-using System.Linq;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Collections;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Strategy based on Donchian Channels with seasonal filter.
-/// </summary>
+/// <summary>Donchian Seasonal Filter strategy.</summary>
 public class DonchianSeasonalStrategy : Strategy
 {
-	private readonly StrategyParam<int> _donchianPeriod;
-	private readonly StrategyParam<decimal> _seasonalThreshold;
-	private readonly StrategyParam<int> _signalCooldownBars;
-	private readonly StrategyParam<DataType> _candleType;
-	private readonly StrategyParam<int> _seasonalDataCount;
-	
-	private DonchianChannels _donchian = null!;
-	
-	// Seasonal data storage
-	private readonly SynchronizedDictionary<Months, decimal> _monthlyReturns = [];
-	
-	private decimal _seasonalStrength;
-	private decimal? _previousUpperBand;
-	private decimal? _previousLowerBand;
-	private decimal? _previousMiddleBand;
-	private decimal? _previousClosePrice;
-	private int _cooldownRemaining;
+	private readonly StrategyParam<int> _pDonchianPeriod;
+	private readonly StrategyParam<decimal> _pSeasonalThreshold;
+	private readonly StrategyParam<int> _pSeasonalDataCount;
+	private readonly StrategyParam<int> _pSignalCooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<string> _pSeasonalityHistoryFile;
+	private readonly StrategyParam<int> _pMinimumSeasonalSamples;
+	private int _cooldown;
+	private Highest _high;
+	private Lowest _low;
+	private decimal? _previousHigh, _previousLow;
+	private readonly List<(DateTime month, decimal change)> _seasons = [];
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	/// <summary>
-	/// Donchian Channel period.
-	/// </summary>
-	public int DonchianPeriod
-	{
-		get => _donchianPeriod.Value;
-		set => _donchianPeriod.Value = value;
-	}
-	
-	/// <summary>
-	/// Seasonal strength threshold for entry.
-	/// </summary>
-	public decimal SeasonalThreshold
-	{
-		get => _seasonalThreshold.Value;
-		set => _seasonalThreshold.Value = value;
-	}
-
-	/// <summary>
-	/// Number of years used for seasonal analysis.
-	/// </summary>
-	public int SeasonalDataCount
-	{
-		get => _seasonalDataCount.Value;
-		set => _seasonalDataCount.Value = value;
-	}
-
-	/// <summary>
-	/// Number of closed candles to wait before allowing the next entry.
-	/// </summary>
-	public int SignalCooldownBars
-	{
-		get => _signalCooldownBars.Value;
-		set => _signalCooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type to use for the strategy.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Initializes a new instance of the <see cref="DonchianSeasonalStrategy"/>.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public DonchianSeasonalStrategy()
 	{
-		_donchianPeriod = Param(nameof(DonchianPeriod), 20)
+		_pDonchianPeriod = Param(nameof(DonchianPeriod), 20)
 			.SetDisplay("Donchian Period", "Donchian Channel period", "Donchian")
-			
-			.SetOptimize(10, 50, 5);
-			
-		_seasonalThreshold = Param(nameof(SeasonalThreshold), 0.5m)
-			.SetDisplay("Seasonal Threshold", "Seasonal strength threshold for entry", "Seasonal")
-			
-			.SetOptimize(0.2m, 1.0m, 0.1m);
 
-		_seasonalDataCount = Param(nameof(SeasonalDataCount), 5)
+			.SetOptimize(10, 50, 5);
+		_pSeasonalThreshold = Param(nameof(SeasonalThreshold), 0.5m)
+			.SetDisplay("Seasonal Threshold", "Seasonal strength threshold for entry", "Seasonal")
+
+			.SetOptimize(0.2m, 1.0m, 0.1m);
+		_pSeasonalDataCount = Param(nameof(SeasonalDataCount), 5)
 			.SetDisplay("Seasonal Years", "Years of seasonal data", "Seasonal")
 			.SetGreaterThanZero()
-			
-			.SetOptimize(1, 10, 1);
 
-		_signalCooldownBars = Param(nameof(SignalCooldownBars), 12)
+			.SetOptimize(1, 10, 1);
+		_pSignalCooldownBars = Param(nameof(SignalCooldownBars), 12)
 			.SetNotNegative()
 			.SetDisplay("Signal Cooldown Bars", "Closed candles to wait before a new breakout entry", "General");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(15).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(15).TimeFrame())
 			.SetDisplay("Candle Type", "Type of candles to use", "General");
-			
-		// Initialize monthly returns with neutral values
-		foreach (Months month in Enum.GetValues(typeof(Months)))
-		{
-			_monthlyReturns[month] = 0m;
-		}
-		
-		// Simulated historical seasonal data (in a real strategy, this would come from analysis of historical data)
-		// These are example values that suggest certain months tend to be bullish or bearish
-		_monthlyReturns[Months.January] = 0.8m;
-		_monthlyReturns[Months.February] = 0.3m;
-		_monthlyReturns[Months.March] = 0.6m;
-		_monthlyReturns[Months.April] = 0.9m;
-		_monthlyReturns[Months.May] = 0.2m;
-		_monthlyReturns[Months.June] = -0.4m;
-		_monthlyReturns[Months.July] = -0.2m;
-		_monthlyReturns[Months.August] = -0.7m;
-		_monthlyReturns[Months.September] = -0.9m;
-		_monthlyReturns[Months.October] = -0.1m;
-		_monthlyReturns[Months.November] = 0.5m;
-		_monthlyReturns[Months.December] = 0.7m;
+		_pSeasonalityHistoryFile = Param<string>(nameof(SeasonalityHistoryFile), (string)null).SetDisplay("SeasonalityHistoryFile", "SeasonalityHistoryFile", "Inputs");
+		_pMinimumSeasonalSamples = Param(nameof(MinimumSeasonalSamples), 2).SetGreaterThanZero();
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Donchian Period.</summary>
+	public int DonchianPeriod
+	{
+		get => _pDonchianPeriod.Value;
+		set => _pDonchianPeriod.Value = value;
+	}
+
+	/// <summary>Seasonal Threshold.</summary>
+	public decimal SeasonalThreshold
+	{
+		get => _pSeasonalThreshold.Value;
+		set => _pSeasonalThreshold.Value = value;
+	}
+
+	/// <summary>Seasonal Data Count.</summary>
+	public int SeasonalDataCount
+	{
+		get => _pSeasonalDataCount.Value;
+		set => _pSeasonalDataCount.Value = value;
+	}
+
+	/// <summary>Signal Cooldown Bars.</summary>
+	public int SignalCooldownBars
+	{
+		get => _pSignalCooldownBars.Value;
+		set => _pSignalCooldownBars.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
+
+	/// <summary>Seasonality History File.</summary>
+	public string SeasonalityHistoryFile
+	{
+		get => _pSeasonalityHistoryFile.Value;
+		set => _pSeasonalityHistoryFile.Value = value;
+	}
+
+	/// <summary>Minimum Seasonal Samples.</summary>
+	public int MinimumSeasonalSamples
+	{
+		get => _pMinimumSeasonalSamples.Value;
+		set => _pMinimumSeasonalSamples.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
+		ResetState();
+	}
 
-		_seasonalStrength = 0;
-		_previousUpperBand = null;
-		_previousLowerBand = null;
-		_previousMiddleBand = null;
-		_previousClosePrice = null;
-		_cooldownRemaining = 0;
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_cooldown = 0;
+		_previousHigh = _previousLow = null;
+		_seasons.Clear();
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		// Create Donchian Channel indicator
-		_donchian = new DonchianChannels
-		{
-			Length = DonchianPeriod
-		};
-
-		// Create subscription and bind indicator
+		ResetState();
+		LoadSeasons();
+		_high = new Highest { Length = DonchianPeriod };
+		_low = new Lowest { Length = DonchianPeriod };
 		var subscription = SubscribeCandles(CandleType);
-		
-		subscription
-			.BindEx(_donchian, ProcessCandle)
-			.Start();
-
-		// Setup chart visualization if available
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(2m, UnitTypes.Percent), new Unit(2m, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quotes = new Subscription(DataType.Level1, Security);
+			quotes.MarketData.BuildField = field;
+			SubscribeLevel1(quotes).Start();
+		}
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _donchian);
 			DrawOwnTrades(area);
+			Plot(area, _high);
+			Plot(area, _low);
 		}
-		
-		// Setup position protection
-		StartProtection(
-			new Unit(2, UnitTypes.Percent), 
-			new Unit(2, UnitTypes.Percent)
-		);
 	}
-	
-	private void ProcessCandle(ICandleMessage candle, IIndicatorValue donchianValue)
+
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		// Skip unfinished candles
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		if (_cooldownRemaining > 0)
-			_cooldownRemaining--;
-
-		var donchianTyped = (DonchianChannelsValue)donchianValue;
-
-		if (donchianTyped.UpperBand is not decimal upperBand ||
-			donchianTyped.LowerBand is not decimal lowerBand ||
-			donchianTyped.Middle is not decimal middleBand)
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
 		{
-			return;
-		}
-
-		// Calculate seasonal strength for current month
-		UpdateSeasonalStrength(candle.OpenTime);
-
-		if (_previousUpperBand is null || _previousLowerBand is null || _previousMiddleBand is null || _previousClosePrice is null)
-		{
-			_previousUpperBand = upperBand;
-			_previousLowerBand = lowerBand;
-			_previousMiddleBand = middleBand;
-			_previousClosePrice = candle.ClosePrice;
-			return;
-		}
-		
-		if (!IsFormedAndOnlineAndAllowTrading())
-		{
-			_previousUpperBand = upperBand;
-			_previousLowerBand = lowerBand;
-			_previousMiddleBand = middleBand;
-			_previousClosePrice = candle.ClosePrice;
-			return;
-		}
-
-		var previousUpperBand = _previousUpperBand.Value;
-		var previousLowerBand = _previousLowerBand.Value;
-		var previousMiddleBand = _previousMiddleBand.Value;
-		var previousClosePrice = _previousClosePrice.Value;
-			
-		// Trading logic
-		// Donchian channels include the current bar, so the breakout must be checked against the previous channel.
-		if (Position > 0 && candle.ClosePrice < previousMiddleBand)
-		{
-			SellMarket(Position);
-			_cooldownRemaining = SignalCooldownBars;
-		}
-		else if (Position < 0 && candle.ClosePrice > previousMiddleBand)
-		{
-			BuyMarket(-Position);
-			_cooldownRemaining = SignalCooldownBars;
-		}
-		else if (_cooldownRemaining == 0 &&
-			previousClosePrice <= previousUpperBand &&
-			candle.ClosePrice > previousUpperBand &&
-			_seasonalStrength > SeasonalThreshold &&
-			Position <= 0)
-		{
-			BuyMarket(Volume + (Position < 0 ? -Position : 0m));
-			_cooldownRemaining = SignalCooldownBars;
-		}
-		else if (_cooldownRemaining == 0 &&
-			previousClosePrice >= previousLowerBand &&
-			candle.ClosePrice < previousLowerBand &&
-			_seasonalStrength < -SeasonalThreshold &&
-			Position >= 0)
-		{
-			SellMarket(Volume + (Position > 0 ? Position : 0m));
-			_cooldownRemaining = SignalCooldownBars;
-		}
-
-		_previousUpperBand = upperBand;
-		_previousLowerBand = lowerBand;
-		_previousMiddleBand = middleBand;
-		_previousClosePrice = candle.ClosePrice;
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
 	}
-	
-	private void UpdateSeasonalStrength(DateTimeOffset time)
+
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
 	{
-		// Get current month
-		Months currentMonth = (Months)time.Month;
-		
-		// Get historical return for this month
-		_seasonalStrength = _monthlyReturns[currentMonth];
-		
-		// Log seasonal information at the beginning of each month
-		if (time.Day == 1)
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		var high = NumberValue(_high, candle.HighPrice, candle.OpenTime);
+		var low = NumberValue(_low, candle.LowPrice, candle.OpenTime);
+		var previousHigh = _previousHigh;
+		var previousLow = _previousLow;
+		if (_high.IsFormed && _low.IsFormed)
 		{
-			LogInfo($"Monthly Seasonal Data: {currentMonth} has historical strength of {_seasonalStrength:F2} over {SeasonalDataCount} years");
+			_previousHigh = high;
+			_previousLow = low;
+		}
+		if (previousHigh is not decimal upper || previousLow is not decimal lower)
+			return;
+		var currentMonth = new DateTime(candle.OpenTime.Year, candle.OpenTime.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+		var history = _seasons.Where(r => r.month.Month == currentMonth.Month
+			&& r.month.Year < currentMonth.Year && r.month.Year >= currentMonth.Year - SeasonalDataCount).ToArray();
+		var strength = history.Length >= MinimumSeasonalSamples ? history.Average(r => r.change) : 0m;
+		TradeSignals(history.Length >= MinimumSeasonalSamples && strength > SeasonalThreshold && candle.ClosePrice > upper,
+			history.Length >= MinimumSeasonalSamples && strength < -SeasonalThreshold && candle.ClosePrice < lower,
+			candle.ClosePrice < (upper + lower) / 2m, candle.ClosePrice > (upper + lower) / 2m);
+	}
+
+	private void TradeSignals(bool buy, bool sell, bool closeLong, bool closeShort)
+	{
+		var cooling = _cooldown > 0;
+		if (cooling)
+			_cooldown--;
+		if (!CanTrade)
+			return;
+		var side = buy ? 1 : sell ? -1 : 0;
+		if (Position != 0m)
+		{
+			if (Position > 0m ? closeLong : closeShort)
+			{
+				ApplyTarget(0m);
+				_cooldown = SignalCooldownBars;
+			}
+		}
+		else if (!cooling && side != 0)
+		{
+			ApplyTarget(side * Volume);
+			_cooldown = SignalCooldownBars;
 		}
 	}
-	
-	/// <summary>
-	/// Enumeration for months of the year.
-	/// </summary>
-	private enum Months
+
+	private void LoadSeasons()
 	{
-		January = 1,
-		February,
-		March,
-		April,
-		May,
-		June,
-		July,
-		August,
-		September,
-		October,
-		November,
-		December
+		if (string.IsNullOrWhiteSpace(SeasonalityHistoryFile) || !File.Exists(SeasonalityHistoryFile) || MinimumSeasonalSamples < 1)
+			throw new InvalidOperationException("SeasonalityHistoryFile and a positive MinimumSeasonalSamples are required.");
+		var lines = File.ReadAllLines(SeasonalityHistoryFile);
+		if (lines.Length < 2 || lines[0].Trim() != "SecurityId,Month,Open,Close")
+			throw new InvalidOperationException("SeasonalityHistoryFile requires SecurityId,Month,Open,Close.");
+		var keys = new HashSet<(string, DateTime)>();
+		foreach (var line in lines.Skip(1))
+		{
+			var row = line.Split(',').Select(v => v.Trim()).ToArray();
+			if (row.Length != 4 || !DateTime.TryParseExact(row[1], "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out var month)
+				|| !decimal.TryParse(row[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var open)
+				|| !decimal.TryParse(row[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var close)
+				|| open <= 0m || close <= 0m || string.IsNullOrWhiteSpace(row[0]) || !keys.Add((row[0].ToUpperInvariant(), month)))
+				throw new InvalidOperationException("SeasonalityHistoryFile contains an invalid or duplicate monthly observation.");
+			if (string.Equals(row[0], Security.Id, StringComparison.OrdinalIgnoreCase))
+				_seasons.Add((DateTime.SpecifyKind(month, DateTimeKind.Utc), (close / open - 1m) * 100m));
+		}
 	}
+
 }

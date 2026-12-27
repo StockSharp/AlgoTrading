@@ -3,20 +3,34 @@
 
 价格跌破下轨或每月第一天买入固定美元金额，在设定日期平掉所有仓位。
 
-### C# / Python 的精确交易规则
+此表是 C# 与 Python 共用的可执行参数契约。保留已公布的数值默认值；原说明未给出的值是明确的实现选择。以下规则明确有歧义的计算和执行时机。
 
-默认：`InvestmentAmount=200` **计价货币单位**、`OpenDate=DateTime.MinValue`、`CloseDate=DateTime.MaxValue`、`StrategyMode=Combined`、`BollingerPeriod=20`、`BollingerMultiplier=2`、`CandleType=5分钟`。在**已完成K线**上，布林下轨为 SMA20 减去两个标准差。Bollinger 买入条件：上一根 `Close >= 当时下轨`，当前 `Close < 当前下轨`。Monthly 条件为**每月最多买一次**，选择指标预热后的首个有效已完成K线。模式 `Bollinger` 仅突破买入、`Monthly` 每月买入、`Combined` 任一条件买入（同根只下单一次）。在 `OpenDate <= 日期 < CloseDate` 内，数量 `floor((InvestmentAmount / Close) / VolumeStep) × VolumeStep`，遵守最小/最大下单量。仅累积**多仓**，不做空。到 CloseDate 的首个有效交易K线卖出**全部实际剩余仓位**，之后不再买入。无止损、空头或 EMA 交叉信号，滑点可能影响成交金额。原README未给出数值默认值，以上是明确采用的实现配置。
+## 计算与执行规则
 
+指标仅在 K 线完成后更新。信号订单数量为目标数量与实际成交仓位的完整差额，并等待上一订单结束。C# 与 Python 实现相同规则。
 
+预算假定证券以预算货币报价。数量按证券步长向下取整并检查限额。市价成交可能改变实际金额。短期历史或不可达到的获利阈值不能证明默认退出行为。
 
-## 参数
-- `InvestmentAmount` - 每次投入金额
-- `OpenDate` - 开始买入日期
-- `CloseDate` - 平仓日期
-- `StrategyMode` - BB 均值回归、每月 DCA 或两者结合
-- `BollingerPeriod` - 布林带周期
-- `BollingerMultiplier` - 标准差倍数
-- `CandleType` - 布林带计算的时间框
+```text
+M = SMA(Close,BollingerPeriod); L = M-BollingerMultiplier*populationSD(Close)
+dates: OpenDate.Date <= candle.OpenTime.Date < CloseDate.Date
+Bollinger signal: previousClose >= previousL and Close < L
+monthly signal: first eligible formed finished candle in each new UTC calendar month
+StrategyMode=Bollinger/Monthly/Combined selects the signals; simultaneous signals make one order
+each signal buys floor(min(InvestmentAmount/Close,MaxVolume)/VolumeStep)*VolumeStep
+quantities below MinVolume are skipped; all purchases add to the actual long
+at/after CloseDate, sell the full remaining long once
+decimal arithmetic preserves exact volume-step multiples in both languages
+```
 
-## 指标
-- 布林带
+## 参数及默认值
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `5 Minutes` |
+| `InvestmentAmount` | `200` |
+| `OpenDate` | `DateTime.MinValue` |
+| `CloseDate` | `DateTime.MaxValue` |
+| `StrategyMode` | `"Combined"` |
+| `BollingerPeriod` | `20` |
+| `BollingerMultiplier` | `2` |

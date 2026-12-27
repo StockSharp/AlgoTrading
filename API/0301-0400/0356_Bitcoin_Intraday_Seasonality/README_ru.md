@@ -1,30 +1,34 @@
-# Стратегия Bitcoin Intraday Seasonality
+# Bitcoin Intraday Seasonality
+
 [English](README.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Стратегия, которая покупает биткоин в заранее определённые часы в течение суток.
+Стратегия торгует по приведённым ниже правилам завершённых свечей в C# и Python.
 
-Тестирование показывает среднегодовую доходность около 45%. Лучше всего работает на крипторынке.
+## Торговые правила
 
-Система анализирует часовые свечи. В выбранные по UTC часы она удерживает длинную позицию, размер которой равен стоимости портфеля. В остальное время позиция закрывается. Приказы меньше минимального USD значения игнорируются.
+C, O, H, L и V — закрытие, открытие, максимум, минимум и объём завершённой свечи. L_entry / S_entry обозначают вход в длинную / короткую позицию; X_L / X_S — полное закрытие соответствующей позиции. E — фактическая средняя цена входа.
 
-## Детали
+```text
+hour=UTC hour immediately after the completed candle close
+budget=max(Portfolio.CurrentValue,0)
+target=floor(budget/C/VolumeStep)*VolumeStep if hour in HoursLong else 0
 
-- **Условия входа**: длинная позиция в указанные часы UTC.
-- **Длинные/короткие**: только длинные.
-- **Условия выхода**: выход вне указанных часов.
-- **Стопы**: нет.
-- **Значения по умолчанию**:
-  - `HoursLong` = [0, 1, 2, 3]
-  - `MinTradeUsd` = 200
-  - `CandleType` = TimeSpan.FromHours(1)
-- **Фильтры**:
-  - Категория: Сезонность
-  - Направление: Long
-  - Индикаторы: Нет
-  - Стопы: Нет
-  - Сложность: Базовая
-  - Таймфрейм: Внутридневной (1ч)
-  - Сезонность: Да
-  - Нейросети: Нет
-  - Дивергенция: Нет
-  - Уровень риска: Средний
+L_entry: target-position > 0 AND abs(target-position)*C >= MinTradeUsd
+S_entry: none
+X_L: target = 0; full liquidation bypasses MinTradeUsd
+X_S: none
+```
+
+HoursLong задаёт часы UTC для каждого торгового дня. Решение относится к часу сразу после фактического закрытия свечи; фильтров дня недели и первой недели нет. Объём округляется к шагу инструмента; полное закрытие допускается и ниже MinTradeUsd. Базой капитала служит Portfolio.CurrentValue.
+
+## Параметры по умолчанию
+
+| Параметр | Значение |
+|---|---|
+| `HoursLong` | `new[] { 0, 1, 2, 3 }` |
+| `MinTradeUsd` | `200m` |
+| `CandleType` | `TimeSpan.FromHours(1).TimeFrame()` |
+
+## Исходный код
+
+[C#](CS/BitcoinIntradaySeasonalityStrategy.cs) | [Python](PY/bitcoin_intraday_seasonality_strategy.py)

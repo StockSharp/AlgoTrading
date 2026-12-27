@@ -1,34 +1,51 @@
-# Estratégia de Rompimento de Inclinação VWAP
+# VWAP Slope Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-A estratégia de Rompimento de Inclinação VWAP observa a taxa de variação do VWAP. Uma inclinação incomumente acentuada sugere que uma nova tendência está se formando.
+Negocia rompimentos estatísticos de VWAP; as fórmulas definem a direção e as saídas.
 
-Os testes indicam um retorno anual médio de aproximadamente 133%. Funciona melhor no mercado de criptomoedas.
+## Regras de negociação
 
-As entradas ocorrem quando a inclinação excede seu nível típico em um múltiplo do desvio padrão, realizando operações na direção da aceleração com um stop protetor.
+C, O, H, L e V são fechamento, abertura, máxima, mínima e volume da vela concluída. L / S abrem compras / vendas; X_L / X_S encerram toda a posição correspondente. E é o preço médio real de entrada.
 
-Atrai traders ativos que buscam exposição antecipada à tendência. As posições são encerradas quando a inclinação retorna às leituras normais. `LookbackPeriod` padrão = 20.
+Somente novas velas concluídas são processadas. Os indicadores e toda a janela estatística devem estar formados; a entrada exige desvio diferente de zero. A estatística inclui a amostra atual e usa desvio padrão populacional.
 
-## Detalhes
+```text
+n = LookbackPeriod
+k = DeviationMultiplier
+I[t] = Σ((H+L+C)/3 × V) / ΣV
+x[t] = I[t] - I[t−1]
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
 
-- **Critérios de entrada**: O indicador supera a média pelo multiplicador de desvio.
-- **Comprado/Vendido**: Ambos os direções.
-- **Critérios de saída**: O indicador reverte para a média.
-- **Stops**: Sim.
-- **Valores padrão**:
-  - `LookbackPeriod` = 20
-  - `DeviationMultiplier` = 2m
-  - `StopLossPercent` = 2m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **Filtros**:
-  - Categoria: Rompimento
-  - Direção: Ambos
-  - Indicadores: VWAP
-  - Stops: Sim
-  - Complexidade: Intermediário
-  - Período: Curto prazo
-  - Sazonalidade: Não
-  - Redes neurais: Não
-  - Divergência: Não
-  - Nível de risco: Médio
+L: x > 0 ∧ x > B+
+S: x < 0 ∧ x < B−
+X_L: x ≤ μ
+X_S: x ≥ μ
+```
 
+n e k são os parâmetros de janela e multiplicador abaixo.
+
+VWAP acumula preço típico × volume desde a inicialização, sem reinício diário. Com volume acumulado zero, o valor não está formado.
+
+A entrada exige posição zerada e permissão de negociação. Cada ordem a mercado ajusta a posição efetivamente executada para +Volume, -Volume ou zero; uma ordem pendente impede novo envio.
+
+Após uma ordem de sinal, CooldownBars bloqueia novas entradas por esse número de amostras formadas seguintes. As saídas por sinal e a proteção nativa continuam ativas na pausa.
+
+O stop nativo local usa o preço real executado e o percentual indicado abaixo. Monitora bid/ask e encerra toda a posição a mercado; o preço de execução pode diferir do gatilho. Não há alvo de lucro. `StopLossPercent`.
+
+## Parâmetros padrão
+
+```text
+LookbackPeriod = 20
+DeviationMultiplier = 2
+StopLossPercent = 2
+CooldownBars = 2400
+CandleType = 5 min
+```
+
+## Código-fonte
+
+[C#](CS/VwapSlopeBreakoutStrategy.cs) | [Python](PY/vwap_slope_breakout_strategy.py)

@@ -1,34 +1,52 @@
-# Estrategia de Keltner Kalman Filter
+# Keltner Kalman Filter
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-La estrategia **Keltner Kalman Filter** se basa en la combinación de los Canales Keltner con un Kalman Filter para identificar tendencias y oportunidades de trading.
+La estrategia aplica las siguientes reglas de velas terminadas tanto en C# como en Python.
 
-Las pruebas indican un rendimiento anual promedio de aproximadamente el 73%. Funciona mejor en el mercado de criptomonedas.
+## Reglas de negociación
 
-Las señales se activan cuando Keltner confirma entradas filtradas en datos intradía (15m). Este método es adecuado para operadores activos.
+C, O, H, L y V son el cierre, apertura, máximo, mínimo y volumen de la vela terminada. L_entry / S_entry abren largos / cortos; X_L / X_S cierran toda la posición correspondiente. E es el precio medio real de entrada.
 
-Los stops se basan en múltiplos de ATR y factores como EmaPeriod, AtrPeriod. Ajuste estos valores predeterminados para equilibrar el riesgo y la recompensa.
+Solo se procesan velas nuevas terminadas. Deben formarse todos los indicadores y ventanas estadísticas secundarias. SMA y SD incluyen la muestra actual; SD es la desviación estándar poblacional. Se ignoran velas repetidas o antiguas.
 
-## Detalles
-- **Criterios de entrada**: ver implementación para condiciones de indicadores.
-- **Largo/Corto**: Ambos direcciones.
-- **Criterios de salida**: señal opuesta o lógica de stop.
-- **Stops**: Sí, usando cálculos basados en indicadores.
-- **Valores predeterminados**:
-  - `EmaPeriod = 20`
-  - `AtrPeriod = 14`
-  - `AtrMultiplier = 2.0m`
-  - `KalmanProcessNoise = 0.01m`
-  - `KalmanMeasurementNoise = 0.1m`
-  - `CandleType = TimeSpan.FromMinutes(15).TimeFrame()`
-- **Filtros**:
-  - Categoría: Seguimiento de tendencia
-  - Dirección: Ambos
-  - Indicadores: Keltner
-  - Stops: Sí
-  - Complejidad: Intermedio
-  - Marco temporal: Intradía (15m)
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Medio
+```text
+p = EMA(C,EmaPeriod); a=ATR(AtrPeriod)
+x = scalar Kalman(C,KalmanProcessNoise,KalmanMeasurementNoise)
+slope = OLS(x[t-9..t])
+
+L_entry: C > p+AtrMultiplier*a AND slope > 0
+S_entry: C < p-AtrMultiplier*a AND slope < 0
+X_L: C <= p OR slope <= 0
+X_S: C >= p OR slope >= 0
+```
+
+```text
+x[0]=C[0]; P[0]=1
+Ppred=P+Q; gain=Ppred/(Ppred+R)
+x=x+gain*(C-x); P=(1-gain)*Ppred
+```
+
+Las nuevas entradas requieren posición nula. Con una posición abierta se prioriza la salida. Una orden de mercado ajusta la posición ejecutada a +Volume, -Volume o cero; una orden pendiente bloquea otra solicitud.
+
+La protección nativa local usa precios reales ejecutados, vigila bid/ask y cierra toda la posición a mercado. SL y TP se expresan abajo en porcentajes; sin TP no hay objetivo de beneficio.
+
+```text
+SL = 2 %
+TP = 2 %
+```
+
+## Parámetros predeterminados
+
+| Parámetro | Valor |
+|---|---|
+| `EmaPeriod` | `20` |
+| `AtrPeriod` | `14` |
+| `AtrMultiplier` | `2.0m` |
+| `KalmanProcessNoise` | `0.01m` |
+| `KalmanMeasurementNoise` | `0.1m` |
+| `CandleType` | `TimeSpan.FromMinutes(15).TimeFrame()` |
+
+## Código fuente
+
+[C#](CS/KeltnerKalmanStrategy.cs) | [Python](PY/keltner_kalman_strategy.py)

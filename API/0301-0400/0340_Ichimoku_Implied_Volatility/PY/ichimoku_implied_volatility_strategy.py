@@ -1,202 +1,244 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan, Math
-from System.Collections.Generic import Queue
-from StockSharp.Messages import DataType, CandleStates, Unit, UnitTypes
-from StockSharp.Algo.Indicators import Ichimoku
+from System import DateTimeKind, DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from System.Globalization import CultureInfo, DateTimeStyles, NumberStyles
+from System.IO import File
+from StockSharp.Algo.Indicators import *
 from StockSharp.Algo.Strategies import Strategy
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, Unit, UnitTypes
+from indicator_extensions import process_candle, process_float, to_decimal
 
 
 class ichimoku_implied_volatility_strategy(Strategy):
-    """
-    Ichimoku with Implied Volatility strategy.
-    """
-
     def __init__(self):
         super(ichimoku_implied_volatility_strategy, self).__init__()
-
-        self._tenkan_period = self.Param("TenkanPeriod", 9) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Tenkan-Sen Period", "Tenkan-Sen (Conversion Line) period", "Ichimoku Settings")
-
-        self._kijun_period = self.Param("KijunPeriod", 26) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Kijun-Sen Period", "Kijun-Sen (Base Line) period", "Ichimoku Settings")
-
-        self._senkou_span_b_period = self.Param("SenkouSpanBPeriod", 52) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Senkou Span B Period", "Senkou Span B (2nd Leading Span) period", "Ichimoku Settings")
-
-        self._iv_period = self.Param("IVPeriod", 20) \
-            .SetGreaterThanZero() \
-            .SetDisplay("IV Period", "Implied Volatility averaging period", "Volatility Settings")
-
-        self._cooldown_bars = self.Param("CooldownBars", 24) \
-            .SetNotNegative() \
-            .SetDisplay("Cooldown Bars", "Closed candles to wait before another position change", "General")
-
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(15))) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-
-        self._iv_history = []
-        self._avg_iv = 0.0
-        self._iv_sum = 0.0
-        self._current_iv = 0.0
-        self._prev_price = 0.0
-        self._prev_above_kumo = False
-        self._prev_tenkan_above_kijun = False
-        self._cooldown_remaining = 0
+        self._pTenkanPeriod = self.Param("TenkanPeriod", 9).SetDisplay("Tenkan Period", "Tenkan Period", "Strategy")
+        self._pKijunPeriod = self.Param("KijunPeriod", 26).SetDisplay("Kijun Period", "Kijun Period", "Strategy")
+        self._pSenkouSpanBPeriod = self.Param("SenkouSpanBPeriod", 52).SetDisplay("Senkou Span BPeriod", "Senkou Span BPeriod", "Strategy")
+        self._pIVPeriod = self.Param("IVPeriod", 20).SetDisplay("IVPeriod", "IVPeriod", "Strategy")
+        self._pCooldownBars = self.Param("CooldownBars", 24).SetDisplay("Cooldown Bars", "Cooldown Bars", "Strategy")
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(15))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._pSignalHistoryFile = self.Param("SignalHistoryFile", None).SetDisplay("Signal History File", "Signal History File", "Strategy")
+        self._pSignalMaxAge = self.Param("SignalMaxAge", TimeSpan.FromDays(1)).SetDisplay("Signal Max Age", "Signal Max Age", "Strategy")
+        self.OrderRegistering += self._record_pending
+        self._reset_state()
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def TenkanPeriod(self):
+        return int(self._pTenkanPeriod.Value)
+
+    @TenkanPeriod.setter
+    def TenkanPeriod(self, value):
+        self._pTenkanPeriod.Value = value
+
+    @property
+    def KijunPeriod(self):
+        return int(self._pKijunPeriod.Value)
+
+    @KijunPeriod.setter
+    def KijunPeriod(self, value):
+        self._pKijunPeriod.Value = value
+
+    @property
+    def SenkouSpanBPeriod(self):
+        return int(self._pSenkouSpanBPeriod.Value)
+
+    @SenkouSpanBPeriod.setter
+    def SenkouSpanBPeriod(self, value):
+        self._pSenkouSpanBPeriod.Value = value
+
+    @property
+    def IVPeriod(self):
+        return int(self._pIVPeriod.Value)
+
+    @IVPeriod.setter
+    def IVPeriod(self, value):
+        self._pIVPeriod.Value = value
+
+    @property
+    def CooldownBars(self):
+        return int(self._pCooldownBars.Value)
+
+    @CooldownBars.setter
+    def CooldownBars(self, value):
+        self._pCooldownBars.Value = value
+
+    @property
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    @property
+    def SignalHistoryFile(self):
+        return self._pSignalHistoryFile.Value
+
+    @SignalHistoryFile.setter
+    def SignalHistoryFile(self, value):
+        self._pSignalHistoryFile.Value = value
+
+    @property
+    def SignalMaxAge(self):
+        return self._pSignalMaxAge.Value
+
+    @SignalMaxAge.setter
+    def SignalMaxAge(self, value):
+        self._pSignalMaxAge.Value = value
 
     def GetWorkingSecurities(self):
-        return [(self.Security, self.candle_type)]
+        if self.Security is None:
+            return []
+        return [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._cooldown = 0
+        self._observations = []
+        self._observation_index = -1
+        self._previous_bull = self._previous_bear = False
 
     def OnReseted(self):
         super(ichimoku_implied_volatility_strategy, self).OnReseted()
-        self._iv_history = []
-        self._prev_above_kumo = False
-        self._prev_tenkan_above_kijun = False
-        self._prev_price = 0.0
-        self._avg_iv = 0.0
-        self._iv_sum = 0.0
-        self._current_iv = 0.0
-        self._cooldown_remaining = 0
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(ichimoku_implied_volatility_strategy, self).OnStarted2(time)
-
-        ichimoku = Ichimoku()
-        ichimoku.Tenkan.Length = int(self._tenkan_period.Value)
-        ichimoku.Kijun.Length = int(self._kijun_period.Value)
-        ichimoku.SenkouB.Length = int(self._senkou_span_b_period.Value)
-
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.BindEx(ichimoku, self.ProcessCandle).Start()
-
+        self._reset_state()
+        self._load_observations()
+        self._cloud = Ichimoku()
+        self._cloud.Tenkan.Length = self.TenkanPeriod
+        self._cloud.Kijun.Length = self.KijunPeriod
+        self._cloud.SenkouB.Length = self.SenkouSpanBPeriod
+        self._iv_mean = SimpleMovingAverage()
+        self._iv_mean.Length = self.IVPeriod
+        subscription = self.SubscribeCandles(self.CandleType)
+        subscription.Bind(self._process_candle).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, ichimoku)
             self.DrawOwnTrades(area)
+            self._plot(area, self._cloud)
+            self._plot(self.CreateChartArea(), self._iv_mean)
 
-        self.StartProtection(
-            Unit(0),
-            Unit(0)
-        )
+    def _plot(self, area, indicator):
+        element = self.DrawIndicator(area, indicator)
 
-    def ProcessCandle(self, candle, ichimoku_value):
-        if candle.State != CandleStates.Finished:
+        def draw(_, value):
+            data = area.Chart.CreateData()
+            data.Group(value.Time).Add(element, value)
+            area.Chart.Draw(data)
+
+        indicator.Changed += draw
+
+    def _record_pending(self, order):
+        self._pending_order = order
+
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _number_value(self, indicator, number, time):
+        value = process_float(indicator, number, time, True)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-
-        if not self.IsFormedAndOnlineAndAllowTrading():
+        self._last_time = candle.OpenTime
+        cloud = process_candle(self._cloud,candle)
+        row = self._read_observation(candle.OpenTime)
+        if row is None:
+            self._trade_signals(False,False,True,True)
             return
-
-        tenkan_val = ichimoku_value.Tenkan
-        if tenkan_val is None:
+        mean = self._number_value(self._iv_mean,row[0],candle.OpenTime)
+        if not self._cloud.IsFormed or not self._iv_mean.IsFormed or cloud.Tenkan is None or cloud.Kijun is None or cloud.SenkouA is None or cloud.SenkouB is None:
             return
-        tenkan = float(tenkan_val)
+        tenkan,kijun = float(cloud.Tenkan),float(cloud.Kijun)
+        high,low = max(float(cloud.SenkouA),float(cloud.SenkouB)),min(float(cloud.SenkouA),float(cloud.SenkouB))
+        price = float(candle.ClosePrice)
+        bull = price > high and tenkan > kijun and row[0] > mean
+        bear = price < low and tenkan < kijun and row[0] > mean
+        buy,sell = bull and not self._previous_bull,bear and not self._previous_bear
+        self._previous_bull,self._previous_bear = bull,bear
+        self._trade_signals(buy,sell,price <= high or price < kijun,price >= low or price > kijun)
 
-        kijun_val = ichimoku_value.Kijun
-        if kijun_val is None:
+    def _trade_signals(self,buy,sell,close_long,close_short):
+        cooling = self._cooldown > 0
+        if cooling:
+            self._cooldown -= 1
+        if not self._can_trade:
             return
-        kijun = float(kijun_val)
-
-        senkou_a_val = ichimoku_value.SenkouA
-        if senkou_a_val is None:
+        side = 1 if buy else -1 if sell else 0
+        position = float(self.Position)
+        if not cooling and side != 0 and (position > 0)-(position < 0) != side:
+            self._apply_target(self.Volume if side > 0 else Decimal.Negate(self.Volume))
+            self._cooldown = self.CooldownBars
             return
-        senkou_a = float(senkou_a_val)
+        if position != 0:
+            if close_long if position > 0 else close_short:
+                self._apply_target(0)
+                self._cooldown = self.CooldownBars
+        elif not cooling and side != 0:
+            self._apply_target(self.Volume if side > 0 else Decimal.Negate(self.Volume))
+            self._cooldown = self.CooldownBars
 
-        senkou_b_val = ichimoku_value.SenkouB
-        if senkou_b_val is None:
-            return
-        senkou_b = float(senkou_b_val)
+    def _load_observations(self):
+        if not self.SignalHistoryFile or not File.Exists(self.SignalHistoryFile) or self.SignalMaxAge <= TimeSpan.Zero:
+            raise InvalidOperationException("SignalHistoryFile and a positive SignalMaxAge are required.")
+        lines = list(File.ReadAllLines(self.SignalHistoryFile))
+        if len(lines) < 2 or lines[0].strip() != "PublishedAt,SecurityId,ImpliedVolatility":
+            raise InvalidOperationException("SignalHistoryFile has an invalid header or contains no observations.")
+        keys = set()
+        for line in lines[1:]:
+            cells = [cell.strip() for cell in line.split(",")]
+            if len(cells) != 3:
+                raise InvalidOperationException("SignalHistoryFile contains an invalid row.")
+            try:
+                published = DateTime.ParseExact(cells[0],"O",CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind)
+                values = [float(Decimal.Parse(cell,NumberStyles.Float,CultureInfo.InvariantCulture)) for cell in cells[2:]]
+            except:
+                raise InvalidOperationException("SignalHistoryFile contains an invalid UTC publication or numeric factor.")
+            key = (published.Ticks,cells[1].upper())
+            if published.Kind != DateTimeKind.Utc or not cells[1] or key in keys:
+                raise InvalidOperationException("SignalHistoryFile contains an invalid UTC publication or duplicate observation.")
+            keys.add(key)
+            if values[0] <= 0:
+                raise InvalidOperationException("SignalHistoryFile contains an out-of-range factor.")
+            if cells[1].upper() == self.Security.Id.upper():
+                self._observations.append((published,values))
+        self._observations.sort(key=lambda row:row[0].Ticks)
 
-        kumo_top = max(senkou_a, senkou_b)
-        kumo_bottom = min(senkou_a, senkou_b)
-        close = float(candle.ClosePrice)
-        price_above_kumo = close > kumo_top
-        price_below_kumo = close < kumo_bottom
-
-        tenkan_above_kijun = tenkan > kijun
-
-        self.UpdateImpliedVolatility(candle)
-
-        iv_higher = self._current_iv > self._avg_iv
-
-        if self._cooldown_remaining > 0:
-            self._cooldown_remaining -= 1
-
-        iv_period = int(self._iv_period.Value)
-        cooldown = int(self._cooldown_bars.Value)
-
-        if self._prev_price == 0.0:
-            self._prev_price = close
-            self._prev_above_kumo = price_above_kumo
-            self._prev_tenkan_above_kijun = tenkan_above_kijun
-            return
-
-        bullish_setup = price_above_kumo and tenkan_above_kijun and iv_higher
-        bearish_setup = price_below_kumo and (not tenkan_above_kijun) and iv_higher
-        bullish_transition = bullish_setup and ((not self._prev_above_kumo) or (not self._prev_tenkan_above_kijun))
-        bearish_transition = bearish_setup and (self._prev_above_kumo or self._prev_tenkan_above_kijun)
-
-        if self._cooldown_remaining == 0 and bullish_transition and self.Position <= 0:
-            vol = self.Volume
-            if self.Position < 0:
-                vol = self.Volume + Math.Abs(self.Position)
-            self.BuyMarket(vol)
-            self._cooldown_remaining = cooldown
-        elif self._cooldown_remaining == 0 and bearish_transition and self.Position >= 0:
-            vol = self.Volume
-            if self.Position > 0:
-                vol = self.Volume + Math.Abs(self.Position)
-            self.SellMarket(vol)
-            self._cooldown_remaining = cooldown
-
-        if self.Position > 0 and not price_above_kumo:
-            self.SellMarket(Math.Abs(self.Position))
-            self._cooldown_remaining = cooldown
-        elif self.Position < 0 and not price_below_kumo:
-            self.BuyMarket(Math.Abs(self.Position))
-            self._cooldown_remaining = cooldown
-
-        self.ApplyKijunAsStop(candle.ClosePrice, kijun)
-
-        self._prev_price = close
-        self._prev_above_kumo = price_above_kumo
-        self._prev_tenkan_above_kijun = tenkan_above_kijun
-
-    def UpdateImpliedVolatility(self, candle):
-        iv = float((candle.HighPrice - candle.LowPrice) / candle.OpenPrice * 100)
-
-        self._current_iv = iv
-        self._iv_history.append(iv)
-        self._iv_sum += iv
-
-        iv_period = int(self._iv_period.Value)
-        if len(self._iv_history) > iv_period:
-            self._iv_sum -= self._iv_history.pop(0)
-
-        if len(self._iv_history) > 0:
-            self._avg_iv = self._iv_sum / len(self._iv_history)
-        else:
-            self._avg_iv = 0.0
-
-        self.LogInfo("IV: {0}, Avg IV: {1}".format(iv, self._avg_iv))
-
-    def ApplyKijunAsStop(self, price, kijun):
-        if self.Position > 0 and float(price) < kijun:
-            self.SellMarket(Math.Abs(self.Position))
-        elif self.Position < 0 and float(price) > kijun:
-            self.BuyMarket(Math.Abs(self.Position))
+    def _read_observation(self,time):
+        while self._observation_index+1 < len(self._observations) and self._observations[self._observation_index+1][0] <= time:
+            self._observation_index += 1
+        if self._observation_index < 0:
+            return None
+        row = self._observations[self._observation_index]
+        return row[1] if time-row[0] <= self.SignalMaxAge else None
 
     def CreateClone(self):
         return ichimoku_implied_volatility_strategy()

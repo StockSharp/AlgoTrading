@@ -1,14 +1,33 @@
 # Momentum-Stil-Rotations-Strategie
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Diese Python-Strategie rotiert zwischen einer Reihe von Faktor-ETFs und einem breiten Markt-ETF. Am Ende jedes Monats werden die ETFs nach ihrer kumulierten Drei-Monats-Rendite gerankt. Das Portfolio investiert dann vollständig in den bestplatzierten Fonds für den folgenden Monat, um mittelfristiges Momentum zu nutzen.
+## Handelsregeln
 
-Der Ansatz hält stets einen einzigen ETF und bewertet ihn monatlich neu. Tageskerzen werden für Berechnungen verwendet und alle Neugewichtungsgeschäfte werden zum Marktpreis ausgeführt.
+Capital wird gleichmäßig auf die gewählten Spitzenwerte verteilt, alle anderen Ziele sind null. Nur Long-Positionen; die planmäßige Rangfolge ersetzt die bisherige Auswahl, ohne separaten Stopp oder Gewinnziel.
 
-## Details
+Monatlich an der ersten geeigneten synchronen abgeschlossenen Kerze.
 
-- **Universum**: Liste von Faktor-ETFs und einem Benchmark-ETF.
-- **Signal**: 63-Tage-Gesamtrendite (drei Monate) berechnen und das stärkste Instrument auswählen.
-- **Neugewichtung**: erster Handelstag jedes Monats.
-- **Positionierung**: vollständig Long im ausgewählten ETF, alle anderen ohne Position.
-- **Risikokontrolle**: Aufträge werden übersprungen, wenn der erforderliche Handelswert unter `MinTradeUsd` fällt.
+```text
+score = C_d / C_d[-LookbackPeriod] - 1; selected = top(1, score)
+```
+
+Alle unterschiedlichen Eingaben benötigen abgeschlossene Kerzen mit gleicher Eröffnungszeit. C_d ist der letzte Schluss eines früheren UTC-Tages; der aktuelle Tag fehlt in historischen Scores. Gleichstände werden nach ID geordnet. Capital ist das feste Bruttobudget in gemeinsamer Kurswährung; MinTradeUsd erfordert USD-kompatible Preise. Zielmengen werden auf native Schritte abgerundet. Kleine Anpassungen entfallen, vollständige Schließungen umgehen das Minimum, Verkäufe kommen vor Käufen. Tatsächliche Ausführungen und alle offenen Orderteile werden berücksichtigt.
+
+`C_d[-n]` ist der Schluss n beobachtete Tagessitzungen vor C_d. Rangfolgen nutzen nur frühere Tage. `crosses above/below` vergleicht aktuelle und vorherige ausgebildete Werte; Gleichheit allein ist keine Kreuzung.
+
+## Standardparameter
+
+| Parameter | Standard |
+|---|---|
+| `LookbackPeriod` | `24` |
+| `CandleType` | `4 h` |
+| `Universe` | `[]` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Daten und Ausführung
+
+[C#](CS/MomentumStyleRotationStrategy.cs) · [Python](PY/momentum_style_rotation_strategy.py)
+
+Dies sind ausführbare Regeln, keine Renditezusage. Kalendertests datieren vollständige archivierte BTC/TON-Kerzen um und prüfen Mechanik; sie belegen keine historischen Aktien-, Fonds-, Währungs-, Rohstoff- oder Ereignisrenditen.

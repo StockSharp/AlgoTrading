@@ -1,158 +1,218 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// AI Volume Strategy - trades volume spikes in trend direction.
-/// Uses EMA for trend and volume EMA for spike detection.
-/// </summary>
+/// <summary>AI Volume strategy.</summary>
 public class AiVolumeStrategy : Strategy
 {
-	private readonly StrategyParam<DataType> _candleType;
-	private readonly StrategyParam<int> _priceEmaLength;
-	private readonly StrategyParam<int> _volumeEmaLength;
-	private readonly StrategyParam<decimal> _volumeMultiplier;
-	private readonly StrategyParam<int> _exitBars;
-	private readonly StrategyParam<int> _cooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<int> _pPriceEmaLength;
+	private readonly StrategyParam<int> _pVolumeEmaLength;
+	private readonly StrategyParam<decimal> _pVolumeMultiplier;
+	private readonly StrategyParam<int> _pExitBars;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private ExponentialMovingAverage _price, _volume;
+	private int _cooldown;
+	private int _barIndex;
+	private int _entryIndex;
+	private decimal _peak;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	private SimpleMovingAverage _volumeSma;
-	private int _barsInPosition;
-	private int _cooldownRemaining;
-
-	public DataType CandleType { get => _candleType.Value; set => _candleType.Value = value; }
-	public int PriceEmaLength { get => _priceEmaLength.Value; set => _priceEmaLength.Value = value; }
-	public int VolumeEmaLength { get => _volumeEmaLength.Value; set => _volumeEmaLength.Value = value; }
-	public decimal VolumeMultiplier { get => _volumeMultiplier.Value; set => _volumeMultiplier.Value = value; }
-	public int ExitBars { get => _exitBars.Value; set => _exitBars.Value = value; }
-	public int CooldownBars { get => _cooldownBars.Value; set => _cooldownBars.Value = value; }
-
+	/// <summary>Initializes the strategy parameters.</summary>
 	public AiVolumeStrategy()
 	{
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(1).TimeFrame())
-			.SetDisplay("Candle Type", "Type of candles to use", "General");
-
-		_priceEmaLength = Param(nameof(PriceEmaLength), 20)
-			.SetGreaterThanZero()
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(1).TimeFrame()).SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pPriceEmaLength = Param(nameof(PriceEmaLength), 50).SetGreaterThanZero()
 			.SetDisplay("Price EMA Length", "Length for price EMA", "Parameters");
-
-		_volumeEmaLength = Param(nameof(VolumeEmaLength), 20)
-			.SetGreaterThanZero()
+		_pVolumeEmaLength = Param(nameof(VolumeEmaLength), 20).SetGreaterThanZero()
 			.SetDisplay("Volume EMA Length", "Length for volume EMA", "Parameters");
-
-		_volumeMultiplier = Param(nameof(VolumeMultiplier), 2m)
-			.SetDisplay("Volume Multiplier", "Multiplier for volume spike detection", "Parameters");
-
-		_exitBars = Param(nameof(ExitBars), 5)
-			.SetGreaterThanZero()
+		_pVolumeMultiplier = Param(nameof(VolumeMultiplier), 2m).SetDisplay("Volume Multiplier", "Multiplier for volume spike detection", "Parameters");
+		_pExitBars = Param(nameof(ExitBars), 5).SetGreaterThanZero()
 			.SetDisplay("Exit Bars", "Exit position after this many bars", "Risk");
+		_pCooldownBars = Param(nameof(CooldownBars), 15).SetDisplay("Cooldown Bars", "Bars between trades", "Risk");
+		OrderRegistering += order => _pendingOrder = order;
+	}
 
-		_cooldownBars = Param(nameof(CooldownBars), 15)
-			.SetDisplay("Cooldown Bars", "Bars between trades", "Risk");
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
+
+	/// <summary>Price Ema Length.</summary>
+	public int PriceEmaLength
+	{
+		get => _pPriceEmaLength.Value;
+		set => _pPriceEmaLength.Value = value;
+	}
+
+	/// <summary>Volume Ema Length.</summary>
+	public int VolumeEmaLength
+	{
+		get => _pVolumeEmaLength.Value;
+		set => _pVolumeEmaLength.Value = value;
+	}
+
+	/// <summary>Volume Multiplier.</summary>
+	public decimal VolumeMultiplier
+	{
+		get => _pVolumeMultiplier.Value;
+		set => _pVolumeMultiplier.Value = value;
+	}
+
+	/// <summary>Exit Bars.</summary>
+	public int ExitBars
+	{
+		get => _pExitBars.Value;
+		set => _pExitBars.Value = value;
+	}
+
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-		=> [(Security, CandleType)];
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-		_volumeSma = null;
-		_barsInPosition = 0;
-		_cooldownRemaining = 0;
+		ResetState();
+	}
+
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_cooldown = 0;
+		_barIndex = -1;
+		_entryIndex = -1;
+		_peak = 0m;
+
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		var priceEma = new ExponentialMovingAverage { Length = PriceEmaLength };
-		_volumeSma = new SimpleMovingAverage { Length = VolumeEmaLength };
-
+		ResetState();
+		_price = new ExponentialMovingAverage { Length = PriceEmaLength };
+		_volume = new ExponentialMovingAverage { Length = VolumeEmaLength };
+		if (ExitBars < 1 || VolumeMultiplier <= 0m)
+			throw new InvalidOperationException("Positive volume and holding parameters are required.");
+		if (CooldownBars < 0)
+			throw new InvalidOperationException("The cooldown cannot be negative.");
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(priceEma, ProcessCandle)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, priceEma);
 			DrawOwnTrades(area);
+			Plot(area, _price);
+			Plot(CreateChartArea(), _volume);
 		}
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal priceEmaValue)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		var volumeResult = _volumeSma.Process(new DecimalIndicatorValue(_volumeSma, candle.TotalVolume, candle.ServerTime));
-
-		if (!IsFormedAndOnlineAndAllowTrading())
-			return;
-
-		// Time-based exit
-		if (Position != 0)
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
 		{
-			_barsInPosition++;
-			if (_barsInPosition >= ExitBars)
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
+	}
+
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		_barIndex++;
+		var price = CandleValue(_price, candle);
+		var volume = NumberValue(_volume, candle.TotalVolume, candle.OpenTime);
+		if (!_price.IsFormed || !_volume.IsFormed)
+			return;
+		var spike = candle.TotalVolume > volume * VolumeMultiplier;
+		var isBuy = spike && candle.ClosePrice > price && candle.ClosePrice > candle.OpenPrice;
+		var isSell = spike && candle.ClosePrice < price && candle.ClosePrice < candle.OpenPrice;
+		if (_cooldown > 0)
+			_cooldown--;
+		var canEnter = _cooldown == 0;
+		if (!CanTrade)
+			return;
+		if (Position > 0m)
+			_peak = Math.Max(_peak, candle.ClosePrice);
+		var expired = _entryIndex >= 0 && _barIndex - _entryIndex >= ExitBars;
+		decimal? target = null;
+		if (Position > 0m && (false || expired))
+			target = 0m;
+		if (Position < 0m && (false || expired))
+			target = 0m;
+		if (canEnter && Position == 0m)
+		{
+			if (isBuy && Position <= 0m)
+				target = Volume;
+			else if (isSell && Position >= 0m)
+				target = -Volume;
+		}
+		if (target is decimal next && next != Position)
+		{
+			ApplyTarget(next);
+			if (next != 0m)
 			{
-				if (Position > 0)
-					SellMarket(Math.Abs(Position));
-				else
-					BuyMarket(Math.Abs(Position));
-				_barsInPosition = 0;
-				_cooldownRemaining = CooldownBars;
-				return;
+				_entryIndex = _barIndex;
+				_peak = candle.ClosePrice;
+
 			}
-		}
-
-		if (_cooldownRemaining > 0)
-		{
-			_cooldownRemaining--;
-			return;
-		}
-
-		var avgVolume = _volumeSma.IsFormed ? volumeResult.ToDecimal() : 0m;
-		var volumeSpike = avgVolume > 0 && candle.TotalVolume > avgVolume * VolumeMultiplier;
-		// If no volume data, use price action only
-		var useVolumeFilter = avgVolume > 0;
-
-		var trendUp = candle.ClosePrice > priceEmaValue;
-		var trendDown = candle.ClosePrice < priceEmaValue;
-		var isBullish = candle.ClosePrice > candle.OpenPrice;
-		var isBearish = candle.ClosePrice < candle.OpenPrice;
-
-		var longOk = trendUp && isBullish && (!useVolumeFilter || volumeSpike);
-		var shortOk = trendDown && isBearish && (!useVolumeFilter || volumeSpike);
-
-		if (longOk && Position <= 0)
-		{
-			if (Position < 0)
-				BuyMarket(Math.Abs(Position));
-			BuyMarket(Volume);
-			_barsInPosition = 0;
-			_cooldownRemaining = CooldownBars;
-		}
-		else if (shortOk && Position >= 0)
-		{
-			if (Position > 0)
-				SellMarket(Math.Abs(Position));
-			SellMarket(Volume);
-			_barsInPosition = 0;
-			_cooldownRemaining = CooldownBars;
+			_cooldown = CooldownBars;
 		}
 	}
+
 }

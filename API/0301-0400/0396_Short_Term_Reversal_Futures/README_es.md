@@ -4,7 +4,9 @@
 
 ## Reglas de negociación
 
-Se compran las K puntuaciones mayores y se venden cortas las K menores, con Capital/(2K) por posición. Los grupos no se solapan; todos los empates producen objetivo nulo. Se mantiene hasta la próxima decisión programada, sin stops ni objetivos ocultos.
+Se compran las K puntuaciones mayores y se venden cortas las K menores, con Capital/(2K) por posición. Los grupos no se solapan; todos los empates producen objetivo nulo.
+
+Por defecto las posiciones se mantienen hasta el siguiente reajuste. Un `StopMultiplier` positivo activa un stop por posición. La distancia es el multiplicador por la media de los cambios absolutos entre cierres diarios durante los últimos `LookbackPeriod` intervalos completos. Si la vela cierra en contra de la posición a esa distancia o más del precio medio de ejecución, solo esa posición se cierra a mercado hasta la próxima clasificación. Un multiplicador o una distancia de cero desactiva el stop.
 
 Diaria; las señales solo usan cierres de fechas anteriores.
 
@@ -26,6 +28,7 @@ Todos los instrumentos distintos necesitan velas terminadas con la misma apertur
 | `K` | `1` |
 | `Capital` | `10000` |
 | `MinTradeUsd` | `200` |
+| `StopMultiplier` | `0` |
 
 ## Datos y ejecución
 

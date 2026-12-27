@@ -1,22 +1,15 @@
-# Estrategia de Compra/Venta Basada en Renko
+# Buy Sell Renko Based
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Esta estrategia opera con ladrillos Renko creados con un tamaño basado en ATR. Se abre una posición larga cuando el cierre de Renko cruza por encima de su apertura. Se abre una posición corta cuando el cierre cruza por debajo de la apertura.
+Construye ladrillos Renko con cierres base terminados. El tamaño del intervalo actual es el **ATR de Wilder formado anterior**, sin usar el rango futuro de la vela actual. El primer cierre válido establece el ancla; no opera hasta recorrer un ladrillo completo.
 
-## Detalles
+Continuar exige un ladrillo desde el último cierre Renko. Invertir una dirección establecida exige dos; los ladrillos posteriores continúan desde la inversión. Un movimiento grande puede completar varios ladrillos, calculados en tiempo constante. El tamaño cambia entre intervalos base y las distancias incompletas no cambian dirección.
 
-- **Criterios de entrada**:
-  - **Largo**: El cierre cruza por encima de la apertura.
-  - **Corto**: El cierre cruza por debajo de la apertura.
-- **Largo/Corto**: Ambos.
-- **Criterios de salida**: Señal opuesta.
-- **Stops**: Ninguno.
-- **Valores predeterminados**:
-  - Longitud ATR 10.
-- **Filtros**:
-  - Categoría: Reversión
-  - Dirección: Ambos
-  - Indicadores: Renko
-  - Stops: No
-  - Complejidad: Simple
-  - Marco temporal: Sin base temporal
+Los ladrillos alcistas completos fijan `+Volume`, los bajistas `−Volume`. La dirección opuesta negocia toda la diferencia respecto a la posición realmente ejecutada. El color de la vela original no basta para entrar ni invertir. No hay objetivos de beneficio ni stops protectores; la señal Renko opuesta cierra y revierte la exposición.
+
+## Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `AtrLength` | `10` |
+| `CandleType` | `00:01:00` |

@@ -1,259 +1,249 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// CCI slope mean reversion strategy.
-/// Trades reversions from extreme CCI slopes and exits when the slope returns to its recent average.
-/// </summary>
+/// <summary>Cci Slope Mean Reversion strategy.</summary>
 public class CciSlopeMeanReversionStrategy : Strategy
 {
-	private readonly StrategyParam<int> _cciPeriod;
-	private readonly StrategyParam<int> _slopeLookback;
-	private readonly StrategyParam<decimal> _thresholdMultiplier;
-	private readonly StrategyParam<decimal> _stopLossPercent;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<decimal> _entryCciMagnitude;
-	private readonly StrategyParam<DataType> _candleType;
-
+	private readonly StrategyParam<int> _pCciPeriod;
+	private readonly StrategyParam<int> _pSlopeLookback;
+	private readonly StrategyParam<decimal> _pThresholdMultiplier;
+	private readonly StrategyParam<decimal> _pStopLossPercent;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private readonly StrategyParam<decimal> _pEntryCciMagnitude;
+	private readonly StrategyParam<DataType> _pCandleType;
 	private CommodityChannelIndex _cci;
-	private decimal _previousCciValue;
-	private decimal[] _slopeHistory;
-	private int _currentIndex;
-	private int _filledCount;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
+	private readonly Queue<decimal> _samples = [];
 	private int _cooldown;
-	private bool _isInitialized;
+	private decimal? _previousValue;
+	private bool _wasBelow;
+	private bool _wasAbove;
+	private bool _hasBand;
 
-	/// <summary>
-	/// CCI period.
-	/// </summary>
-	public int CciPeriod
-	{
-		get => _cciPeriod.Value;
-		set => _cciPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Period for slope statistics.
-	/// </summary>
-	public int SlopeLookback
-	{
-		get => _slopeLookback.Value;
-		set => _slopeLookback.Value = value;
-	}
-
-	/// <summary>
-	/// Standard deviation multiplier for entry threshold.
-	/// </summary>
-	public decimal ThresholdMultiplier
-	{
-		get => _thresholdMultiplier.Value;
-		set => _thresholdMultiplier.Value = value;
-	}
-
-	/// <summary>
-	/// Stop loss percentage.
-	/// </summary>
-	public decimal StopLossPercent
-	{
-		get => _stopLossPercent.Value;
-		set => _stopLossPercent.Value = value;
-	}
-
-	/// <summary>
-	/// Cooldown bars between orders.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Minimum absolute CCI value required for entries.
-	/// </summary>
-	public decimal EntryCciMagnitude
-	{
-		get => _entryCciMagnitude.Value;
-		set => _entryCciMagnitude.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Initializes a new instance of <see cref="CciSlopeMeanReversionStrategy"/>.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public CciSlopeMeanReversionStrategy()
 	{
-		_cciPeriod = Param(nameof(CciPeriod), 20)
+		_pCciPeriod = Param(nameof(CciPeriod), 20)
 			.SetGreaterThanZero()
 			.SetDisplay("CCI Period", "Commodity Channel Index period", "CCI Settings")
 			.SetOptimize(10, 40, 5);
-
-		_slopeLookback = Param(nameof(SlopeLookback), 20)
+		_pSlopeLookback = Param(nameof(SlopeLookback), 20)
 			.SetGreaterThanZero()
 			.SetDisplay("Slope Lookback", "Period for slope statistics", "Slope Settings")
 			.SetOptimize(10, 50, 5);
-
-		_thresholdMultiplier = Param(nameof(ThresholdMultiplier), 2m)
+		_pThresholdMultiplier = Param(nameof(ThresholdMultiplier), 2m)
 			.SetGreaterThanZero()
 			.SetDisplay("Threshold Multiplier", "Standard deviation multiplier for entry threshold", "Slope Settings")
 			.SetOptimize(1m, 3m, 0.5m);
-
-		_stopLossPercent = Param(nameof(StopLossPercent), 2m)
+		_pStopLossPercent = Param(nameof(StopLossPercent), 2m)
 			.SetGreaterThanZero()
 			.SetDisplay("Stop Loss %", "Stop loss as percentage of entry price", "Risk Management");
-
-		_cooldownBars = Param(nameof(CooldownBars), 1200)
+		_pCooldownBars = Param(nameof(CooldownBars), 1200)
 			.SetRange(1, 5000)
 			.SetDisplay("Cooldown Bars", "Bars to wait between orders", "Risk Management");
-
-		_entryCciMagnitude = Param(nameof(EntryCciMagnitude), 100m)
+		_pEntryCciMagnitude = Param(nameof(EntryCciMagnitude), 100m)
 			.SetGreaterThanZero()
 			.SetDisplay("Entry CCI Magnitude", "Minimum absolute CCI value required for entries", "Signal Filters");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 			.SetDisplay("Candle Type", "Type of candles to use", "General");
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Cci Period.</summary>
+	public int CciPeriod
+	{
+		get => _pCciPeriod.Value;
+		set => _pCciPeriod.Value = value;
+	}
+
+	/// <summary>Slope Lookback.</summary>
+	public int SlopeLookback
+	{
+		get => _pSlopeLookback.Value;
+		set => _pSlopeLookback.Value = value;
+	}
+
+	/// <summary>Threshold Multiplier.</summary>
+	public decimal ThresholdMultiplier
+	{
+		get => _pThresholdMultiplier.Value;
+		set => _pThresholdMultiplier.Value = value;
+	}
+
+	/// <summary>Stop Loss Percent.</summary>
+	public decimal StopLossPercent
+	{
+		get => _pStopLossPercent.Value;
+		set => _pStopLossPercent.Value = value;
+	}
+
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
+	}
+
+	/// <summary>Entry Cci Magnitude.</summary>
+	public decimal EntryCciMagnitude
+	{
+		get => _pEntryCciMagnitude.Value;
+		set => _pEntryCciMagnitude.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-		_cci = null;
-		_previousCciValue = default;
-		_slopeHistory = new decimal[SlopeLookback];
-		_currentIndex = default;
-		_filledCount = default;
+		ResetState();
+	}
+
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_samples.Clear();
 		_cooldown = default;
-		_isInitialized = default;
+		_previousValue = default;
+		_wasBelow = default;
+		_wasAbove = default;
+		_hasBand = default;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
+		ResetState();
 		_cci = new CommodityChannelIndex { Length = CciPeriod };
-		_slopeHistory = new decimal[SlopeLookback];
-		_currentIndex = 0;
-		_filledCount = 0;
-		_cooldown = 0;
-
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(_cci, ProcessCandle)
-			.Start();
-
-		StartProtection(new(), new Unit(StopLossPercent, UnitTypes.Percent));
-
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(0m, UnitTypes.Absolute), new Unit(StopLossPercent, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quote = new Subscription(DataType.Level1, Security);
+			quote.MarketData.BuildField = field;
+			SubscribeLevel1(quote).Start();
+		}
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _cci);
 			DrawOwnTrades(area);
+			Plot(CreateChartArea(), _cci);
 		}
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal cciValue)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
+		{
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
+	}
 
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		var indicatorValue = CandleValue(_cci, candle);
 		if (!_cci.IsFormed)
 			return;
-
-		if (!_isInitialized)
-		{
-			_previousCciValue = cciValue;
-			_isInitialized = true;
+		var previous = _previousValue;
+		_previousValue = indicatorValue;
+		if (previous is null)
 			return;
-		}
-
-		var slope = cciValue - _previousCciValue;
-		_previousCciValue = cciValue;
-
-		_slopeHistory[_currentIndex] = slope;
-		_currentIndex = (_currentIndex + 1) % SlopeLookback;
-
-		if (_filledCount < SlopeLookback)
-			_filledCount++;
-
-		if (_filledCount < SlopeLookback)
+		var value = indicatorValue - previous.Value;
+		_samples.Enqueue(value);
+		if (_samples.Count > SlopeLookback)
+			_samples.Dequeue();
+		if (_samples.Count < SlopeLookback)
 			return;
-
-		var averageSlope = 0m;
-		var sumSq = 0m;
-
-		for (var i = 0; i < SlopeLookback; i++)
-			averageSlope += _slopeHistory[i];
-
-		averageSlope /= SlopeLookback;
-
-		for (var i = 0; i < SlopeLookback; i++)
-		{
-			var diff = _slopeHistory[i] - averageSlope;
-			sumSq += diff * diff;
-		}
-
-		var slopeStdDev = (decimal)Math.Sqrt((double)(sumSq / SlopeLookback));
-
-		if (!IsFormedAndOnlineAndAllowTrading())
-			return;
-
-		if (_cooldown > 0)
-		{
+		var mean = _samples.Average();
+		var sd = (decimal)Math.Sqrt((double)_samples.Average(v => (v - mean) * (v - mean)));
+		var lower = mean - ThresholdMultiplier * sd;
+		var upper = mean + ThresholdMultiplier * sd;
+		var returnedFromLow = _hasBand && _wasBelow && value >= lower;
+		var returnedFromHigh = _hasBand && _wasAbove && value <= upper;
+		_wasBelow = value < lower;
+		_wasAbove = value > upper;
+		_hasBand = true;
+		var cooling = _cooldown > 0;
+		if (cooling)
 			_cooldown--;
+		if (!CanTrade)
+			return;
+		if (Position != 0m)
+		{
+			if (Position > 0m ? value >= mean : value <= mean)
+			{
+				ApplyTarget(0m);
+				_cooldown = CooldownBars;
+			}
 			return;
 		}
-
-		var lowerThreshold = averageSlope - ThresholdMultiplier * slopeStdDev;
-		var upperThreshold = averageSlope + ThresholdMultiplier * slopeStdDev;
-
-		if (Position == 0)
-		{
-			if (slope < lowerThreshold && cciValue <= -EntryCciMagnitude)
-			{
-				BuyMarket();
-				_cooldown = CooldownBars;
-			}
-			else if (slope > upperThreshold && cciValue >= EntryCciMagnitude)
-			{
-				SellMarket();
-				_cooldown = CooldownBars;
-			}
-		}
-		else if (Position > 0 && slope >= averageSlope)
-		{
-			SellMarket(Math.Abs(Position));
-			_cooldown = CooldownBars;
-		}
-		else if (Position < 0 && slope <= averageSlope)
-		{
-			BuyMarket(Math.Abs(Position));
-			_cooldown = CooldownBars;
-		}
+		if (cooling || sd <= 0m)
+			return;
+		var side = returnedFromLow ? 1 : returnedFromHigh ? -1 : 0;
+		if (side > 0 ? indicatorValue > -EntryCciMagnitude : indicatorValue < EntryCciMagnitude)
+			side = 0;
+		if (side == 0)
+			return;
+		ApplyTarget(side * Volume);
+		_cooldown = CooldownBars;
 	}
 }

@@ -1,27 +1,42 @@
-# エントリー・フラッガー戦略
+# Entry Fragger Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
 
-この戦略は、50期間EMAに対する赤と緑のローソク足のシーケンスを追跡します。EMAの下で赤いローソク足が連続した後、ボラティリティクラウドの上で終値をつける緑のローソク足がロングエントリーをトリガーします。緑のローソク足の連続による類似のセットアップがショートエントリーに先行します。オプションの逆張り取引でポジションを反転できます。
+シグナル前の連続した足の実体方向を数えます。売り条件は戦略の定義どおり、陰線が上側の雲より上で引けることを要求します。IsReverseEnabled=false では逆建玉を反転せず決済します。その後、建玉ゼロからの新規建ては可能です。
 
-## 詳細
+## 売買ルール
 
-- **エントリー条件**:
-  - **ロング**: `redCount >= Buy Signal Accuracy` && 直近の赤がEMA50の下 && 緑のローソク足が `EMA50 + stdev/4` を上回って終値。
-  - **ショート**: `greenCount >= Sell Signal Accuracy` && 前のローソク足が緑 && 赤のローソク足が `EMA50 + stdev/4` を上回って終値。
-- **ロング/ショート**: 両サイド。
-- **エグジット条件**: 逆シグナル。
-- **インジケーター**: EMA, StandardDeviation。
-- **デフォルト値**:
-  - `Buy Signal Accuracy` = 2
-  - `Sell Signal Accuracy` = 2
-- **フィルター**:
-  - カテゴリ: モメンタム
-  - 方向: 両方
-  - インジケーター: 複数
-  - ストップ: なし
-  - 複雑さ: 中程度
-  - 時間軸: イントラデイ
-  - 季節性: いいえ
-  - ニューラルネットワーク: いいえ
-  - ダイバージェンス: いいえ
-  - リスクレベル: 中程度
+C、O、H、L、V は確定足の終値、始値、高値、安値、出来高です。L / S は買い / 売りの新規建て、X_L / X_S は対応する建玉の全決済です。E は実際の平均約定建値です。
+
+必要な指標と過去の観測がそろってから、新しい確定足のみで判定します。売買許可と前回注文の完了が必要です。
+
+```text
+F = EMA(C,EmaPeriod)
+U = F + SD(C,DeviationPeriod)/4
+N_red = consecutive(C < O)[t−1]
+N_green = consecutive(C > O)[t−1]
+
+L: N_red ≥ BuySignalAccuracy ∧ C[t−1] < F[t−1] ∧ C > O ∧ C > U
+S: N_green ≥ SellSignalAccuracy ∧ C[t−1] > O[t−1] ∧ C < O ∧ C > U
+X_L: S
+X_S: L
+```
+
+逆方向のシグナルは実際の建玉を反対符号の Volume まで変更します。+Volume から -Volume への反転注文は 2 × Volume です。同方向のシグナルでは積み増しません。
+
+独立したストップや利食いは設定しません。記載の決済シグナルで成行の全決済を行います。
+
+## 既定のパラメーター
+
+```text
+BuySignalAccuracy = 2
+SellSignalAccuracy = 2
+EmaPeriod = 50
+DeviationPeriod = 20
+IsReverseEnabled = true
+CandleType = 1 min
+```
+
+## ソースコード
+
+[C#](CS/EntryFraggerStrategy.cs) | [Python](PY/entry_fragger_strategy.py)

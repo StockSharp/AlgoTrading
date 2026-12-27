@@ -1,105 +1,194 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// DBoTAlphaShortSmaAndRsiStrategy using EMA crossover for trend timing.
-/// Enters long on golden cross, short on death cross.
-/// </summary>
+/// <summary>D-BoT Alpha Short SMA and RSI Strategy with finalized data and explicit inputs.</summary>
 public class DBoTAlphaShortSmaAndRsiStrategy : Strategy
 {
-	private readonly StrategyParam<int> _fastEmaPeriod;
-	private readonly StrategyParam<int> _slowEmaPeriod;
 	private readonly StrategyParam<DataType> _candleType;
+	private readonly StrategyParam<int> _smaLength;
+	private readonly StrategyParam<int> _rsiLength;
+	private readonly StrategyParam<decimal> _entryRsi;
+	private readonly StrategyParam<decimal> _stopRsi;
+	private readonly StrategyParam<decimal> _takeProfitRsi;
+	private readonly StrategyParam<decimal> _trailPercent;
+	private DateTime _lastTime;
+	private Order _pending;
+	private SimpleMovingAverage _sma;
+	private RelativeStrengthIndex _rsi;
+	private decimal? _previousRsi;
+	private decimal _entryPrice, _filledPosition, _extreme;
+	private bool _armed;
 
-	private decimal _prevFastEma;
-	private decimal _prevSlowEma;
-
-	public int FastEmaPeriod { get => _fastEmaPeriod.Value; set => _fastEmaPeriod.Value = value; }
-	public int SlowEmaPeriod { get => _slowEmaPeriod.Value; set => _slowEmaPeriod.Value = value; }
-	public DataType CandleType { get => _candleType.Value; set => _candleType.Value = value; }
-
+	/// <summary>Initializes the strategy parameters.</summary>
 	public DBoTAlphaShortSmaAndRsiStrategy()
 	{
-		_fastEmaPeriod = Param(nameof(FastEmaPeriod), 120)
-			.SetGreaterThanZero()
-			.SetDisplay("Fast EMA", "Fast EMA period", "Indicators");
+		_candleType = Param<DataType>(nameof(CandleType), TimeSpan.FromMinutes(1).TimeFrame()).SetDisplay(nameof(CandleType), "Finished source candle interval.", "Parameters");
+		_smaLength = Param<int>(nameof(SmaLength), 200).SetDisplay(nameof(SmaLength), "SmaLength calculation length.", "Parameters");
+		_rsiLength = Param<int>(nameof(RsiLength), 14).SetDisplay(nameof(RsiLength), "RsiLength calculation length.", "Parameters");
+		_entryRsi = Param<decimal>(nameof(EntryRsi), 60m).SetDisplay(nameof(EntryRsi), "EntryRsi threshold.", "Parameters");
+		_stopRsi = Param<decimal>(nameof(StopRsi), 80m).SetDisplay(nameof(StopRsi), "StopRsi threshold.", "Parameters");
+		_takeProfitRsi = Param<decimal>(nameof(TakeProfitRsi), 30m).SetDisplay(nameof(TakeProfitRsi), "TakeProfitRsi threshold.", "Parameters");
+		_trailPercent = Param<decimal>(nameof(TrailPercent), 1m).SetDisplay(nameof(TrailPercent), "TrailPercent threshold.", "Parameters");
+		OrderRegistering += order => _pending = order;
+		OwnTradeReceived += (_, trade) =>
+		{
+			var current = Position;
+			if (current != 0m && Math.Sign(current) != Math.Sign(_filledPosition))
+			{
+				_entryPrice = trade.Trade.Price;
+				ResetEntryLevels();
+			}
+			else if (Math.Abs(current) > Math.Abs(_filledPosition))
+			{
+				_entryPrice = (_entryPrice * Math.Abs(_filledPosition) + trade.Trade.Price * trade.Trade.Volume) / Math.Abs(current);
+				ResetEntryLevels();
+			}
+			_filledPosition = current;
+		};
+	}
 
-		_slowEmaPeriod = Param(nameof(SlowEmaPeriod), 450)
-			.SetGreaterThanZero()
-			.SetDisplay("Slow EMA", "Slow EMA period", "Indicators");
+	/// <summary>Finished source candle interval.</summary>
+	public DataType CandleType
+	{
+		get => _candleType.Value;
+		set => _candleType.Value = value;
+	}
 
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(1).TimeFrame())
-			.SetDisplay("Candle Type", "Type of candles to use", "General");
+	/// <summary>SmaLength calculation length.</summary>
+	public int SmaLength
+	{
+		get => _smaLength.Value;
+		set => _smaLength.Value = value;
+	}
+
+	/// <summary>RsiLength calculation length.</summary>
+	public int RsiLength
+	{
+		get => _rsiLength.Value;
+		set => _rsiLength.Value = value;
+	}
+
+	/// <summary>EntryRsi threshold.</summary>
+	public decimal EntryRsi
+	{
+		get => _entryRsi.Value;
+		set => _entryRsi.Value = value;
+	}
+
+	/// <summary>StopRsi threshold.</summary>
+	public decimal StopRsi
+	{
+		get => _stopRsi.Value;
+		set => _stopRsi.Value = value;
+	}
+
+	/// <summary>TakeProfitRsi threshold.</summary>
+	public decimal TakeProfitRsi
+	{
+		get => _takeProfitRsi.Value;
+		set => _takeProfitRsi.Value = value;
+	}
+
+	/// <summary>TrailPercent threshold.</summary>
+	public decimal TrailPercent
+	{
+		get => _trailPercent.Value;
+		set => _trailPercent.Value = value;
 	}
 
 	/// <inheritdoc />
-	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities() => [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-		_prevFastEma = 0m;
-		_prevSlowEma = 0m;
+		_lastTime = default;
+		_pending = null;
+		_previousRsi = null; _entryPrice = _filledPosition = _extreme = 0m; _armed = false;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (CandleType.Arg is not TimeSpan frame || frame <= TimeSpan.Zero || SmaLength < 1 || RsiLength < 1 || EntryRsi <= 0m || EntryRsi >= 100m || TrailPercent <= 0m || TrailPercent >= 100m || !(0m <= TakeProfitRsi && TakeProfitRsi < EntryRsi && EntryRsi < StopRsi && StopRsi <= 100m))
+			throw new InvalidOperationException("A positive time-frame interval and valid strategy parameters are required.");
+		_sma = new SimpleMovingAverage { Length = SmaLength }; _rsi = new RelativeStrengthIndex { Length = RsiLength };
 		base.OnStarted2(time);
 
-		var fastEma = new ExponentialMovingAverage { Length = FastEmaPeriod };
-		var slowEma = new ExponentialMovingAverage { Length = SlowEmaPeriod };
-
-		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(fastEma, slowEma, ProcessCandle)
-			.Start();
-
+		var candles = SubscribeCandles(CandleType);
+		candles.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
-			DrawCandles(area, subscription);
-			DrawIndicator(area, fastEma);
-			DrawIndicator(area, slowEma);
+			DrawCandles(area, candles);
 			DrawOwnTrades(area);
+			Plot(area, _sma);
+			Plot(CreateChartArea(), _rsi);
 		}
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal fastEmaValue, decimal slowEmaValue)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		if (_prevFastEma == 0m || _prevSlowEma == 0m)
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
 		{
-			_prevFastEma = fastEmaValue;
-			_prevSlowEma = slowEmaValue;
-			return;
-		}
-
-		if (_prevFastEma <= _prevSlowEma && fastEmaValue > slowEmaValue && Position <= 0)
-		{
-			BuyMarket();
-		}
-		else if (_prevFastEma >= _prevSlowEma && fastEmaValue < slowEmaValue && Position >= 0)
-		{
-			SellMarket();
-		}
-
-		_prevFastEma = fastEmaValue;
-		_prevSlowEma = slowEmaValue;
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
 	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+
+		_lastTime = candle.OpenTime;
+		var average = Read(_sma, candle.ClosePrice, candle.OpenTime); var rsi = Read(_rsi, candle.ClosePrice, candle.OpenTime);
+		var previous = _previousRsi; _previousRsi = rsi;
+		if (average is not decimal sma || rsi is not decimal r || !CanTrade()) return;
+		if (Position != 0m)
+		{
+			_extreme = Math.Min(_extreme, candle.ClosePrice);
+			if (r >= StopRsi || r <= TakeProfitRsi || candle.ClosePrice >= _extreme * (1m + TrailPercent / 100m)) MoveTo(0m);
+			return;
+		}
+		if (previous <= EntryRsi && r > EntryRsi && candle.ClosePrice < sma) MoveTo(-Volume);
+	}
+
+	private bool CanTrade()
+		=> IsFormedAndOnlineAndAllowTrading() && (_pending is null || _pending.State is OrderStates.Done or OrderStates.Failed);
+
+	private static decimal? Read(IIndicator indicator, decimal value, DateTime time)
+	{
+		var result = indicator.Process(new DecimalIndicatorValue(indicator, value, time) { IsFinal = true });
+		return indicator.IsFormed && !result.IsEmpty ? result.GetValue<decimal>() : null;
+	}
+
+	private void MoveTo(decimal target)
+	{
+		var change = target - Position;
+		if (change > 0m)
+			BuyMarket(change);
+		else if (change < 0m)
+			SellMarket(-change);
+	}
+	private void ResetEntryLevels()
+	{
+		_extreme = _entryPrice; _armed = false;
+	}
+
 }

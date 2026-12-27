@@ -1,13 +1,31 @@
-# EMAクロスオーバー・ショート重視・トレーリングストップ戦略
+# EMA Crossover Short Focus Trailing Stop — 戦略
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
 
-この戦略は、13 EMAが33 EMAを上回りショートポジションが存在しない場合にロングポジションを取ります。13 EMAが33 EMAを下回りロングポジションが開かれていない場合はショートポジションを取ります。13 EMAが逆のEMAをクロスするとポジションは決済され、トレーリングストップが直近の極値に従います。
+EMA13≥33でロング、それ以外ショート。側別EMA決済と、価格刻み単位の起動幅・追跡幅を使用します。
 
-## 詳細
-- **エントリー条件:**
-  - **ロング:** 13 EMA ≥ 33 EMA かつポジション ≤ 0。
-  - **ショート:** 13 EMA ≤ 33 EMA かつポジション ≥ 0。
-- **ロング/ショート:** 両方。
-- **エグジット条件:** ロングは 13 EMA < 33 EMA で決済; ショートは 13 EMA > 25 EMA で決済。
-- **ストップ:** `TrailDistance` の距離と `TrailOffset` のオフセットを持つトレーリングストップ。
-- **デフォルト値:** short EMA = 13、mid EMA = 25、long EMA = 33、trail distance = 10、trail offset = 2。
+### 規則と数式
+
+数式は元の説明で未確定だった確認方法、フィルター、数量、決済優先順位を定義します。
+
+```text
+long = EMA13>=EMA33; short = EMA13<EMA33
+exitLong = EMA13<EMA33; exitShort = EMA13>EMA25
+trailActive = favorable(bestClose-A)>=TrailOffset*PriceStep
+trailExit = adverse(bestClose-C)>=TrailDistance*PriceStep
+```
+
+C#とPythonは確定足を処理します。`C/O/H/L/V`は終値・始値・高値・安値・出来高、`A`は実際の平均約定価格です。交差には直前観測が必要で、注文は実建玉から目標全数量へ調整します。保護は確定終値で判定して成行注文を送り、閾値での約定は保証しません。決済優先。日付・時間帯はUTCとOpenTimeで判定し、割合は`1 = 1%`です。
+
+平均は確定観測のみで計算し、EMA初期値はSMAです。SDは母標準偏差、回帰は観測番号を使います。上位足は完全な基準足集合から生成し、最後の完成値を保持します。ピボットは右側の確認足が全て確定してから利用します。
+
+### パラメーターと初期値
+
+| パラメーター | 初期値 |
+|---|---|
+| `CandleType` | `1 min` |
+| `ShortEmaLength` | `13` |
+| `MidEmaLength` | `25` |
+| `LongEmaLength` | `33` |
+| `TrailDistance` | `10` |
+| `TrailOffset` | `2` |

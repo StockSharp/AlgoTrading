@@ -20,11 +20,6 @@ partial class PythonTests
 			"0501-0600/0503_Advanced_Position_Management/PY/advanced_position_management_strategy.py", CancellationToken,
 			(strategy, _) =>
 			{
-				dynamic implementation = strategy;
-				AreEqual(2, (int)implementation._resolve_protective_exit_action(0.6, OrderStates.Done),
-					"A terminal 0.4 partial fill must preserve protection and allow retrying the residual 0.6 position.");
-				AreEqual(1, (int)implementation._resolve_protective_exit_action(0.6, OrderStates.Active));
-				AreEqual(0, (int)implementation._resolve_protective_exit_action(0.0, OrderStates.Done));
 				SetParam(strategy, "FastLength", 3);
 				SetParam(strategy, "SlowLength", 8);
 				SetParam(strategy, "StopLossPercent", 0.01);

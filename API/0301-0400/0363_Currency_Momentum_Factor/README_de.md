@@ -1,21 +1,34 @@
 # Währungs-Momentum-Faktor-Strategie
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Diese Faktorstrategie ordnet Währungen nach mittelfristigem Momentum und baut ein Long/Short-Portfolio auf. Währungen mit der stärksten Performance im Beobachtungszeitraum werden gekauft, während die schwächsten in gleichen Größen leerverkauft werden.
+## Handelsregeln
 
-Das Momentum wird anhand von Tageskerzen ausgewertet und das Buch am ersten Handelstag jedes Monats neu gewichtet. Orders unterhalb eines Mindest-USD-Werts werden ignoriert, um Rauschen zu reduzieren.
+Die K höchsten Scores werden gekauft, die K niedrigsten leerverkauft; je Position gilt Capital/(2K). Gruppen überlappen nicht, bei vollständigem Gleichstand ist das Ziel null. Ziele bleiben bis zur nächsten planmäßigen Entscheidung, ohne zusätzliche Stopps oder Gewinnziele.
 
-## Details
+Monatlich an der ersten geeigneten synchronen abgeschlossenen Kerze.
 
-- **Universum**: Liste von Währungspaaren oder ETFs.
-- **Signal**: Long die `K` Währungen mit dem höchsten Momentum und Short die `K` schwächsten.
-- **Lookback**: Rendite berechnet über `Lookback` Tageskerzen (Standard 252).
-- **Rebalancing**: Monatlich.
-- **Positionierung**: Long/Short, dollarneutral.
-- **Parameter**:
-  - `Universe` – handelbare Währungssymbole.
-  - `Lookback` – Anzahl der Kerzen für Momentum.
-  - `K` – Anzahl der Assets für Long und Short.
-  - `MinTradeUsd` – Mindesthandelsgröße.
-  - `CandleType` – Kerzen-Zeitrahmen (Standard: 1 Tag).
-- **Hinweis**: Dem Beispiel fehlt die echte Momentum-Berechnung zu Demonstrationszwecken.
+```text
+score = C_d / C_d[-Lookback] - 1; L = top(K, score); S = bottom(K, score)
+```
+
+Alle unterschiedlichen Eingaben benötigen abgeschlossene Kerzen mit gleicher Eröffnungszeit. C_d ist der letzte Schluss eines früheren UTC-Tages; der aktuelle Tag fehlt in historischen Scores. Gleichstände werden nach ID geordnet. Capital ist das feste Bruttobudget in gemeinsamer Kurswährung; MinTradeUsd erfordert USD-kompatible Preise. Zielmengen werden auf native Schritte abgerundet. Kleine Anpassungen entfallen, vollständige Schließungen umgehen das Minimum, Verkäufe kommen vor Käufen. Tatsächliche Ausführungen und alle offenen Orderteile werden berücksichtigt.
+
+`C_d[-n]` ist der Schluss n beobachtete Tagessitzungen vor C_d. Rangfolgen nutzen nur frühere Tage. `crosses above/below` vergleicht aktuelle und vorherige ausgebildete Werte; Gleichheit allein ist keine Kreuzung.
+
+## Standardparameter
+
+| Parameter | Standard |
+|---|---|
+| `Lookback` | `40` |
+| `CandleType` | `4 h` |
+| `Universe` | `[]` |
+| `K` | `1` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Daten und Ausführung
+
+[C#](CS/CurrencyMomentumFactorStrategy.cs) · [Python](PY/currency_momentum_factor_strategy.py)
+
+Dies sind ausführbare Regeln, keine Renditezusage. Kalendertests datieren vollständige archivierte BTC/TON-Kerzen um und prüfen Mechanik; sie belegen keine historischen Aktien-, Fonds-, Währungs-, Rohstoff- oder Ereignisrenditen.

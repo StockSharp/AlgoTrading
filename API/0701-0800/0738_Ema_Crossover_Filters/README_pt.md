@@ -1,13 +1,29 @@
-# Estratégia de Cruzamento EMA com Filtros
+# Ema Crossover Filters — Estratégia
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-Esta estratégia usa múltiplas médias móveis exponenciais (EMAs) para operar cruzamentos com filtros de tendência adicionais.
+Cruzamento EMA100/200 com filtro EMA9/50; cruzamento contrário EMA100/50 encerra primeiro.
 
-A estratégia compra quando a EMA de 100 cruza acima da EMA de 200 enquanto a EMA de 9 está acima da EMA de 50. Vende a descoberto quando a EMA de 100 cruza abaixo da EMA de 200 e a EMA de 9 está abaixo da EMA de 50. As posições compradas saem quando a EMA de 100 cruza abaixo da EMA de 50; as posições vendidas saem quando a EMA de 100 cruza acima da EMA de 50.
+### Regras e fórmulas
 
-## Parâmetros
-- Tipo de vela
-- Comprimento da EMA 9
-- Comprimento da EMA 50
-- Comprimento da EMA 100
-- Comprimento da EMA 200
+As fórmulas definem detalhes antes ambíguos de confirmação, filtros, volume e prioridade de saída.
+
+```text
+long = crossUp(EMA100,EMA200) && EMA9>EMA50
+short = crossDown(EMA100,EMA200) && EMA9<EMA50
+exitLong = crossDown(EMA100,EMA50); exitShort = crossUp(EMA100,EMA50)
+```
+
+C# e Python processam velas concluídas. `C/O/H/L/V` são fechamento/abertura/máxima/mínima/volume; `A` é o preço médio real de entrada. Cruzamentos exigem a observação anterior. Ordens alcançam o alvo completo desde a posição real. A proteção é verificada no fechamento e envia ordem a mercado, sem garantir o preço do limite. Saídas têm prioridade. Datas e sessões usam UTC e OpenTime. Percentuais: `1 = 1%`.
+
+Médias usam observações concluídas; EMA inicia pela SMA. SD é o desvio populacional e regressões usam índices das observações. Períodos superiores exigem blocos completos e mantêm o último valor concluído. Pivôs aguardam todas as barras de confirmação à direita.
+
+### Parâmetros e valores padrão
+
+| Parâmetro | Valor padrão |
+|---|---|
+| `CandleType` | `1 min` |
+| `FastEmaLength` | `9` |
+| `FilterEmaLength` | `50` |
+| `MediumEmaLength` | `100` |
+| `SlowEmaLength` | `200` |

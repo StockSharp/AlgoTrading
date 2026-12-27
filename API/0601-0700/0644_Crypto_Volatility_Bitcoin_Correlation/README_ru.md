@@ -3,24 +3,29 @@
 
 Стратегия открывает длинную позицию, когда индекс VIXFix и индекс волатильности BVOL7D растут, а цена выше EMA. Выход из позиции происходит при пересечении ценой EMA сверху вниз.
 
-## Подробности
+Таблица задаёт исполняемый контракт параметров C# и Python. Опубликованные численные defaults сохранены; значения, отсутствовавшие в исходном описании, выбраны явно для реализации. Ниже уточнены неоднозначные формулы и моменты исполнения.
 
-- **Условия входа**: VIXFix выше предыдущего значения, BVOL7D выше предыдущего значения, закрытие выше EMA.
-- **Лонг/Шорт**: Только лонг.
-- **Условия выхода**: Закрытие ниже EMA.
-- **Стопы**: Нет.
-- **Значения по умолчанию**:
-  - `VixFixLength` = 22
-  - `EmaLength` = 50
-  - `CandleType` = TimeSpan.FromMinutes(1)
-- **Фильтры**:
-  - Категория: Волатильность
-  - Направление: Лонг
-  - Индикаторы: Highest, EMA
-  - Стопы: Нет
-  - Сложность: Начальный уровень
-  - Таймфрейм: Внутридневной
-  - Сезонность: Нет
-  - Нейросети: Нет
-  - Дивергенция: Нет
-  - Уровень риска: Средний
+## Правила расчёта и исполнения
+
+Индикаторы обновляются только завершёнными свечами. Сигнальная заявка исполняет всю разницу между целевым объёмом и фактической позицией, дожидаясь завершения предыдущей заявки. Правила C# и Python совпадают.
+
+Внешние наблюдения нужно передать явно. Проверки механики на BTC/TON не подтверждают экономический смысл или доходность этих рядов. Пропуски и будущие публикации нельзя заменять ценой торгуемого инструмента.
+
+```text
+VolatilitySecurity must explicitly supply BVOL7D (or the declared external volatility series)
+both securities must have finished candles at exactly the same UTC timestamp
+VIXFix = 100*(highest(market.Close,VixFixLength)-market.Low)/highest(market.Close,VixFixLength)
+E = EMA(market.Close,EmaLength), seeded by SMA
+flat and VIXFix > previousVIXFix and external.Close > previousExternalClose and market.Close > E => target +Volume
+held long and market.Close < E => target 0
+no short entry; no implicit price substitute for the external index
+```
+
+## Параметры и значения по умолчанию
+
+| Параметр | По умолчанию |
+|---|---|
+| `CandleType` | `1 Minutes` |
+| `VixFixLength` | `22` |
+| `EmaLength` | `50` |
+| `VolatilitySecurity` | `null` |

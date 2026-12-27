@@ -1,36 +1,46 @@
-# ETH/USDT EMA 交叉策略
+# ETH/USDT EMA Crossover Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-该策略利用 EMA 交叉并结合多个过滤条件交易 ETH/USDT。
+使用配置的 Security，ETH/USDT 名称不会硬编码交易符号。每次入场必须出现实际快慢 EMA 交叉，并满足趋势、RSI、ATR、成交量的所有条件。完整确认的反向信号会反转仓位。
 
-当 20 周期 EMA 上穿 50 周期 EMA，且价格高于 200 周期 EMA、RSI 大于 30、ATR 高于其移动平均并且成交量大于平均值时建立多头；反向条件下建立空头。
+## 交易规则
 
-出现反向信号时平仓反手，不使用固定止损或止盈。
+C、O、H、L、V 分别为已完成蜡烛的收盘价、开盘价、最高价、最低价和成交量。L / S 为开多 / 开空；X_L / X_S 为全平对应仓位。E 为实际平均成交入场价。
 
-## 细节
+信号仅使用新的已完成蜡烛，并等待所需指标与历史观测就绪。必须允许交易且前一订单已完成。
 
-- **入场条件**：
-  - **多头**：`EMA20 上穿 EMA50` && `Close > EMA200` && `RSI > 30` && `ATR > SMA(ATR,10)` && `Volume > SMA(Volume,20)`
-  - **空头**：`EMA20 下穿 EMA50` && `Close < EMA200` && `RSI < 70` && `ATR > SMA(ATR,10)` && `Volume > SMA(Volume,20)`
-- **方向**：双向
-- **出场条件**：
-  - 反向信号
-- **止损**：无
-- **默认参数**：
-  - `EMA200 Length` = 200
-  - `EMA20 Length` = 20
-  - `EMA50 Length` = 50
-  - `RSI Length` = 14
-  - `ATR Length` = 14
+```text
+F = EMA(C,FastEmaPeriod)
+Q = EMA(C,SlowEmaPeriod)
+T = EMA(C,TrendEmaPeriod)
+R = RSI(C,RsiPeriod)
+A = ATR(AtrPeriod)
+G = A > SMA(A,AtrAveragePeriod) ∧ V > SMA(V,VolumePeriod)
 
-- **过滤器**：
-  - 类别：趋势跟随
-  - 方向：双向
-  - 指标：EMA、RSI、ATR
-  - 止损：无
-  - 复杂度：中等
-  - 时间框架：短期
-  - 季节性：无
-  - 神经网络：无
-  - 背离：无
-  - 风险水平：中等
+L: G ∧ F[t−1] ≤ Q[t−1] ∧ F[t] > Q[t] ∧ C > T ∧ R > 30
+S: G ∧ F[t−1] ≥ Q[t−1] ∧ F[t] < Q[t] ∧ C < T ∧ R < 70
+X_L: S ⇒ -Volume
+X_S: L ⇒ +Volume
+```
+
+反向信号将实际仓位调整为相反方向的完整 Volume；从 +Volume 反转至 -Volume 需下单 2 × Volume。同向信号不加仓。
+
+不另设止损或止盈；上述离场信号以市价单全平。
+
+## 默认参数
+
+```text
+FastEmaPeriod = 20
+SlowEmaPeriod = 50
+TrendEmaPeriod = 200
+RsiPeriod = 14
+AtrPeriod = 14
+AtrAveragePeriod = 10
+VolumePeriod = 20
+CandleType = 1 min
+```
+
+## 源代码
+
+[C#](CS/EthUsdtEmaCrossoverStrategy.cs) | [Python](PY/eth_usdt_ema_crossover_strategy.py)

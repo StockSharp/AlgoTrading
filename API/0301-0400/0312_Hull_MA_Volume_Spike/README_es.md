@@ -1,32 +1,48 @@
-# Estrategia de Pico de Volumen con Hull MA
+# Hull MA Volume Spike
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-La estrategia **Hull MA Volume Spike** está construida en torno a la Media Móvil Hull con detección de picos de volumen.
+La estrategia aplica las siguientes reglas de velas terminadas tanto en C# como en Python.
 
-Las pruebas indican un rendimiento anual promedio de aproximadamente 43%. Funciona mejor en el mercado de acciones.
+## Reglas de negociación
 
-Las señales se activan cuando el pico confirma cambios de tendencia en datos intradía (5m). Esto hace que el método sea adecuado para traders activos.
+C, O, H, L y V son el cierre, apertura, máximo, mínimo y volumen de la vela terminada. L_entry / S_entry abren largos / cortos; X_L / X_S cierran toda la posición correspondiente. E es el precio medio real de entrada.
 
-Los stops dependen de múltiplos de ATR y factores como HmaPeriod, VolumeAvgPeriod. Ajuste estos valores predeterminados para equilibrar el riesgo y la recompensa.
+Solo se procesan velas nuevas terminadas. Deben formarse todos los indicadores y ventanas estadísticas secundarias. SMA y SD incluyen la muestra actual; SD es la desviación estándar poblacional. Se ignoran velas repetidas o antiguas.
 
-## Detalles
-- **Criterios de entrada**: ver implementación para condiciones de indicadores.
-- **Largo/Corto**: Ambos.
-- **Criterios de salida**: señal opuesta o lógica de stops.
-- **Stops**: Sí, usando cálculos basados en indicadores.
-- **Valores predeterminados**:
-  - `HmaPeriod = 9`
-  - `VolumeAvgPeriod = 20`
-  - `VolumeThresholdFactor = 2.0m`
-  - `CandleType = TimeSpan.FromMinutes(5).TimeFrame()`
-- **Filtros**:
-  - Categoría: Seguimiento de tendencia
-  - Dirección: Ambos
-  - Indicadores: Spike
-  - Stops: Sí
-  - Complejidad: Intermedio
-  - Marco temporal: Intradía (5m)
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Medio
+```text
+h = Hull(C,HmaPeriod)
+spike = V >= SMA(V,VolumeAvgPeriod)+VolumeThresholdFactor*SD(V,VolumeAvgPeriod)
+
+L_entry: h > h[t-1] AND spike
+S_entry: h < h[t-1] AND spike
+X_L: h < h[t-1]
+X_S: h > h[t-1]
+```
+
+Las nuevas entradas requieren posición nula. Con una posición abierta se prioriza la salida. Una orden de mercado ajusta la posición ejecutada a +Volume, -Volume o cero; una orden pendiente bloquea otra solicitud.
+
+Tras una orden de señal, CooldownBars bloquea nuevas entradas durante ese número de muestras formadas posteriores. Las salidas por señal y la protección nativa siguen activas.
+
+`CooldownBars`
+
+La protección nativa local usa precios reales ejecutados, vigila bid/ask y cierra toda la posición a mercado. SL y TP se expresan abajo en porcentajes; sin TP no hay objetivo de beneficio.
+
+```text
+SL = StopLossPercent %
+```
+
+## Parámetros predeterminados
+
+| Parámetro | Valor |
+|---|---|
+| `HmaPeriod` | `9` |
+| `VolumeAvgPeriod` | `20` |
+| `VolumeThresholdFactor` | `2m` |
+| `CooldownBars` | `72` |
+| `StopLossPercent` | `2m` |
+| `CandleType` | `TimeSpan.FromMinutes(5).TimeFrame()` |
+
+## Código fuente
+
+[C#](CS/HullMaWithVolumeSpikeStrategy.cs) | [Python](PY/hull_ma_volume_spike_strategy.py)

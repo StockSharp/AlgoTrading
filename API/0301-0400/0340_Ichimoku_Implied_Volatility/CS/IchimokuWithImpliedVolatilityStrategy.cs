@@ -1,352 +1,302 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
-using System.Linq;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Collections;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Ichimoku with Implied Volatility strategy.
-/// Entry condition:
-/// Long: Price > Kumo && Tenkan > Kijun && IV > Avg(IV, N)
-/// Short: Price < Kumo && Tenkan < Kijun && IV > Avg(IV, N)
-/// Exit condition:
-/// Long: Price < Kumo
-/// Short: Price > Kumo
-/// </summary>
+/// <summary>Ichimoku Implied Volatility strategy.</summary>
 public class IchimokuWithImpliedVolatilityStrategy : Strategy
 {
-	private static readonly object _ivSync = new();
+	private readonly StrategyParam<int> _pTenkanPeriod;
+	private readonly StrategyParam<int> _pKijunPeriod;
+	private readonly StrategyParam<int> _pSenkouSpanBPeriod;
+	private readonly StrategyParam<int> _pIVPeriod;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<string> _pSignalHistoryFile;
+	private readonly StrategyParam<TimeSpan> _pSignalMaxAge;
+	private int _cooldown;
+	private readonly List<(DateTime published, decimal[] values)> _observations = [];
+	private int _observationIndex;
+	private Ichimoku _cloud;
+	private SimpleMovingAverage _ivMean;
+	private bool _previousBull, _previousBear;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	private readonly StrategyParam<int> _tenkanPeriod;
-	private readonly StrategyParam<int> _kijunPeriod;
-	private readonly StrategyParam<int> _senkouSpanBPeriod;
-	private readonly StrategyParam<int> _ivPeriod;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<DataType> _candleType;
-
-	private readonly Queue<decimal> _impliedVolatilityHistory = [];
-	private decimal _avgImpliedVolatility;
-	private decimal _impliedVolatilitySum;
-	private decimal _currentImpliedVolatility;
-
-	// Store previous indicator values for easier tracking
-	private decimal _prevPrice;
-	private bool _prevAboveKumo;
-	private bool _prevTenkanAboveKijun;
-	private int _cooldownRemaining;
-
-	/// <summary>
-	/// Tenkan-Sen period.
-	/// </summary>
-	public int TenkanPeriod
-	{
-		get => _tenkanPeriod.Value;
-		set => _tenkanPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Kijun-Sen period.
-	/// </summary>
-	public int KijunPeriod
-	{
-		get => _kijunPeriod.Value;
-		set => _kijunPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Senkou Span B period.
-	/// </summary>
-	public int SenkouSpanBPeriod
-	{
-		get => _senkouSpanBPeriod.Value;
-		set => _senkouSpanBPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Implied Volatility averaging period.
-	/// </summary>
-	public int IVPeriod
-	{
-		get => _ivPeriod.Value;
-		set => _ivPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Closed candles to wait before another position change.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Type of candles to use.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Constructor with default parameters.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public IchimokuWithImpliedVolatilityStrategy()
 	{
-		_tenkanPeriod = Param(nameof(TenkanPeriod), 9)
+		_pTenkanPeriod = Param(nameof(TenkanPeriod), 9)
 		.SetGreaterThanZero()
 		.SetDisplay("Tenkan-Sen Period", "Tenkan-Sen (Conversion Line) period", "Ichimoku Settings")
-		
-		.SetOptimize(5, 13, 2);
 
-		_kijunPeriod = Param(nameof(KijunPeriod), 26)
+		.SetOptimize(5, 13, 2);
+		_pKijunPeriod = Param(nameof(KijunPeriod), 26)
 		.SetGreaterThanZero()
 		.SetDisplay("Kijun-Sen Period", "Kijun-Sen (Base Line) period", "Ichimoku Settings")
-		
-		.SetOptimize(20, 30, 2);
 
-		_senkouSpanBPeriod = Param(nameof(SenkouSpanBPeriod), 52)
+		.SetOptimize(20, 30, 2);
+		_pSenkouSpanBPeriod = Param(nameof(SenkouSpanBPeriod), 52)
 		.SetGreaterThanZero()
 		.SetDisplay("Senkou Span B Period", "Senkou Span B (2nd Leading Span) period", "Ichimoku Settings")
-		
-		.SetOptimize(40, 60, 4);
 
-		_ivPeriod = Param(nameof(IVPeriod), 20)
+		.SetOptimize(40, 60, 4);
+		_pIVPeriod = Param(nameof(IVPeriod), 20)
 		.SetGreaterThanZero()
 		.SetDisplay("IV Period", "Implied Volatility averaging period", "Volatility Settings")
-		
-		.SetOptimize(10, 30, 5);
 
-		_cooldownBars = Param(nameof(CooldownBars), 24)
+		.SetOptimize(10, 30, 5);
+		_pCooldownBars = Param(nameof(CooldownBars), 24)
 		.SetNotNegative()
 		.SetDisplay("Cooldown Bars", "Closed candles to wait before another position change", "General");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(15).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(15).TimeFrame())
 		.SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pSignalHistoryFile = Param<string>(nameof(SignalHistoryFile), (string)null).SetDisplay("SignalHistoryFile", "SignalHistoryFile", "Inputs");
+		_pSignalMaxAge = Param(nameof(SignalMaxAge), TimeSpan.FromDays(1));
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Tenkan Period.</summary>
+	public int TenkanPeriod
+	{
+		get => _pTenkanPeriod.Value;
+		set => _pTenkanPeriod.Value = value;
+	}
+
+	/// <summary>Kijun Period.</summary>
+	public int KijunPeriod
+	{
+		get => _pKijunPeriod.Value;
+		set => _pKijunPeriod.Value = value;
+	}
+
+	/// <summary>Senkou Span BPeriod.</summary>
+	public int SenkouSpanBPeriod
+	{
+		get => _pSenkouSpanBPeriod.Value;
+		set => _pSenkouSpanBPeriod.Value = value;
+	}
+
+	/// <summary>IVPeriod.</summary>
+	public int IVPeriod
+	{
+		get => _pIVPeriod.Value;
+		set => _pIVPeriod.Value = value;
+	}
+
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
+
+	/// <summary>Signal History File.</summary>
+	public string SignalHistoryFile
+	{
+		get => _pSignalHistoryFile.Value;
+		set => _pSignalHistoryFile.Value = value;
+	}
+
+	/// <summary>Signal Max Age.</summary>
+	public TimeSpan SignalMaxAge
+	{
+		get => _pSignalMaxAge.Value;
+		set => _pSignalMaxAge.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-		// reset stored values
-		_impliedVolatilityHistory.Clear();
-
-		_prevAboveKumo = default;
-		_prevTenkanAboveKijun = default;
-		_prevPrice = default;
-		_avgImpliedVolatility = default;
-		_impliedVolatilitySum = default;
-		_currentImpliedVolatility = default;
-		_cooldownRemaining = default;
+		ResetState();
 	}
 
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_cooldown = 0;
+		_observations.Clear();
+		_observationIndex = -1;
+		_previousBull = _previousBear = false;
+	}
+
+	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		// Create Ichimoku indicator
-		var ichimoku = new Ichimoku
-		{
-			Tenkan = { Length = TenkanPeriod },
-			Kijun = { Length = KijunPeriod },
-			SenkouB = { Length = SenkouSpanBPeriod }
-		};
-
-		// Subscribe to candles and bind indicator
+		ResetState();
+		LoadObservations();
+		_cloud = new Ichimoku();
+		_cloud.Tenkan.Length = TenkanPeriod;
+		_cloud.Kijun.Length = KijunPeriod;
+		_cloud.SenkouB.Length = SenkouSpanBPeriod;
+		_ivMean = new SimpleMovingAverage { Length = IVPeriod };
 		var subscription = SubscribeCandles(CandleType);
-
-		subscription
-		.BindEx(ichimoku, ProcessCandle)
-		.Start();
-
-		// Create chart visualization if available
+		subscription.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, ichimoku);
 			DrawOwnTrades(area);
+			Plot(area, _cloud);
+			Plot(CreateChartArea(), _ivMean);
 		}
-
-		// Enable position protection using Kijun-Sen as stop-loss
-		StartProtection(
-		new Unit(0), // No take profit
-		new Unit(0)  // Dynamic stop-loss will be handled manually
-		);
 	}
 
-	/// <summary>
-	/// Process each candle and Ichimoku values.
-	/// </summary>
-	private void ProcessCandle(ICandleMessage candle, IIndicatorValue ichimokuValue)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		// Skip unfinished candles
-		if (candle.State != CandleStates.Finished)
-		return;
-
-		// Check if strategy is ready to trade
-		if (!IsFormedAndOnlineAndAllowTrading())
-		return;
-
-		// Get Ichimoku values
-		var ichimokuTyped = (IchimokuValue)ichimokuValue;
-
-		if (ichimokuTyped.Tenkan is not decimal tenkan)
-		return;
-
-		if (ichimokuTyped.Kijun is not decimal kijun)
-		return;
-
-		if (ichimokuTyped.SenkouA is not decimal senkouA)
-		return;
-
-		if (ichimokuTyped.SenkouB is not decimal senkouB)
-		return;
-
-		// Determine if price is above Kumo (cloud)
-		var kumoTop = Math.Max(senkouA, senkouB);
-		var kumoBottom = Math.Min(senkouA, senkouB);
-		var priceAboveKumo = candle.ClosePrice > kumoTop;
-		var priceBelowKumo = candle.ClosePrice < kumoBottom;
-
-		// Check Tenkan/Kijun cross
-		var tenkanAboveKijun = tenkan > kijun;
-
-		// Update Implied Volatility (in a real system, this would come from market data)
-		UpdateImpliedVolatility(candle);
-
-		// Check IV condition
-		var ivHigherThanAverage = GetImpliedVolatility() > _avgImpliedVolatility;
-
-		if (_cooldownRemaining > 0)
-			_cooldownRemaining--;
-
-		// First run, just store values
-		if (_prevPrice == 0)
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
 		{
-			_prevPrice = candle.ClosePrice;
-			_prevAboveKumo = priceAboveKumo;
-			_prevTenkanAboveKijun = tenkanAboveKijun;
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
+	}
+
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		var cloud = (IchimokuValue)_cloud.Process(candle);
+		var row = ReadObservation(candle.OpenTime);
+		if (row is null)
+		{
+			TradeSignals(false, false, true, true);
 			return;
 		}
-
-		var bullishSetup = priceAboveKumo && tenkanAboveKijun && ivHigherThanAverage;
-		var bearishSetup = priceBelowKumo && !tenkanAboveKijun && ivHigherThanAverage;
-		var bullishTransition = bullishSetup && (!_prevAboveKumo || !_prevTenkanAboveKijun);
-		var bearishTransition = bearishSetup && (_prevAboveKumo || _prevTenkanAboveKijun);
-
-		// Long entry condition
-		if (_cooldownRemaining == 0 && bullishTransition && Position <= 0)
-		{
-			LogInfo("Long signal: Price above Kumo, Tenkan above Kijun, IV elevated");
-			BuyMarket(Volume + (Position < 0 ? Math.Abs(Position) : 0m));
-			_cooldownRemaining = CooldownBars;
-		}
-		// Short entry condition
-		else if (_cooldownRemaining == 0 && bearishTransition && Position >= 0)
-		{
-			LogInfo("Short signal: Price below Kumo, Tenkan below Kijun, IV elevated");
-			SellMarket(Volume + (Position > 0 ? Math.Abs(Position) : 0m));
-			_cooldownRemaining = CooldownBars;
-		}
-
-		// Exit conditions
-
-		// Exit long if price falls below Kumo
-		if (Position > 0 && !priceAboveKumo)
-		{
-			LogInfo("Exit long: Price fell below Kumo");
-			SellMarket(Math.Abs(Position));
-			_cooldownRemaining = CooldownBars;
-		}
-		// Exit short if price rises above Kumo
-		else if (Position < 0 && !priceBelowKumo)
-		{
-			LogInfo("Exit short: Price rose above Kumo");
-			BuyMarket(Math.Abs(Position));
-			_cooldownRemaining = CooldownBars;
-		}
-
-		// Use Kijun-Sen as trailing stop
-		ApplyKijunAsStop(candle.ClosePrice, kijun);
-
-		// Update previous values
-		_prevPrice = candle.ClosePrice;
-		_prevAboveKumo = priceAboveKumo;
-		_prevTenkanAboveKijun = tenkanAboveKijun;
+		var mean = NumberValue(_ivMean, row[0], candle.OpenTime);
+		if (!_cloud.IsFormed || !_ivMean.IsFormed || cloud.Tenkan is not decimal tenkan || cloud.Kijun is not decimal kijun
+			|| cloud.SenkouA is not decimal a || cloud.SenkouB is not decimal b)
+			return;
+		var high = Math.Max(a, b);
+		var low = Math.Min(a, b);
+		var bull = candle.ClosePrice > high && tenkan > kijun && row[0] > mean;
+		var bear = candle.ClosePrice < low && tenkan < kijun && row[0] > mean;
+		var buy = bull && !_previousBull;
+		var sell = bear && !_previousBear;
+		_previousBull = bull;
+		_previousBear = bear;
+		TradeSignals(buy, sell, candle.ClosePrice <= high || candle.ClosePrice < kijun, candle.ClosePrice >= low || candle.ClosePrice > kijun);
 	}
 
-	/// <summary>
-	/// Update implied volatility value.
-	/// In a real implementation, this would fetch data from market.
-	/// </summary>
-	private void UpdateImpliedVolatility(ICandleMessage candle)
+	private void TradeSignals(bool buy, bool sell, bool closeLong, bool closeShort)
 	{
-		lock (_ivSync)
+		var cooling = _cooldown > 0;
+		if (cooling)
+			_cooldown--;
+		if (!CanTrade)
+			return;
+		var side = buy ? 1 : sell ? -1 : 0;
+		if (!cooling && side != 0 && Math.Sign(Position) != side)
 		{
-			// Simple IV simulation based on candle's high-low range
-			// In reality, this would come from option pricing data
-			decimal iv = (candle.HighPrice - candle.LowPrice) / candle.OpenPrice * 100;
-
-			// Add to history and maintain history length
-			_currentImpliedVolatility = iv;
-			_impliedVolatilityHistory.Enqueue(iv);
-			_impliedVolatilitySum += iv;
-
-			if (_impliedVolatilityHistory.Count > IVPeriod)
+			ApplyTarget(side * Volume);
+			_cooldown = CooldownBars;
+			return;
+		}
+		if (Position != 0m)
+		{
+			if (Position > 0m ? closeLong : closeShort)
 			{
-				_impliedVolatilitySum -= _impliedVolatilityHistory.Dequeue();
+				ApplyTarget(0m);
+				_cooldown = CooldownBars;
 			}
-
-			_avgImpliedVolatility = _impliedVolatilityHistory.Count > 0
-				? _impliedVolatilitySum / _impliedVolatilityHistory.Count
-				: 0;
-
-			LogInfo($"IV: {iv}, Avg IV: {_avgImpliedVolatility}");
 		}
-	}
-
-	/// <summary>
-	/// Get current implied volatility.
-	/// </summary>
-	private decimal GetImpliedVolatility()
-	{
-		return _currentImpliedVolatility;
-	}
-
-	/// <summary>
-	/// Use Kijun-Sen as a trailing stop level.
-	/// </summary>
-	private void ApplyKijunAsStop(decimal price, decimal kijun)
-	{
-		// Long position: exit if price drops below Kijun
-		if (Position > 0 && price < kijun)
+		else if (!cooling && side != 0)
 		{
-			LogInfo("Kijun-Sen stop triggered for long position");
-			SellMarket(Math.Abs(Position));
-		}
-		// Short position: exit if price rises above Kijun
-		else if (Position < 0 && price > kijun)
-		{
-			LogInfo("Kijun-Sen stop triggered for short position");
-			BuyMarket(Math.Abs(Position));
+			ApplyTarget(side * Volume);
+			_cooldown = CooldownBars;
 		}
 	}
+
+	private void LoadObservations()
+	{
+		if (string.IsNullOrWhiteSpace(SignalHistoryFile) || !File.Exists(SignalHistoryFile) || SignalMaxAge <= TimeSpan.Zero)
+			throw new InvalidOperationException("SignalHistoryFile and a positive SignalMaxAge are required.");
+		var lines = File.ReadAllLines(SignalHistoryFile);
+		if (lines.Length < 2 || lines[0].Trim() != "PublishedAt,SecurityId,ImpliedVolatility")
+			throw new InvalidOperationException("SignalHistoryFile has an invalid header or contains no observations.");
+		var keys = new HashSet<(DateTime, string)>();
+		foreach (var line in lines.Skip(1))
+		{
+			var cells = line.Split(',').Select(x => x.Trim()).ToArray();
+			if (cells.Length != 3
+				|| !DateTime.TryParseExact(cells[0], "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var published)
+				|| published.Kind != DateTimeKind.Utc || string.IsNullOrWhiteSpace(cells[1])
+				|| !keys.Add((published, cells[1].ToUpperInvariant())))
+				throw new InvalidOperationException("SignalHistoryFile contains an invalid UTC publication or duplicate observation.");
+			var values = new decimal[1];
+			for (var i = 0; i < values.Length; i++)
+				if (!decimal.TryParse(cells[i + 2], NumberStyles.Float, CultureInfo.InvariantCulture, out values[i]))
+					throw new InvalidOperationException("SignalHistoryFile contains a nonnumeric factor.");
+			if (values[0] <= 0m)
+				throw new InvalidOperationException("SignalHistoryFile contains an out-of-range factor.");
+			if (string.Equals(cells[1], Security.Id, StringComparison.OrdinalIgnoreCase))
+				_observations.Add((published, values));
+		}
+		_observations.Sort((a, b) => a.published.CompareTo(b.published));
+	}
+
+	private decimal[] ReadObservation(DateTime time)
+	{
+		while (_observationIndex + 1 < _observations.Count && _observations[_observationIndex + 1].published <= time)
+			_observationIndex++;
+		if (_observationIndex < 0)
+			return null;
+		var row = _observations[_observationIndex];
+		return time - row.published <= SignalMaxAge ? row.values : null;
+	}
+
 }

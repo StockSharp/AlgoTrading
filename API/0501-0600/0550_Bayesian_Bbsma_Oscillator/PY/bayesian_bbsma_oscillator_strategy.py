@@ -1,231 +1,276 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan
-from StockSharp.Messages import DataType, CandleStates, UnitTypes, Unit
-from StockSharp.Algo.Indicators import BollingerBands, SimpleMovingAverage
+from System import Array, String, Int32, DateTimeKind, DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from StockSharp.Algo.Indicators import *
 from StockSharp.Algo.Strategies import Strategy
-from indicator_extensions import *
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, Sides, Unit, UnitTypes
+from indicator_extensions import process_candle, process_float, to_decimal
+
 
 class bayesian_bbsma_oscillator_strategy(Strategy):
     def __init__(self):
         super(bayesian_bbsma_oscillator_strategy, self).__init__()
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-        self._bb_sma_period = self.Param("BbSmaPeriod", 20) \
-            .SetGreaterThanZero() \
-            .SetDisplay("BB SMA Period", "Bollinger Bands SMA period", "Bollinger Bands")
-        self._bb_std_dev_mult = self.Param("BbStdDevMult", 2.5) \
-            .SetDisplay("BB StdDev Mult", "Bollinger Bands standard deviation multiplier", "Bollinger Bands")
-        self._ao_fast = self.Param("AoFast", 5) \
-            .SetGreaterThanZero() \
-            .SetDisplay("AO Fast", "Fast period for Awesome Oscillator", "Oscillators")
-        self._ao_slow = self.Param("AoSlow", 34) \
-            .SetGreaterThanZero() \
-            .SetDisplay("AO Slow", "Slow period for Awesome Oscillator", "Oscillators")
-        self._ac_fast = self.Param("AcFast", 5) \
-            .SetGreaterThanZero() \
-            .SetDisplay("AC Fast", "Smoothing period for Accelerator Oscillator", "Oscillators")
-        self._sma_period = self.Param("SmaPeriod", 20) \
-            .SetGreaterThanZero() \
-            .SetDisplay("SMA Period", "Simple moving average period", "General")
-        self._bayes_period = self.Param("BayesPeriod", 20) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Bayes Period", "Lookback period for probability calculation", "Bayesian")
-        self._lower_threshold = self.Param("LowerThreshold", 15.0) \
-            .SetDisplay("Lower Threshold", "Probability threshold (%)", "Bayesian")
-        self._use_bw_confirmation = self.Param("UseBwConfirmation", False) \
-            .SetDisplay("Use BW Confirmation", "Require Bill Williams confirmation", "Filters")
-        self._jaw_length = self.Param("JawLength", 13) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Jaw Length", "Alligator jaw SMA length", "Filters")
-
-        self._prev_ao = 0.0
-        self._prev_ac = 0.0
-        self._prev_sigma_probs_up = 0.0
-        self._prev_sigma_probs_down = 0.0
-        self._prev_prob_prime = 0.0
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._pBbSmaPeriod = self.Param("BbSmaPeriod", 20).SetDisplay("Bb Sma Period", "Bb Sma Period", "Strategy")
+        self._pBbStdDevMult = self.Param("BbStdDevMult", 2.5).SetDisplay("Bb Std Dev Mult", "Bb Std Dev Mult", "Strategy")
+        self._pAoFast = self.Param("AoFast", 5).SetDisplay("Ao Fast", "Ao Fast", "Strategy")
+        self._pAoSlow = self.Param("AoSlow", 34).SetDisplay("Ao Slow", "Ao Slow", "Strategy")
+        self._pAcFast = self.Param("AcFast", 5).SetDisplay("Ac Fast", "Ac Fast", "Strategy")
+        self._pSmaPeriod = self.Param("SmaPeriod", 20).SetDisplay("Sma Period", "Sma Period", "Strategy")
+        self._pBayesPeriod = self.Param("BayesPeriod", 20).SetDisplay("Bayes Period", "Bayes Period", "Strategy")
+        self._pLowerThreshold = self.Param("LowerThreshold", 15.0).SetDisplay("Lower Threshold", "Lower Threshold", "Strategy")
+        self._pJawLength = self.Param("JawLength", 13).SetDisplay("Jaw Length", "Jaw Length", "Strategy")
+        self._pIsBwConfirmationEnabled = self.Param("IsBwConfirmationEnabled", False).SetDisplay("Is Bw Confirmation Enabled", "Is Bw Confirmation Enabled", "Strategy")
+        self.OrderRegistering += self._record_pending
+        self._reset_state()
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def CandleType(self):
+        return self._pCandleType.Value
 
-    @candle_type.setter
-    def candle_type(self, value):
-        self._candle_type.Value = value
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    @property
+    def BbSmaPeriod(self):
+        return int(self._pBbSmaPeriod.Value)
+
+    @BbSmaPeriod.setter
+    def BbSmaPeriod(self, value):
+        self._pBbSmaPeriod.Value = value
+
+    @property
+    def BbStdDevMult(self):
+        return float(self._pBbStdDevMult.Value)
+
+    @BbStdDevMult.setter
+    def BbStdDevMult(self, value):
+        self._pBbStdDevMult.Value = value
+
+    @property
+    def AoFast(self):
+        return int(self._pAoFast.Value)
+
+    @AoFast.setter
+    def AoFast(self, value):
+        self._pAoFast.Value = value
+
+    @property
+    def AoSlow(self):
+        return int(self._pAoSlow.Value)
+
+    @AoSlow.setter
+    def AoSlow(self, value):
+        self._pAoSlow.Value = value
+
+    @property
+    def AcFast(self):
+        return int(self._pAcFast.Value)
+
+    @AcFast.setter
+    def AcFast(self, value):
+        self._pAcFast.Value = value
+
+    @property
+    def SmaPeriod(self):
+        return int(self._pSmaPeriod.Value)
+
+    @SmaPeriod.setter
+    def SmaPeriod(self, value):
+        self._pSmaPeriod.Value = value
+
+    @property
+    def BayesPeriod(self):
+        return int(self._pBayesPeriod.Value)
+
+    @BayesPeriod.setter
+    def BayesPeriod(self, value):
+        self._pBayesPeriod.Value = value
+
+    @property
+    def LowerThreshold(self):
+        return float(self._pLowerThreshold.Value)
+
+    @LowerThreshold.setter
+    def LowerThreshold(self, value):
+        self._pLowerThreshold.Value = value
+
+    @property
+    def JawLength(self):
+        return int(self._pJawLength.Value)
+
+    @JawLength.setter
+    def JawLength(self, value):
+        self._pJawLength.Value = value
+
+    @property
+    def IsBwConfirmationEnabled(self):
+        return self._pIsBwConfirmationEnabled.Value
+
+    @IsBwConfirmationEnabled.setter
+    def IsBwConfirmationEnabled(self, value):
+        self._pIsBwConfirmationEnabled.Value = value
+
+    def GetWorkingSecurities(self):
+        if self.Security is None:
+            return []
+        return [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._conditions = []
+        self._jaw_values = []
+        self._previous_ao = self._previous_ac = None
+        self._previous_up = self._previous_down = self._previous_prime = None
 
     def OnReseted(self):
         super(bayesian_bbsma_oscillator_strategy, self).OnReseted()
-        self._prev_ao = 0.0
-        self._prev_ac = 0.0
-        self._prev_sigma_probs_up = 0.0
-        self._prev_sigma_probs_down = 0.0
-        self._prev_prob_prime = 0.0
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(bayesian_bbsma_oscillator_strategy, self).OnStarted2(time)
-
-        self._bb = BollingerBands()
-        self._bb.Length = self._bb_sma_period.Value
-        self._bb.Width = self._bb_std_dev_mult.Value
-
-        self._sma_close = SimpleMovingAverage()
-        self._sma_close.Length = self._sma_period.Value
-
-        self._ao_fast_sma = SimpleMovingAverage()
-        self._ao_fast_sma.Length = self._ao_fast.Value
-
-        self._ao_slow_sma = SimpleMovingAverage()
-        self._ao_slow_sma.Length = self._ao_slow.Value
-
-        self._ac_sma = SimpleMovingAverage()
-        self._ac_sma.Length = self._ac_fast.Value
-
-        self._jaw_sma = SimpleMovingAverage()
-        self._jaw_sma.Length = self._jaw_length.Value
-
-        self._bb_upper_up_sma = SimpleMovingAverage()
-        self._bb_upper_up_sma.Length = self._bayes_period.Value
-
-        self._bb_upper_down_sma = SimpleMovingAverage()
-        self._bb_upper_down_sma.Length = self._bayes_period.Value
-
-        self._bb_basis_up_sma = SimpleMovingAverage()
-        self._bb_basis_up_sma.Length = self._bayes_period.Value
-
-        self._bb_basis_down_sma = SimpleMovingAverage()
-        self._bb_basis_down_sma.Length = self._bayes_period.Value
-
-        self._sma_up_sma = SimpleMovingAverage()
-        self._sma_up_sma.Length = self._bayes_period.Value
-
-        self._sma_down_sma = SimpleMovingAverage()
-        self._sma_down_sma.Length = self._bayes_period.Value
-
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.BindEx(self._bb, self._process_candle).Start()
-
-        self.StartProtection(
-            takeProfit=Unit(2, UnitTypes.Percent),
-            stopLoss=Unit(1, UnitTypes.Percent)
-        )
-
+        self._reset_state()
+        self._mean = SimpleMovingAverage()
+        self._mean.Length = self.BbSmaPeriod
+        self._deviation = StandardDeviation()
+        self._deviation.Length = self.BbSmaPeriod
+        self._sma = SimpleMovingAverage()
+        self._sma.Length = self.SmaPeriod
+        self._aoFast = SimpleMovingAverage()
+        self._aoFast.Length = self.AoFast
+        self._aoSlow = SimpleMovingAverage()
+        self._aoSlow.Length = self.AoSlow
+        self._jaw = SmoothedMovingAverage()
+        self._jaw.Length = self.JawLength
+        self._ac_mean = SimpleMovingAverage()
+        self._ac_mean.Length = self.AcFast
+        if self.BayesPeriod < 1 or not 0.0 < self.LowerThreshold < 100.0:
+            raise InvalidOperationException("A positive probability window and a threshold between zero and 100 are required.")
+        subscription = self.SubscribeCandles(self.CandleType)
+        subscription.Bind(self._process_candle).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, self._bb)
             self.DrawOwnTrades(area)
+            self._plot(area, self._mean)
+            self._plot(area, self._sma)
 
-    def _process_candle(self, candle, bb_value):
-        if candle.State != CandleStates.Finished:
+    def _plot(self, area, indicator):
+        element = self.DrawIndicator(area, indicator)
+
+        def draw(_, value):
+            data = area.Chart.CreateData()
+            data.Group(value.Time).Add(element, value)
+            area.Chart.Draw(data)
+
+        indicator.Changed += draw
+
+    def _record_pending(self, order):
+        self._pending_order = order
+
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _number_value(self, indicator, number, time):
+        value = process_float(indicator, number, time, True)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-
-        bb_upper = bb_value.UpBand
-        bb_lower = bb_value.LowBand
-        bb_basis = bb_value.MovingAverage
-
-        if bb_upper is None or bb_lower is None or bb_basis is None:
+        self._last_time = candle.OpenTime
+        mean = self._candle_value(self._mean, candle)
+        deviation = self._candle_value(self._deviation, candle)
+        sma = self._candle_value(self._sma, candle)
+        aoFast = self._number_value(self._aoFast, float(candle.HighPrice + candle.LowPrice) / 2.0, candle.OpenTime)
+        aoSlow = self._number_value(self._aoSlow, float(candle.HighPrice + candle.LowPrice) / 2.0, candle.OpenTime)
+        jaw = self._number_value(self._jaw, float(candle.HighPrice + candle.LowPrice) / 2.0, candle.OpenTime)
+        ao = aoFast - aoSlow
+        ao_is_formed = self._aoFast.IsFormed and self._aoSlow.IsFormed
+        ac = ao - self._number_value(self._ac_mean, ao, candle.OpenTime) if ao_is_formed else 0.0
+        previous_ao, previous_ac = self._previous_ao, self._previous_ac
+        if ao_is_formed:
+            self._previous_ao = ao
+        if self._ac_mean.IsFormed:
+            self._previous_ac = ac
+        if self._jaw.IsFormed:
+            self._jaw_values.append(jaw)
+            if len(self._jaw_values) > 9:
+                self._jaw_values.pop(0)
+        if not self._mean.IsFormed or not self._deviation.IsFormed or not self._sma.IsFormed:
             return
-
-        bb_upper = float(bb_upper)
-        bb_lower = float(bb_lower)
-        bb_basis = float(bb_basis)
-
-        t = candle.ServerTime
-        close = float(candle.ClosePrice)
-        median = (float(candle.HighPrice) + float(candle.LowPrice)) / 2.0
-
-        sma_val = process_float(self._sma_close, close, t, True)
-        ao_fast_val = process_float(self._ao_fast_sma, median, t, True)
-        ao_slow_val = process_float(self._ao_slow_sma, median, t, True)
-        jaw_val = process_float(self._jaw_sma, close, t, True)
-
-        if not ao_slow_val.IsFormed or not sma_val.IsFormed:
+        levels = (mean + deviation * self.BbStdDevMult, mean, sma)
+        self._conditions.append([1 if float(candle.ClosePrice) > level else -1 if float(candle.ClosePrice) < level else 0 for level in levels])
+        if len(self._conditions) > self.BayesPeriod:
+            self._conditions.pop(0)
+        if len(self._conditions) < self.BayesPeriod or self.IsBwConfirmationEnabled and (previous_ao is None or previous_ac is None or len(self._jaw_values) < 9):
             return
-
-        sma_close = float(sma_val)
-        ao_fast_v = float(ao_fast_val)
-        ao_slow_v = float(ao_slow_val)
-        jaw = float(jaw_val)
-
-        ao = ao_fast_v - ao_slow_v
-        ao_sma_value = process_float(self._ac_sma, ao, t, True)
-        if not ao_sma_value.IsFormed:
+        current = self._calculate_probability()
+        if current is None:
             return
-
-        ac = ao - float(ao_sma_value)
-
-        ac_is_blue = ac > self._prev_ac
-        ao_is_green = ao > self._prev_ao
-
-        prob_bb_upper_up = float(process_float(self._bb_upper_up_sma, 1.0 if close > bb_upper else 0.0, t, True))
-
-        prob_bb_upper_down = float(process_float(self._bb_upper_down_sma, 1.0 if close < bb_upper else 0.0, t, True))
-
-        prob_bb_basis_up = float(process_float(self._bb_basis_up_sma, 1.0 if close > bb_basis else 0.0, t, True))
-
-        prob_bb_basis_down = float(process_float(self._bb_basis_down_sma, 1.0 if close < bb_basis else 0.0, t, True))
-
-        prob_sma_up = float(process_float(self._sma_up_sma, 1.0 if close > sma_close else 0.0, t, True))
-
-        prob_sma_down = float(process_float(self._sma_down_sma, 1.0 if close < sma_close else 0.0, t, True))
-
-        if not self._bb_upper_up_sma.IsFormed:
+        previous_up, previous_down, previous_prime = self._previous_up, self._previous_down, self._previous_prime
+        self._previous_up, self._previous_down, self._previous_prime = current
+        if previous_up is None:
             return
-
-        sum_bb_upper = prob_bb_upper_up + prob_bb_upper_down
-        sum_bb_basis = prob_bb_basis_up + prob_bb_basis_down
-        sum_sma = prob_sma_up + prob_sma_down
-
-        if sum_bb_upper == 0 or sum_bb_basis == 0 or sum_sma == 0:
-            self._prev_ao = ao
-            self._prev_ac = ac
+        threshold = self.LowerThreshold / 100.0
+        prime_cross = previous_prime <= threshold and current[2] > threshold
+        shifted_jaw = self._jaw_values[0] if len(self._jaw_values) >= 9 else 0.0
+        bull = not self.IsBwConfirmationEnabled or ao > previous_ao and ac > previous_ac and float(candle.ClosePrice) > shifted_jaw and float(candle.OpenPrice) > shifted_jaw
+        bear = not self.IsBwConfirmationEnabled or ao < previous_ao and ac < previous_ac and float(candle.ClosePrice) < shifted_jaw and float(candle.OpenPrice) < shifted_jaw
+        is_buy = bull and (previous_up <= threshold and current[0] > threshold or prime_cross and current[0] > current[1])
+        is_sell = bear and (previous_down <= threshold and current[1] > threshold or prime_cross and current[1] > current[0])
+        if not self._can_trade:
             return
+        if is_buy and self.Position <= 0:
+            self._apply_target(self.Volume)
+        elif is_sell and self.Position >= 0:
+            self._apply_target(Decimal.Negate(self.Volume))
 
-        p_up_bb_upper = prob_bb_upper_up / sum_bb_upper
-        p_up_bb_basis = prob_bb_basis_up / sum_bb_basis
-        p_up_sma = prob_sma_up / sum_sma
-
-        num_down = p_up_bb_upper * p_up_bb_basis * p_up_sma
-        den_down = num_down + (1.0 - p_up_bb_upper) * (1.0 - p_up_bb_basis) * (1.0 - p_up_sma)
-        sigma_probs_down = num_down / den_down if den_down != 0 else 0.0
-
-        p_down_bb_upper = prob_bb_upper_down / sum_bb_upper
-        p_down_bb_basis = prob_bb_basis_down / sum_bb_basis
-        p_down_sma = prob_sma_down / sum_sma
-
-        num_up = p_down_bb_upper * p_down_bb_basis * p_down_sma
-        den_up = num_up + (1.0 - p_down_bb_upper) * (1.0 - p_down_bb_basis) * (1.0 - p_down_sma)
-        sigma_probs_up = num_up / den_up if den_up != 0 else 0.0
-
-        num_prime = sigma_probs_down * sigma_probs_up
-        den_prime = num_prime + (1.0 - sigma_probs_down) * (1.0 - sigma_probs_up)
-        prob_prime = num_prime / den_prime if den_prime != 0 else 0.0
-
-        threshold = float(self._lower_threshold.Value) / 100.0
-
-        upper_threshold = 1.0 - threshold
-
-        long_signal = (sigma_probs_up > upper_threshold and self._prev_sigma_probs_up <= upper_threshold) or \
-                      (prob_prime > upper_threshold and self._prev_prob_prime <= upper_threshold)
-
-        short_signal = (sigma_probs_down > upper_threshold and self._prev_sigma_probs_down <= upper_threshold) or \
-                       (prob_prime < threshold and self._prev_prob_prime >= threshold)
-
-        if long_signal and self.Position == 0:
-            self.BuyMarket()
-        elif short_signal and self.Position == 0:
-            self.SellMarket()
-
-        self._prev_ao = ao
-        self._prev_ac = ac
-        self._prev_sigma_probs_up = sigma_probs_up
-        self._prev_sigma_probs_down = sigma_probs_down
-        self._prev_prob_prime = prob_prime
+    def _calculate_probability(self):
+        above, below = [], []
+        for index in range(3):
+            up = sum(1 for row in self._conditions if row[index] > 0)
+            down = sum(1 for row in self._conditions if row[index] < 0)
+            if up + down == 0:
+                return None
+            above.append(up / float(up + down))
+            below.append(down / float(up + down))
+        def odds(values):
+            numerator, opposite = 1.0, 1.0
+            for value in values:
+                numerator *= value
+                opposite *= 1.0 - value
+            return None if numerator + opposite == 0 else numerator / (numerator + opposite)
+        up, down = odds(above), odds(below)
+        if up is None or down is None:
+            return None
+        product = up * down
+        divisor = product + (1.0 - up) * (1.0 - down)
+        return up, down, 0.0 if divisor == 0 else product / divisor
 
     def CreateClone(self):
         return bayesian_bbsma_oscillator_strategy()

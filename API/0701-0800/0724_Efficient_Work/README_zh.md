@@ -1,29 +1,29 @@
-# Efficient Work 策略
+# Efficient Work — 策略
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-该策略在短期、中期和长期三个周期上使用移动平均线。当快速均线高于两条慢速均线时开多仓，低于两条慢速均线时开空仓。
+基础SMA高于完成的5倍及10倍周期SMA做多，低于两者做空；真实聚合高周期，不能只放大基础均线长度。
 
-## 细节
+### 规则与公式
 
-- **入场条件**：
-  - **多头**：`fast MA > medium MA` 且 `fast MA > high MA`。
-  - **空头**：`fast MA < medium MA` 且 `fast MA < high MA`。
-- **多空方向**：双向。
-- **离场条件**：
-  - 反向信号触发反转。
-- **止损**：无。
-- **默认值**：
-  - `MA Period` = 20
-  - `Medium TF Multiplier` = 5
-  - `High TF Multiplier` = 10
-- **筛选**：
-  - 类型：趋势跟随
-  - 方向：双向
-  - 指标：多个
-  - 止损：无
-  - 复杂度：基础
-  - 时间框架：中期
-  - 季节性：无
-  - 神经网络：无
-  - 背离：无
-  - 风险等级：中等
+公式明确原描述未规定的枢轴确认、过滤组合、数量及退出优先级。
+
+```text
+fast = SMA(base closes,MaPeriod)
+medium = SMA(completed MediumTfMultiplier*baseFrame closes,MaPeriod)
+high = SMA(completed HighTfMultiplier*baseFrame closes,MaPeriod)
+long = fast>medium && fast>high; short = fast<medium && fast<high
+```
+
+C#与Python按下列规则处理已完成K线。`C/O/H/L/V`为收盘/开盘/最高/最低/成交量，`A`为实际平均入场成交价。交叉需前一有效观察。订单将真实仓位调整到完整目标数量。保护在完成收盘时检查并发市场单，不保证在阈值成交；退出优先。日期和时段采用UTC，时段由OpenTime确定。百分比单位为`1 = 1%`。
+
+均线只使用完成的观察，EMA由初始SMA播种。SD为总体标准差，回归横坐标为观察序号。高周期仅由完整基础周期桶组成，保留最近完成值。枢轴信号须等待全部右侧确认柱完成。
+
+### 参数及默认值
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `1 min` |
+| `MaPeriod` | `20` |
+| `MediumTfMultiplier` | `5` |
+| `HighTfMultiplier` | `10` |

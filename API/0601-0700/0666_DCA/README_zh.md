@@ -3,20 +3,35 @@
 
 该策略以固定的报价资产金额定期买入，可以按指定星期几或每隔固定数量的K线执行。到达结束日期后可选择平掉所有仓位。
 
-### 实际调度与数量
+此表是 C# 与 Python 共用的可执行参数契约。保留已公布的数值默认值；原说明未给出的值是明确的实现选择。以下规则明确有歧义的计算和执行时机。
 
-默认：`CandleType=5m`、`CapitalToInvest=200` **计价货币单位**、`StartDate=DateTime.MinValue`、`EndDate=DateTime.MaxValue`、`CloseAllOnLastCandle=false`、`UseDayOfWeek=false`、`DayOfWeek=Wednesday`、`EveryXCandles=72`。
+## 计算与执行规则
 
-只在 `StartDate <= K线日期 < EndDate` 的已完成K线上交易。间隔模式**每72根有效已完成K线**买一次；星期模式在**每周三的首根有效已完成K线**最多买一次。买入量由 `200 / Close` 计算，按 `Security.VolumeStep` **向下取整**并遵守最小/最大量。仅执行市价**买单**，累积多仓；不使用EMA信号，不做空。达到EndDate停止买入；如果 `CloseAllOnLastCandle=true`，在该日或之后首个有效机会卖出**实际剩余仓位**一次。无独立价格止损，滑点可能改变实际成交金额。原说明没有数值默认值，以上是本实现确定的默认配置。
+指标仅在 K 线完成后更新。信号订单数量为目标数量与实际成交仓位的完整差额，并等待上一订单结束。C# 与 Python 实现相同规则。
 
+预算假定证券以预算货币报价。数量按证券步长向下取整并检查限额。市价成交可能改变实际金额。短期历史或不可达到的获利阈值不能证明默认退出行为。
 
+```text
+dates: StartDate.Date <= candle.OpenTime.Date < EndDate.Date
+UseDayOfWeek=false: buy after every EveryXCandles eligible online finished candles
+UseDayOfWeek=true: buy at most once on each selected UTC weekday date
+quantity = floor(min(CapitalToInvest/Close,MaxVolume)/VolumeStep)*VolumeStep
+skip quantities below MinVolume; decimal arithmetic preserves exact step multiples
+each order adds to the actual held long; no shorts or EMA signal
+at/after EndDate stop buying
+CloseAllOnLastCandle=true liquidates the actual remaining long once at/after EndDate
+false leaves the accumulated holding; no forced test-end liquidation
+```
 
-## 参数
-- K线类型
-- 每次交易投入金额
-- 起始日期
-- 结束日期
-- 在最后一根K线全部平仓
-- 使用星期模式
-- 星期几
-- 每隔X根K线
+## 参数及默认值
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `5 Minutes` |
+| `CapitalToInvest` | `200` |
+| `StartDate` | `DateTime.MinValue` |
+| `EndDate` | `DateTime.MaxValue` |
+| `CloseAllOnLastCandle` | `false` |
+| `UseDayOfWeek` | `false` |
+| `DayOfWeek` | `DayOfWeek.Wednesday` |
+| `EveryXCandles` | `72` |

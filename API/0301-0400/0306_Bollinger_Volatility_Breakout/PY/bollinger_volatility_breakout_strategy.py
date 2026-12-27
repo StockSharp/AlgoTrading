@@ -6,9 +6,10 @@ clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
 clr.AddReference("StockSharp.BusinessEntities")
 
-from System import TimeSpan, Math, Decimal
+from System import DateTime, TimeSpan, Math, Decimal, ValueTuple
 from StockSharp.Messages import DataType, CandleStates, OrderStates
 from StockSharp.Algo.Indicators import BollingerBands, AverageTrueRange, SimpleMovingAverage, StandardDeviation, CandleIndicatorValue
+from StockSharp.BusinessEntities import Security
 from StockSharp.Algo.Strategies import Strategy
 from indicator_extensions import *
 
@@ -63,6 +64,7 @@ class bollinger_volatility_breakout_strategy(Strategy):
         self._stop_price = 0.0
         self._pending_order = None
         self._cooldown = 0
+        self._last_time = DateTime.MinValue
 
     def OnStarted2(self, time):
         super(bollinger_volatility_breakout_strategy, self).OnStarted2(time)
@@ -80,9 +82,10 @@ class bollinger_volatility_breakout_strategy(Strategy):
         self._atr_std_dev = StandardDeviation()
         self._atr_std_dev.Length = atr_period
         self._cooldown = 0
+        self._last_time = DateTime.MinValue
 
         subscription = self.SubscribeCandles(self.candle_type)
-        subscription.BindEx(self._bollinger_bands, self._process_candle).Start()
+        subscription.Bind(self._process_candle).Start()
 
         area = self.CreateChartArea()
         if area is not None:
@@ -95,10 +98,12 @@ class bollinger_volatility_breakout_strategy(Strategy):
     def _is_order_pending(self):
         return self._pending_order is not None and self._pending_order.State not in (OrderStates.Done, OrderStates.Failed)
 
-    def _process_candle(self, candle, bollinger_value):
-        if candle.State != CandleStates.Finished:
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
+        self._last_time = candle.OpenTime
 
+        bollinger_value = process_candle(self._bollinger_bands, candle)
         up_band = bollinger_value.UpBand
         low_band = bollinger_value.LowBand
         moving_avg = bollinger_value.MovingAverage
@@ -112,6 +117,8 @@ class bollinger_volatility_breakout_strategy(Strategy):
 
         atr_result = self._atr.Process(CandleIndicatorValue(self._atr, candle))
         atr_value = float(atr_result)
+        if not self._atr.IsFormed:
+            return
 
         atr_average_value = float(process_float(self._atr_sma, Decimal(atr_value), candle.OpenTime, True))
 
@@ -156,6 +163,9 @@ class bollinger_volatility_breakout_strategy(Strategy):
             if price >= middle_band or not is_high_volatility or price >= self._stop_price:
                 self._pending_order = self.BuyMarket(Math.Abs(self.Position))
                 self._cooldown = cd
+
+    def GetWorkingSecurities(self):
+        return [] if self.Security is None else [ValueTuple[Security, DataType](self.Security, self._candle_type.Value)]
 
     def CreateClone(self):
         return bollinger_volatility_breakout_strategy()

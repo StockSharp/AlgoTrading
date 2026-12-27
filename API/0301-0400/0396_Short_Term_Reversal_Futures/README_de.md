@@ -4,7 +4,9 @@
 
 ## Handelsregeln
 
-Die K höchsten Scores werden gekauft, die K niedrigsten leerverkauft; je Position gilt Capital/(2K). Gruppen überlappen nicht, bei vollständigem Gleichstand ist das Ziel null. Ziele bleiben bis zur nächsten planmäßigen Entscheidung, ohne zusätzliche Stopps oder Gewinnziele.
+Die K höchsten Scores werden gekauft, die K niedrigsten leerverkauft; je Position gilt Capital/(2K). Gruppen überlappen nicht, bei vollständigem Gleichstand ist das Ziel null.
+
+Standardmäßig bleiben die Positionen bis zur nächsten Umschichtung bestehen. Ein positiver `StopMultiplier` aktiviert je Position einen Stopp. Der Abstand ergibt sich aus dem Faktor mal der mittleren absoluten Änderung der Tagesschlusskurse über `LookbackPeriod` abgeschlossene Tagesintervalle. Schließt eine Kerze um mindestens diesen Abstand gegen die Position, gemessen am mittleren Ausführungspreis, wird nur diese Position per Marktorder bis zur nächsten Rangfolge geschlossen. Bei Faktor oder Abstand null ist der Stopp deaktiviert.
 
 Täglich; Signale verwenden nur Schlusskurse früherer Tage.
 
@@ -26,6 +28,7 @@ Alle unterschiedlichen Eingaben benötigen abgeschlossene Kerzen mit gleicher Er
 | `K` | `1` |
 | `Capital` | `10000` |
 | `MinTradeUsd` | `200` |
+| `StopMultiplier` | `0` |
 
 ## Daten und Ausführung
 

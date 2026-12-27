@@ -1,30 +1,34 @@
 # Bitcoin Intraday Seasonality
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Strategy that goes long on Bitcoin during predefined strong intraday hours.
+The strategy follows the finished-candle rules below in both C# and Python.
 
-Testing indicates an average annual return of about 45%. It performs best in the crypto market.
+## Trading rules
 
-The system watches hourly candles. During selected UTC hours it maintains a long position sized to the portfolio value. Outside of those hours it exits to cash. Orders smaller than a minimum USD value are skipped.
+C, O, H, L and V denote the finished candle's close, open, high, low and volume. L_entry / S_entry are long / short entries; X_L / X_S close the entire corresponding position. E is the actual average entry price.
 
-## Details
+```text
+hour=UTC hour immediately after the completed candle close
+budget=max(Portfolio.CurrentValue,0)
+target=floor(budget/C/VolumeStep)*VolumeStep if hour in HoursLong else 0
 
-- **Entry Criteria**: Hold BTC long during specified UTC hours.
-- **Long/Short**: Long only.
-- **Exit Criteria**: Exit outside of the specified hours.
-- **Stops**: No.
-- **Default Values**:
-  - `HoursLong` = [0, 1, 2, 3]
-  - `MinTradeUsd` = 200
-  - `CandleType` = TimeSpan.FromHours(1)
-- **Filters**:
-  - Category: Seasonality
-  - Direction: Long
-  - Indicators: None
-  - Stops: No
-  - Complexity: Basic
-  - Timeframe: Intraday (1h)
-  - Seasonality: Yes
-  - Neural networks: No
-  - Divergence: No
-  - Risk level: Medium
+L_entry: target-position > 0 AND abs(target-position)*C >= MinTradeUsd
+S_entry: none
+X_L: target = 0; full liquidation bypasses MinTradeUsd
+X_S: none
+```
+
+HoursLong lists UTC hours for every trading day. The decision uses the business hour immediately following the actual closed candle, without weekday or first-week filters. Orders use native lot rounding; complete liquidation is allowed even below MinTradeUsd. Portfolio.CurrentValue is the configured capital basis.
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| `HoursLong` | `new[] { 0, 1, 2, 3 }` |
+| `MinTradeUsd` | `200m` |
+| `CandleType` | `TimeSpan.FromHours(1).TimeFrame()` |
+
+## Source
+
+[C#](CS/BitcoinIntradaySeasonalityStrategy.cs) | [Python](PY/bitcoin_intraday_seasonality_strategy.py)

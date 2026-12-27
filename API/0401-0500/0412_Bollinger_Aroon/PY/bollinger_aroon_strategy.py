@@ -1,112 +1,172 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan, Math
-from StockSharp.Messages import DataType, CandleStates
-from StockSharp.Algo.Indicators import BollingerBands, Aroon
+from System import DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from StockSharp.Algo.Indicators import *
 from StockSharp.Algo.Strategies import Strategy
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, Sides, Unit, UnitTypes
+from indicator_extensions import process_candle, process_float, to_decimal
 
 
 class bollinger_aroon_strategy(Strategy):
-    """Bollinger Bands + Aroon Strategy.
-    Buys when price touches lower BB with Aroon Up confirming uptrend.
-    Exits when price reaches upper BB or Aroon signals weakness."""
-
     def __init__(self):
         super(bollinger_aroon_strategy, self).__init__()
-
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(15))) \
-            .SetDisplay("Candle type", "Candle type for strategy calculation.", "General")
-        self._bb_length = self.Param("BBLength", 20) \
-            .SetDisplay("BB Period", "Bollinger Bands period", "Bollinger Bands")
-        self._bb_multiplier = self.Param("BBMultiplier", 2.0) \
-            .SetDisplay("BB StdDev", "Bollinger Bands standard deviation multiplier", "Bollinger Bands")
-        self._aroon_length = self.Param("AroonLength", 288) \
-            .SetDisplay("Aroon Period", "Aroon indicator period", "Aroon")
-        self._aroon_confirmation = self.Param("AroonConfirmation", 90.0) \
-            .SetDisplay("Aroon Confirmation", "Aroon confirmation level", "Aroon")
-        self._aroon_stop = self.Param("AroonStop", 70.0) \
-            .SetDisplay("Aroon Stop", "Aroon stop level", "Aroon")
-
-        self._bollinger = None
-        self._aroon = None
-        self._cooldown_remaining = 0
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(15))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._pBBLength = self.Param("BBLength", 20).SetDisplay("BBLength", "BBLength", "Strategy")
+        self._pBBMultiplier = self.Param("BBMultiplier", 2.0).SetDisplay("BBMultiplier", "BBMultiplier", "Strategy")
+        self._pAroonLength = self.Param("AroonLength", 288).SetDisplay("Aroon Length", "Aroon Length", "Strategy")
+        self._pAroonConfirmation = self.Param("AroonConfirmation", 90.0).SetDisplay("Aroon Confirmation", "Aroon Confirmation", "Strategy")
+        self._pAroonStop = self.Param("AroonStop", 70.0).SetDisplay("Aroon Stop", "Aroon Stop", "Strategy")
+        self.OrderRegistering += self._record_pending
+        self._reset_state()
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    @property
+    def BBLength(self):
+        return int(self._pBBLength.Value)
+
+    @BBLength.setter
+    def BBLength(self, value):
+        self._pBBLength.Value = value
+
+    @property
+    def BBMultiplier(self):
+        return float(self._pBBMultiplier.Value)
+
+    @BBMultiplier.setter
+    def BBMultiplier(self, value):
+        self._pBBMultiplier.Value = value
+
+    @property
+    def AroonLength(self):
+        return int(self._pAroonLength.Value)
+
+    @AroonLength.setter
+    def AroonLength(self, value):
+        self._pAroonLength.Value = value
+
+    @property
+    def AroonConfirmation(self):
+        return float(self._pAroonConfirmation.Value)
+
+    @AroonConfirmation.setter
+    def AroonConfirmation(self, value):
+        self._pAroonConfirmation.Value = value
+
+    @property
+    def AroonStop(self):
+        return float(self._pAroonStop.Value)
+
+    @AroonStop.setter
+    def AroonStop(self, value):
+        self._pAroonStop.Value = value
+
+    def GetWorkingSecurities(self):
+        if self.Security is None:
+            return []
+        return [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._mean = None
+        self._deviation = None
+
+        self._highs = []
 
     def OnReseted(self):
         super(bollinger_aroon_strategy, self).OnReseted()
-        self._bollinger = None
-        self._aroon = None
-        self._cooldown_remaining = 0
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(bollinger_aroon_strategy, self).OnStarted2(time)
+        self._reset_state()
+        self._mean = SimpleMovingAverage()
+        self._mean.Length = self.BBLength
+        self._deviation = StandardDeviation()
+        self._deviation.Length = self.BBLength
+        if self.BBLength < 2 or self.BBMultiplier <= 0:
+            raise InvalidOperationException("Positive band parameters are required.")
 
-        self._bollinger = BollingerBands()
-        self._bollinger.Length = int(self._bb_length.Value)
-        self._bollinger.Width = float(self._bb_multiplier.Value)
-
-        self._aroon = Aroon()
-        self._aroon.Length = int(self._aroon_length.Value)
-
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.BindEx(self._bollinger, self._aroon, self._on_process).Start()
-
+        subscription = self.SubscribeCandles(self.CandleType)
+        subscription.Bind(self._process_candle).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, self._bollinger)
             self.DrawOwnTrades(area)
+            self._plot(area, self._mean)
 
-    def _on_process(self, candle, bb_value, aroon_value):
-        if candle.State != CandleStates.Finished:
+    def _plot(self, area, indicator):
+        element = self.DrawIndicator(area, indicator)
+
+        def draw(_, value):
+            data = area.Chart.CreateData()
+            data.Group(value.Time).Add(element, value)
+            area.Chart.Draw(data)
+
+        indicator.Changed += draw
+
+    def _record_pending(self, order):
+        self._pending_order = order
+
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
+            return
+        self._last_time = candle.OpenTime
+
+        mean = self._candle_value(self._mean,candle)
+        deviation = self._candle_value(self._deviation,candle)
+        self._highs = (self._highs+[float(candle.HighPrice)])[-self.AroonLength:]
+        if not self._mean.IsFormed or not self._deviation.IsFormed or len(self._highs) < self.AroonLength:
+            return
+        age = self._highs[::-1].index(max(self._highs))
+        up = 100.0*(self.AroonLength-age)/self.AroonLength
+        self._trade_signals(float(candle.ClosePrice) < mean-self.BBMultiplier*deviation and up > self.AroonConfirmation,False,
+            float(candle.ClosePrice) >= mean+self.BBMultiplier*deviation or up < self.AroonStop,False)
+
+    def _trade_signals(self,buy,sell,close_long,close_short):
+        if not self._can_trade:
+            return
+        position = float(self.Position)
+        if position > 0 and close_long or position < 0 and close_short:
+            self._apply_target(0)
+            return
+        direction = 1 if buy else -1 if sell else 0
+        if direction != 0 and position == 0:
+            self._apply_target(self.Volume if direction > 0 else Decimal.Negate(self.Volume))
             return
 
-        if not self._bollinger.IsFormed or not self._aroon.IsFormed:
-            return
-
-        if bb_value.UpBand is None or bb_value.LowBand is None or bb_value.MovingAverage is None:
-            return
-        if aroon_value.Up is None:
-            return
-
-        if not self.IsFormedAndOnlineAndAllowTrading():
-            return
-
-        if self._cooldown_remaining > 0:
-            self._cooldown_remaining -= 1
-            return
-
-        lower_band = float(bb_value.LowBand)
-        upper_band = float(bb_value.UpBand)
-        aroon_up = float(aroon_value.Up)
-        close = float(candle.ClosePrice)
-        aroon_confirm = float(self._aroon_confirmation.Value)
-        aroon_stop = float(self._aroon_stop.Value)
-
-        if close <= lower_band and aroon_up > aroon_confirm and self.Position <= 0:
-            if self.Position < 0:
-                self.BuyMarket(Math.Abs(self.Position))
-            self.BuyMarket(self.Volume)
-            self._cooldown_remaining = 12
-        elif close >= upper_band and aroon_up < aroon_stop and self.Position >= 0:
-            if self.Position > 0:
-                self.SellMarket(Math.Abs(self.Position))
-            self.SellMarket(self.Volume)
-            self._cooldown_remaining = 12
-        elif self.Position > 0 and (close >= upper_band or aroon_up < aroon_stop):
-            self.SellMarket(Math.Abs(self.Position))
-            self._cooldown_remaining = 12
-        elif self.Position < 0 and (close <= lower_band or aroon_up > aroon_confirm):
-            self.BuyMarket(Math.Abs(self.Position))
-            self._cooldown_remaining = 12
 
     def CreateClone(self):
         return bollinger_aroon_strategy()

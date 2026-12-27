@@ -1,19 +1,35 @@
-# EMA 10/55/200 Long-Only MTF 策略
+# EMA 10 55 200 Long Only MTF — 策略
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-当 4 小时图上的 EMA 金叉得到日线和周线趋势确认时，本策略开多仓。
+仅做多，基础EMA10/55/200/500交叉必须同时满足完成日周线EMA55>EMA200；反向EMA交叉或实际入场价5%止损退出。
 
-## 细节
+### 规则与公式
 
-- **入场条件**：
-  - `EMA10` 上穿 `EMA55` 且蜡烛最高价高于 `EMA55`，或 `EMA55` 上穿 `EMA200`，或 `EMA10` 上穿 `EMA500`。
-  - 日线 `EMA55` 高于 `EMA200` 且周线 `EMA55` 高于 `EMA200`。
-- **出场条件**：
-  - `EMA10` 下穿 `EMA200` 或 `EMA500`。
-  - 价格触及止损水平。
-- **参数**：
-  - `EMA 10 Length` = 10
-  - `EMA 55 Length` = 55
-  - `EMA 200 Length` = 200
-  - `EMA 500 Length` = 500
-  - `Stop Loss %` = 5
+公式明确原描述未规定的枢轴确认、过滤组合、数量及退出优先级。
+
+```text
+long = flat && dailyEMA55>dailyEMA200 && weeklyEMA55>weeklyEMA200
+    && ((crossUp(EMA10,EMA55) && H>EMA55) || crossUp(EMA55,EMA200) || crossUp(EMA10,EMA500))
+exit = crossDown(EMA10,EMA200) || crossDown(EMA10,EMA500) || C<=A*(1-StopLossPercent/100)
+higher frames: completed observations only
+```
+
+C#与Python按下列规则处理已完成K线。`C/O/H/L/V`为收盘/开盘/最高/最低/成交量，`A`为实际平均入场成交价。交叉需前一有效观察。订单将真实仓位调整到完整目标数量。保护在完成收盘时检查并发市场单，不保证在阈值成交；退出优先。日期和时段采用UTC，时段由OpenTime确定。百分比单位为`1 = 1%`。
+
+均线只使用完成的观察，EMA由初始SMA播种。SD为总体标准差，回归横坐标为观察序号。高周期仅由完整基础周期桶组成，保留最近完成值。枢轴信号须等待全部右侧确认柱完成。
+
+保留公布默认值。内置2024年一个月数据无法满足2025年限定日历或12×30天、200周预热；专门测试验证这些限制，机制测试使用明确声明的较短周期或日期映射。
+
+### 参数及默认值
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `4 h` |
+| `EmaLength1` | `10` |
+| `EmaLength2` | `55` |
+| `EmaLength3` | `200` |
+| `EmaLength4` | `500` |
+| `DailyCandleType` | `1 d` |
+| `WeeklyCandleType` | `7 d` |
+| `StopLossPercent` | `5` |

@@ -3,19 +3,36 @@
 
 Diese Strategie handelt Kreuzungen zwischen dem RSI eines doppelten exponentiellen gleitenden Durchschnitts und seinem geglätteten Wert. Eine Long-Position wird eröffnet, wenn der RSI die geglättete Linie nach oben kreuzt, und eine Short-Position bei der entgegengesetzten Kreuzung. Positionen können durch Take-Profit, Trailing-Stop und einen optionalen Handelssitzungsfilter geschützt werden.
 
-## Parameter
-- Kerzentyp
-- MA-Länge
-- RSI-Länge
-- RSI-Glättungslänge
-- Take-Profit-Punkte
-- Trailing-Stop-Punkte
-- Sitzung verwenden
-- Sitzungsbeginn
-- Sitzungsende
+Die Tabelle definiert den gemeinsamen ausführbaren Parametervertrag von C# und Python. Veröffentlichte Zahlenwerte bleiben erhalten; ursprünglich nicht genannte Werte sind ausdrückliche Implementierungsentscheidungen. Die Regeln präzisieren mehrdeutige Berechnungen und Ausführungszeitpunkte.
 
-### Tatsächliche RSI(DEMA)-Regeln
+## Berechnungs- und Ausführungsregeln
 
-Standard: `CandleType=1m`, `MaLength=20`, `RsiLength=14`, `RsiSmoothingLength=5`, `TakeProfitPoints=0`, `TrailStopPoints=0`, `UseSession=false`, `SessionStart=09:00`, `SessionEnd=17:00`. Bei abgeschlossener Kerze: `EMA1=EMA(Close,20)`, `EMA2=EMA(EMA1,20)`, `DEMA=2×EMA1−EMA2`, `R=RSI(DEMA,14)`, `S=SMA(R,5)`. Kauf beim Wechsel von vorher `R <= S` zu jetzt `R > S`, Verkauf beim Wechsel von `R >= S` zu `R < S`, auch als Richtungswechsel mit `Volume + abs(Position)`. Bei `UseSession=true` gelten Einstiege nur in `[SessionStart,SessionEnd)`, auch über Mitternacht; Schutz-Exits sind unabhängig. `TakeProfitPoints` und `TrailStopPoints` werden in **minimalen Preisticks** gemessen; positive Werte aktivieren nativen Take-Profit und Trailing-Stop mit absolutem Preisabstand, Null deaktiviert die jeweilige Seite.
+Indikatoren werden nur mit abgeschlossenen Kerzen fortgeschrieben. Signalorders handeln die volle Differenz zwischen Zielmenge und tatsächlich ausgeführter Position und warten auf das Ende der vorherigen Order. C# und Python verwenden dieselben Regeln.
 
-Der Sitzungsfilter nutzt die aktuelle UTC-Entscheidungszeit: Eine innerhalb der Sitzung eröffnete Kerze erlaubt keinen Einstieg nach Sitzungsende. Leere RSI-Werte während der Aufwärmphase gehen nicht in den Glättungsmittelwert ein.
+Native Schutzregeln werden bei Preisaktualisierungen anhand tatsächlicher Ausführungen geprüft. Einstiegsfilter verhindern keine Schutzausstiege. Null deaktiviert die jeweilige optionale Schutzfunktion.
+
+```text
+EMA1 = EMA(Close,MaLength); only formed EMA1 values enter EMA2 = EMA(EMA1,MaLength)
+DEMA = 2*EMA1-EMA2; only formed EMA2 values enter WilderRSI(DEMA,RsiLength)
+only formed, nonempty RSI values enter S = SMA(RSI,RsiSmoothingLength)
+previousRSI <= previousS and RSI > S and Position <= 0 => target +Volume
+previousRSI >= previousS and RSI < S and Position >= 0 => target -Volume
+UseSession=true gates entries by current UTC decision time in [SessionStart,SessionEnd)
+overnight sessions wrap midnight; equal start/end means unrestricted
+TakeProfitPoints/TrailStopPoints are minimum-price ticks; zero disables that protection leg
+enabled native market protection uses actual fills and can exit outside the entry session
+```
+
+## Parameter und Standardwerte
+
+| Parameter | Standardwert |
+|---|---|
+| `CandleType` | `1 Minutes` |
+| `MaLength` | `20` |
+| `RsiLength` | `14` |
+| `RsiSmoothingLength` | `5` |
+| `TakeProfitPoints` | `0` |
+| `TrailStopPoints` | `0` |
+| `UseSession` | `false` |
+| `SessionStart` | `TimeSpan.FromHours(9)` |
+| `SessionEnd` | `TimeSpan.FromHours(17)` |

@@ -3,19 +3,36 @@
 
 この戦略は二重指数移動平均のRSIとその平滑化値のクロスオーバーを取引します。RSIが平滑化ラインを上抜けたときにロングポジションを建て、逆のクロスオーバーでショートポジションを建てます。ポジションはテイクプロフィット、トレーリングストップ、およびオプションの取引セッションフィルターで保護できます。
 
-## パラメーター
-- ローソク足タイプ
-- MA期間
-- RSI期間
-- RSI平滑化期間
-- テイクプロフィット（ポイント）
-- トレーリングストップ（ポイント）
-- セッションを使用する
-- セッション開始
-- セッション終了
+表は C# と Python 共通の実行可能なパラメーター仕様です。公表済みの数値初期値は維持し、元の説明にない値は実装上の選択として明示します。以下の規則で曖昧な計算と執行時刻を定義します。
 
-### RSI(DEMA) の実際の売買条件
+## 計算と執行の規則
 
-既定値: `CandleType=1m`、`MaLength=20`、`RsiLength=14`、`RsiSmoothingLength=5`、`TakeProfitPoints=0`、`TrailStopPoints=0`、`UseSession=false`、`SessionStart=09:00`、`SessionEnd=17:00`。確定足から `EMA1=EMA(Close,20)`、`EMA2=EMA(EMA1,20)`、`DEMA=2×EMA1−EMA2`、`R=RSI(DEMA,14)`、`S=SMA(R,5)` を計算します。前回 `R <= S` から今回 `R > S` に抜けたら買い、前回 `R >= S` から今回 `R < S` なら売り。ノーポジションからの新規、または `Volume + abs(Position)` による反転です。`UseSession=true` ならエントリーは `[SessionStart,SessionEnd)` に限定（深夜越え対応）、保護決済は時間制限を受けません。`TakeProfitPoints` と `TrailStopPoints` は**商品の最小価格刻み**単位で、正の値はネイティブの絶対値幅による利確とトレーリング損切りを有効化し、0は各機能を無効化します。
+指標は確定足だけで更新します。シグナル注文は目標数量と実際の約定建玉との差全量を発注し、前の注文が終了するまで待ちます。C# と Python は同じ規則を実装します。
 
-セッション判定には現在の UTC 判断時刻を使います。シグナル足がセッション内に始まっていても、終了後はエントリーできません。ウォームアップ中の空の RSI 値は平滑平均へ渡しません。
+ネイティブ保護は実際の約定を基準に価格更新時に評価します。入場フィルターは保護決済を抑制しません。任意の保護機能はゼロで無効になります。
+
+```text
+EMA1 = EMA(Close,MaLength); only formed EMA1 values enter EMA2 = EMA(EMA1,MaLength)
+DEMA = 2*EMA1-EMA2; only formed EMA2 values enter WilderRSI(DEMA,RsiLength)
+only formed, nonempty RSI values enter S = SMA(RSI,RsiSmoothingLength)
+previousRSI <= previousS and RSI > S and Position <= 0 => target +Volume
+previousRSI >= previousS and RSI < S and Position >= 0 => target -Volume
+UseSession=true gates entries by current UTC decision time in [SessionStart,SessionEnd)
+overnight sessions wrap midnight; equal start/end means unrestricted
+TakeProfitPoints/TrailStopPoints are minimum-price ticks; zero disables that protection leg
+enabled native market protection uses actual fills and can exit outside the entry session
+```
+
+## パラメーターと初期値
+
+| パラメーター | 初期値 |
+|---|---|
+| `CandleType` | `1 Minutes` |
+| `MaLength` | `20` |
+| `RsiLength` | `14` |
+| `RsiSmoothingLength` | `5` |
+| `TakeProfitPoints` | `0` |
+| `TrailStopPoints` | `0` |
+| `UseSession` | `false` |
+| `SessionStart` | `TimeSpan.FromHours(9)` |
+| `SessionEnd` | `TimeSpan.FromHours(17)` |

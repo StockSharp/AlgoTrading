@@ -1,26 +1,33 @@
 # January Barometer Strategy
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-The January Barometer states that the market’s performance in January sets the tone for the remainder of the year. This strategy invests in an equity ETF for the rest of the year only if January closes higher; otherwise it stays in a cash proxy. The allocation decision is made once per year and held until year end.
+## Trading rules
 
-On the first trading day of February the algorithm measures the total return of the equity ETF during January. If the return is positive and the order value exceeds the minimum threshold, it buys the equity ETF and holds it through December. If January was negative, it holds the cash ETF instead. The process repeats each year.
+```text
+JanuaryReturn = last_January_close / first_January_open - 1
+February: JanuaryReturn > 0 => Security; otherwise => CashSecurityId
+January AND last_weekday_of_December => CashSecurityId; CashSecurityId == null => cash
+target = existing_selected_quantity OR floor(Capital / price / VolumeStep) * VolumeStep
+```
 
-## Details
+Every distinct input must have a finished candle with the same opening timestamp. C_d denotes the last close of an earlier UTC date; the current date is excluded from price-history scores. Rank ties use security IDs. Capital is a fixed gross budget in the common quote currency; supply prices in USD-compatible units for MinTradeUsd. Targets round down to native volume steps. Small adjustments are skipped, full liquidation is allowed below MinTradeUsd, and sells precede buys. Actual fills and all pending legs are tracked before further submissions.
 
-- **Entry Criteria**:
-  - On the first trading day of February calculate the total January return of `EquityETF`.
-  - Buy `EquityETF` if the return is positive and order size >= `MinTradeUsd`; otherwise hold `CashETF`.
-- **Long/Short**: Long equities or cash only.
-- **Exit Criteria**: Close the equity position on the last trading day of the year.
-- **Stops**: None.
-- **Default Values**:
-  - `EquityETF` – ETF representing the equity market.
-  - `CashETF` – cash proxy ETF.
-  - `CandleType` = 1 day.
-  - `MinTradeUsd` – minimum trade value.
-- **Filters**:
-  - Category: Seasonal.
-  - Direction: Long only.
-  - Timeframe: Long‑term.
-  - Rebalance: Annually.
+UTC dates use a Monday–Friday calendar without an exchange-holiday feed. Decisions execute on the first available finished candle in the scheduled interval; a daily candle cannot execute retroactively at its open. Hold the entry quantity within the interval and close the whole actual position outside it. Entry sizing uses Capital and native lot steps; there is no separate stop or take profit.
 
+`C_d[-n]` is the close n observed daily sessions before C_d. Ranking uses only earlier dates. `crosses above/below` compares the current and previous formed values. Equal values alone do not signal a crossover.
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| `CandleType` | `5 min` |
+| `CashSecurityId` | `null` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Inputs and execution
+
+[C#](CS/JanuaryBarometerStrategy.cs) · [Python](PY/january_barometer_strategy.py)
+
+These are executable trading rules, not a claim of profitability. Calendar tests move whole packaged BTC/TON candles onto explicit dates to verify mechanics; they do not represent historical stock, fund, currency, commodity or earnings returns.

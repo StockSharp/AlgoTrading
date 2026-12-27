@@ -1,35 +1,47 @@
 # EMA Slope Breakout
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
- 
-The EMA Slope Breakout strategy observes the rate of change of the EMA. An unusually steep slope hints that a new trend is forming.
 
-Testing indicates an average annual return of about 127%. It performs best in the stocks market.
+Trades statistical breakouts of EMA; the formulas specify the direction and exits.
 
-Entries occur when slope exceeds its typical level by a multiple of standard deviation, taking trades in the direction of acceleration with a protective stop.
+## Trading rules
 
-It appeals to active traders eager for early trend exposure. Positions exit when the slope drifts back toward normal readings. Default `EmaLength` = 20.
+C, O, H, L and V denote the finished candle's close, open, high, low and volume. L / S are long / short entries; X_L / X_S close the entire corresponding position. E is the actual average entry price.
 
-## Details
+Only new finished candles are processed. Indicators and the whole statistical window must be formed; entries require nonzero deviation. Statistics include the current sample and use population standard deviation.
 
-- **Entry Criteria**: Indicator exceeds average by deviation multiplier.
-- **Long/Short**: Both directions.
-- **Exit Criteria**: Indicator reverts to average.
-- **Stops**: Yes.
-- **Default Values**:
-  - `EmaLength` = 20
-  - `LookbackPeriod` = 20
-  - `DeviationMultiplier` = 2m
-  - `StopLossPercent` = 2m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **Filters**:
-  - Category: Breakout
-  - Direction: Both
-  - Indicators: EMA
-  - Stops: Yes
-  - Complexity: Intermediate
-  - Timeframe: Short-term
-  - Seasonality: No
-  - Neural Networks: No
-  - Divergence: No
-  - Risk Level: Medium
+```text
+n = LookbackPeriod
+k = DeviationMultiplier
+I[t] = EMA(C, EmaLength)
+x[t] = I[t] - I[t−1]
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
 
+L: x > 0 ∧ x > B+
+S: x < 0 ∧ x < B−
+X_L: x ≤ μ
+X_S: x ≥ μ
+```
+
+n and k are the window and multiplier parameters below.
+
+Entries require a flat position and trading permission. Each market order targets +Volume, -Volume or zero from the actual filled position; a pending order prevents another submission.
+
+A local native stop uses the actual filled entry price and the percentage parameter below. It monitors bid/ask and closes the full position with a market order; execution price can differ from the trigger. There is no take profit. `StopLossPercent`.
+
+## Default parameters
+
+```text
+EmaLength = 20
+LookbackPeriod = 20
+DeviationMultiplier = 2
+StopLossPercent = 2
+CandleType = 5 min
+```
+
+## Source
+
+[C#](CS/EmaSlopeBreakoutStrategy.cs) | [Python](PY/ema_slope_breakout_strategy.py)

@@ -1,13 +1,23 @@
-# Estrategia de Bollinger y Stochastic con Trailing Stop
+# Bollinger and Stochastic Trailing Stop Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Esta estrategia entra en largo cuando el precio cierra por debajo de la banda inferior de Bollinger y el Stochastic %K está por debajo de 20. Entra en corto cuando el precio cierra por encima de la banda superior y %K está por encima de 80. Un trailing stop basado en ATR protege las posiciones abiertas.
+La entrada combina bandas Bollinger que incluyen la vela actual (`SMA(close) ± BollingerMultiplier × desviación estándar poblacional`) y %K estocástico. %K bruto es `100 × (close − mínimo low) / (máximo high − mínimo low)` en `StochasticLength`; un rango plano da 50. Su SMA de `StochasticSmoothing` es la señal. Desde cero, cierre bajo banda inferior y %K bajo `Oversold` compra; sobre banda superior y %K sobre `Overbought` vende en corto.
 
-## Detalles
-- **Criterios de entrada:**
-  - **Largo:** close < banda inferior de Bollinger y %K < 20.
-  - **Corto:** close > banda superior de Bollinger y %K > 80.
-- **Largo/Corto:** Ambos.
-- **Criterios de salida:** Trailing stop basado en ATR.
-- **Stops:** Trailing stop basado en ATR * multiplicador.
-- **Valores predeterminados:** Longitud de Bollinger = 20, desviación = 2, longitud de Stochastic = 14, suavizado = 3, período ATR = 14, multiplicador ATR = 1.5.
+El stop inicial parte del precio medio realmente ejecutado menos/más `AtrMultiplier × WilderATR(AtrLength)` capturado al entrar. Cada vela posterior terminada compara primero su cierre con el stop anterior. Después, el mejor cierre desde la entrada y el ATR actual solo pueden estrecharlo. La salida cierra toda la posición real a mercado tras finalizar la vela. No hay ejecución intravela ni reversión directa de una posición abierta.
+
+Los indicadores avanzan solo con velas terminadas. Las órdenes cubren toda la diferencia entre el objetivo y la posición realmente ejecutada, esperando a que termine la orden anterior. C# y Python aplican las mismas reglas.
+
+## Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `BollingerLength` | `20` |
+| `BollingerMultiplier` | `2` |
+| `StochasticLength` | `14` |
+| `StochasticSmoothing` | `3` |
+| `Oversold` | `20` |
+| `Overbought` | `80` |
+| `AtrLength` | `14` |
+| `AtrMultiplier` | `1.5` |
+| `CandleType` | `00:01:00` |

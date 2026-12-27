@@ -1,31 +1,37 @@
 # Anands Strategy
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-This breakout system sets the trade direction using the previous day's candle.
-If the prior close is above that day's high the strategy looks for longs, while a close below the low turns it bearish.
-On the 15‑minute timeframe it watches the last two completed candles.
-A long position opens when the previous candle closes above the high from two bars ago.
-A short position opens when the previous close falls below the low from two bars back.
+The daily bias compares yesterday's close with the preceding completed day's range. Comparing a day's close with its own high/low would be impossible.
 
-## Details
+## Trading rules
 
-- **Entry Criteria**:
-  - Previous day close above/below its range sets bullish/bearish bias.
-  - **Long**: prior 15m close > high two bars ago.
-  - **Short**: prior 15m close < low two bars ago.
-- **Long/Short**: Both sides.
-- **Exit Criteria**: Not defined, reverse signal closes.
-- **Stops**: Suggested at opposite side of the breakout bar.
-- **Default Values**:
-  - `CandleType` = 15 minute
-- **Filters**:
-  - Category: Breakout
-  - Direction: Both
-  - Indicators: Candles
-  - Stops: Optional
-  - Complexity: Low
-  - Timeframe: Intraday
-  - Seasonality: No
-  - Neural networks: No
-  - Divergence: No
-  - Risk level: Medium
+The formulas below specify the strategy's entry, exit and position-management rules. Parameter names refer to the public settings in both implementations.
+
+C, O, H, L and V denote the finished candle's close, open, high, low and volume. L / S are long / short entries; X_L / X_S close the entire corresponding position. E is the actual average entry price.
+
+```text
+bias := yesterday.C>preceding_day.H ? +1 : yesterday.C<preceding_day.L ? -1 : 0
+L := bias=+1 && latest_finished.C>preceding_intraday.H
+S := bias=-1 && latest_finished.C<preceding_intraday.L
+required := two_complete_UTC_days
+opposite_signal => reverse_full_position_or_flat_during_cooldown
+IsBreakoutStopEnabled && C beyond opposite_entry_candle_edge => target=0
+```
+
+## Inputs and execution
+
+Signals use finished candles and formed history. Order quantities use actual filled positions; a full reversal includes liquidation of the existing exposure. Native security quantity limits and volume steps apply.
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| CooldownBars | 10 |
+| CandleType | 15 min |
+| IsBreakoutStopEnabled | false |
+
+## Source
+
+- [C#](CS/AnandsStrategy.cs)
+- [Python](PY/anands_strategy.py)

@@ -1,30 +1,47 @@
 # Supertrend Momentum Filter
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
- 
-The **Supertrend Momentum Filter** strategy is built around Supertrend and Momentum indicators.
 
-Signals trigger when its indicators confirms filtered entries on intraday (5m) data. This makes the method suitable for active traders.
+The strategy follows the finished-candle rules below in both C# and Python.
 
-Stops rely on ATR multiples and factors like SupertrendPeriod, SupertrendMultiplier. Adjust these defaults to balance risk and reward.
+## Trading rules
 
-## Details
-- **Entry Criteria**: see implementation for indicator conditions.
-- **Long/Short**: Both directions.
-- **Exit Criteria**: opposite signal or stop logic.
-- **Stops**: Yes, using indicator-based calculations.
-- **Default Values**:
-  - `SupertrendPeriod = 10`
-  - `SupertrendMultiplier = 3.0m`
-  - `MomentumPeriod = 14`
-  - `CandleType = TimeSpan.FromMinutes(5).TimeFrame()`
-- **Filters**:
-  - Category: Trend following
-  - Direction: Both
-  - Indicators: multiple indicators
-  - Stops: Yes
-  - Complexity: Intermediate
-  - Timeframe: Intraday (5m)
-  - Seasonality: No
-  - Neural Networks: No
-  - Divergence: No
-  - Risk Level: Medium
+C, O, H, L and V denote the finished candle's close, open, high, low and volume. L_entry / S_entry are long / short entries; X_L / X_S close the entire corresponding position. E is the actual average entry price.
+
+Only new finished candles are processed. Every required indicator and complete secondary window must form first. SMA and SD include the current sample; SD is the population standard deviation. Duplicate and older candles are ignored.
+
+```text
+S = Supertrend(10,3); m = C[t]-C[t-MomentumPeriod]
+
+L_entry: C > S AND m >= 0 AND m > m[t-1]
+S_entry: C < S AND m <= 0 AND m < m[t-1]
+X_L: C < S OR m < m[t-1]
+X_S: C > S OR m > m[t-1]
+```
+
+New entries require a flat position. Signal exits take priority while a position is held. Orders adjust the actual filled position to +Volume, -Volume or zero with one market order; an unfinished order blocks another submission.
+
+After a signal order, CooldownBars blocks new entries for that many subsequent formed samples. Signal exits and native protection remain active during the pause.
+
+`CooldownBars`
+
+Local native protection uses actual filled entry prices, monitors bid/ask and exits the complete position at market. SL and TP distances below are percentages; an absent TP means no take profit.
+
+```text
+SL = StopLossPercent %
+```
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| `SupertrendPeriod` | `10` |
+| `SupertrendMultiplier` | `3m` |
+| `MomentumPeriod` | `14` |
+| `CooldownBars` | `84` |
+| `StopLossPercent` | `2m` |
+| `CandleType` | `TimeSpan.FromMinutes(5).TimeFrame()` |
+
+## Source
+
+[C#](CS/SupertrendWithMomentumStrategy.cs) | [Python](PY/supertrend_momentum_filter_strategy.py)

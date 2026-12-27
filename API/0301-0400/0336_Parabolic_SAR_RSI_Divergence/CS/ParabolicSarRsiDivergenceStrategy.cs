@@ -1,219 +1,266 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Strategy that trades Parabolic SAR trend direction with RSI divergence-style reversals.
-/// </summary>
+/// <summary>Parabolic SAR RSI Divergence strategy.</summary>
 public class ParabolicSarRsiDivergenceStrategy : Strategy
 {
-	private readonly StrategyParam<decimal> _sarAccelerationFactor;
-	private readonly StrategyParam<decimal> _sarMaxAccelerationFactor;
-	private readonly StrategyParam<int> _rsiPeriod;
-	private readonly StrategyParam<decimal> _rsiOversold;
-	private readonly StrategyParam<decimal> _rsiOverbought;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<DataType> _candleType;
+	private readonly StrategyParam<decimal> _pSarAccelerationFactor;
+	private readonly StrategyParam<decimal> _pSarMaxAccelerationFactor;
+	private readonly StrategyParam<int> _pRsiPeriod;
+	private readonly StrategyParam<decimal> _pRsiOversold;
+	private readonly StrategyParam<decimal> _pRsiOverbought;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<int> _pDivergenceLookback;
+	private int _cooldown;
+	private ParabolicSar _trend;
+	private RelativeStrengthIndex _rsi;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	private decimal _prevRsi;
-	private decimal _prevPrice;
-	private bool _hasPrevValues;
-	private int _cooldownRemaining;
-
-	/// <summary>
-	/// Strategy parameter: Parabolic SAR acceleration factor.
-	/// </summary>
-	public decimal SarAccelerationFactor
-	{
-		get => _sarAccelerationFactor.Value;
-		set => _sarAccelerationFactor.Value = value;
-	}
-
-	/// <summary>
-	/// Strategy parameter: Parabolic SAR maximum acceleration factor.
-	/// </summary>
-	public decimal SarMaxAccelerationFactor
-	{
-		get => _sarMaxAccelerationFactor.Value;
-		set => _sarMaxAccelerationFactor.Value = value;
-	}
-
-	/// <summary>
-	/// Strategy parameter: RSI period.
-	/// </summary>
-	public int RsiPeriod
-	{
-		get => _rsiPeriod.Value;
-		set => _rsiPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Strategy parameter: RSI oversold level.
-	/// </summary>
-	public decimal RsiOversold
-	{
-		get => _rsiOversold.Value;
-		set => _rsiOversold.Value = value;
-	}
-
-	/// <summary>
-	/// Strategy parameter: RSI overbought level.
-	/// </summary>
-	public decimal RsiOverbought
-	{
-		get => _rsiOverbought.Value;
-		set => _rsiOverbought.Value = value;
-	}
-
-	/// <summary>
-	/// Strategy parameter: Number of closed candles between position changes.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Strategy parameter: Candle type.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Constructor.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public ParabolicSarRsiDivergenceStrategy()
 	{
-		_sarAccelerationFactor = Param(nameof(SarAccelerationFactor), 0.02m)
+		_pSarAccelerationFactor = Param(nameof(SarAccelerationFactor), 0.02m)
 			.SetRange(0.01m, 0.25m)
 			.SetDisplay("SAR Acceleration Factor", "Initial acceleration factor for Parabolic SAR", "Indicator Settings");
-
-		_sarMaxAccelerationFactor = Param(nameof(SarMaxAccelerationFactor), 0.2m)
+		_pSarMaxAccelerationFactor = Param(nameof(SarMaxAccelerationFactor), 0.2m)
 			.SetRange(0.1m, 0.5m)
 			.SetDisplay("SAR Max Acceleration Factor", "Maximum acceleration factor for Parabolic SAR", "Indicator Settings");
-
-		_rsiPeriod = Param(nameof(RsiPeriod), 14)
+		_pRsiPeriod = Param(nameof(RsiPeriod), 14)
 			.SetGreaterThanZero()
 			.SetDisplay("RSI Period", "Period for RSI calculation", "Indicator Settings");
-
-		_rsiOversold = Param(nameof(RsiOversold), 30m)
+		_pRsiOversold = Param(nameof(RsiOversold), 30m)
 			.SetDisplay("RSI Oversold", "RSI oversold level for bullish reversal detection", "Indicator Settings");
-
-		_rsiOverbought = Param(nameof(RsiOverbought), 70m)
+		_pRsiOverbought = Param(nameof(RsiOverbought), 70m)
 			.SetDisplay("RSI Overbought", "RSI overbought level for bearish reversal detection", "Indicator Settings");
-
-		_cooldownBars = Param(nameof(CooldownBars), 24)
+		_pCooldownBars = Param(nameof(CooldownBars), 24)
 			.SetNotNegative()
 			.SetDisplay("Cooldown Bars", "Closed candles to wait before another position change", "Trading");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 			.SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pDivergenceLookback = Param(nameof(DivergenceLookback), 5).SetRange(2, 50);
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Sar Acceleration Factor.</summary>
+	public decimal SarAccelerationFactor
+	{
+		get => _pSarAccelerationFactor.Value;
+		set => _pSarAccelerationFactor.Value = value;
+	}
+
+	/// <summary>Sar Max Acceleration Factor.</summary>
+	public decimal SarMaxAccelerationFactor
+	{
+		get => _pSarMaxAccelerationFactor.Value;
+		set => _pSarMaxAccelerationFactor.Value = value;
+	}
+
+	/// <summary>Rsi Period.</summary>
+	public int RsiPeriod
+	{
+		get => _pRsiPeriod.Value;
+		set => _pRsiPeriod.Value = value;
+	}
+
+	/// <summary>Rsi Oversold.</summary>
+	public decimal RsiOversold
+	{
+		get => _pRsiOversold.Value;
+		set => _pRsiOversold.Value = value;
+	}
+
+	/// <summary>Rsi Overbought.</summary>
+	public decimal RsiOverbought
+	{
+		get => _pRsiOverbought.Value;
+		set => _pRsiOverbought.Value = value;
+	}
+
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
+
+	/// <summary>Divergence Lookback.</summary>
+	public int DivergenceLookback
+	{
+		get => _pDivergenceLookback.Value;
+		set => _pDivergenceLookback.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
+		ResetState();
+	}
 
-		_prevRsi = 0;
-		_prevPrice = 0;
-		_hasPrevValues = false;
-		_cooldownRemaining = 0;
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_cooldown = 0;
+		_pivots.Clear();
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		var rsi = new RelativeStrengthIndex
-		{
-			Length = RsiPeriod
-		};
-
+		ResetState();
+		_trend = new ParabolicSar { Acceleration = SarAccelerationFactor, AccelerationStep = SarAccelerationFactor, AccelerationMax = SarMaxAccelerationFactor };
+		_rsi = new RelativeStrengthIndex { Length = RsiPeriod };
 		var subscription = SubscribeCandles(CandleType);
-
-		subscription
-			.Bind(rsi, ProcessCandle)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(2m, UnitTypes.Percent), new Unit(1m, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quotes = new Subscription(DataType.Level1, Security);
+			quotes.MarketData.BuildField = field;
+			SubscribeLevel1(quotes).Start();
+		}
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
 			DrawOwnTrades(area);
-
-			var rsiArea = CreateChartArea();
-			if (rsiArea != null)
-				DrawIndicator(rsiArea, rsi);
+			Plot(area, _trend);
+			Plot(CreateChartArea(), _rsi);
 		}
-
-		StartProtection(
-			takeProfit: new Unit(2, UnitTypes.Percent),
-			stopLoss: new Unit(1, UnitTypes.Percent)
-		);
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal rsiValue)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		if (!IsFormedAndOnlineAndAllowTrading())
-			return;
-
-		if (!_hasPrevValues)
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
 		{
-			StoreState(candle.ClosePrice, rsiValue);
-			return;
-		}
-
-		if (_cooldownRemaining > 0)
-			_cooldownRemaining--;
-
-		var bullishDivergence = candle.ClosePrice < _prevPrice && rsiValue > _prevRsi;
-		var bearishDivergence = candle.ClosePrice > _prevPrice && rsiValue < _prevRsi;
-		var bullishReversal = _prevRsi < RsiOversold && rsiValue >= RsiOversold;
-		var bearishReversal = _prevRsi > RsiOverbought && rsiValue <= RsiOverbought;
-		var canTrade = _cooldownRemaining == 0;
-
-		if (canTrade && (bullishDivergence || bullishReversal) && Position <= 0)
-		{
-			BuyMarket(Volume + (Position < 0 ? Math.Abs(Position) : 0m));
-			_cooldownRemaining = CooldownBars;
-		}
-		else if (canTrade && (bearishDivergence || bearishReversal) && Position >= 0)
-		{
-			SellMarket(Volume + (Position > 0 ? Math.Abs(Position) : 0m));
-			_cooldownRemaining = CooldownBars;
-		}
-
-		StoreState(candle.ClosePrice, rsiValue);
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
 	}
 
-	private void StoreState(decimal price, decimal rsi)
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
 	{
-		_prevPrice = price;
-		_prevRsi = rsi;
-		_hasPrevValues = true;
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
 	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		var line = CandleValue(_trend, candle);
+		var rsi = CandleValue(_rsi, candle);
+		var divergence = Divergence();
+		var ready = _pivots.Count >= DivergenceLookback * 2;
+		if (_rsi.IsFormed)
+		{
+			_pivots.Add((candle.HighPrice, candle.LowPrice, rsi));
+			if (_pivots.Count > DivergenceLookback * 2)
+				_pivots.RemoveAt(0);
+		}
+		if (!ready || !_trend.IsFormed || !_rsi.IsFormed)
+			return;
+		var lower = RsiOversold;
+		var upper = RsiOverbought;
+		TradeSignals(divergence > 0 && candle.ClosePrice > line && rsi < upper,
+			divergence < 0 && candle.ClosePrice < line && rsi > lower,
+			candle.ClosePrice < line || rsi >= upper, candle.ClosePrice > line || rsi <= lower);
+	}
+
+	private void TradeSignals(bool buy, bool sell, bool closeLong, bool closeShort)
+	{
+		var cooling = _cooldown > 0;
+		if (cooling)
+			_cooldown--;
+		if (!CanTrade)
+			return;
+		var side = buy ? 1 : sell ? -1 : 0;
+		if (!cooling && side != 0 && Math.Sign(Position) != side)
+		{
+			ApplyTarget(side * Volume);
+			_cooldown = CooldownBars;
+			return;
+		}
+		if (Position != 0m)
+		{
+			if (Position > 0m ? closeLong : closeShort)
+			{
+				ApplyTarget(0m);
+				_cooldown = CooldownBars;
+			}
+		}
+		else if (!cooling && side != 0)
+		{
+			ApplyTarget(side * Volume);
+			_cooldown = CooldownBars;
+		}
+	}
+
+	private readonly List<(decimal high, decimal low, decimal rsi)> _pivots = [];
+	private int Divergence()
+	{
+		var n = DivergenceLookback;
+		if (_pivots.Count < n * 2)
+			return 0;
+		var old = _pivots.Take(n).ToArray();
+		var recent = _pivots.Skip(n).ToArray();
+		var oldLow = old.OrderBy(x => x.low).First();
+		var newLow = recent.OrderBy(x => x.low).First();
+		var oldHigh = old.OrderByDescending(x => x.high).First();
+		var newHigh = recent.OrderByDescending(x => x.high).First();
+		if (newLow.low < oldLow.low && newLow.rsi > oldLow.rsi)
+			return 1;
+		return newHigh.high > oldHigh.high && newHigh.rsi < oldHigh.rsi ? -1 : 0;
+	}
+
 }

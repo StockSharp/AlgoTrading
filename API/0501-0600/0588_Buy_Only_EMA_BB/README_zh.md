@@ -1,14 +1,18 @@
-# 仅做多 EMA BB 策略
+# Buy Only EMA BB Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-当价格收于 EMA 上方且没有阻挡时，本策略开多。
-初始止损设置在下布林带（EMA 减去偏差），若价格收于上轨之上，止损移动到 EMA。
-止盈根据带宽距离和收益风险比计算。
-止盈触发后，策略等待价格跌破 EMA 后才允许新的入场。
+策略只买入。带中心为 `EMA(close, EmaLength)`，距离为 `BandDeviation × population standard deviation(close, EmaLength)`，包含当前 K 线。空仓且未被阻止时，收盘严格高于 EMA、标准差非零则买入 `Volume`。信号下轨冻结为初始止损。止盈为实际平均入场价加 `RewardRiskRatio × max(0, 实际入场价 − 初始止损)`。
 
-## 细节
-- **入场条件：** 收盘价高于 EMA，没有阻挡且无持仓。
-- **多空方向：** 仅多头。
-- **离场条件：** 价格跌破止损或达到止盈。
-- **止损：** 初始在下轨，强势上涨后移动到 EMA。
-- **默认值：** EMA 长度=40，带偏差=0.7，收益风险比=3。
+后续完成 K 线先以 low 检查旧止损，再以 high 检查固定止盈，同时触及则止损优先。收盘严格高于上轨时，在退出检查之后启动 EMA 跟踪，止损只能升不能降。止盈后阻止再入场，直到随后收盘严格低于 EMA；止损不产生该阻止。退出是 K 线完成后全仓市价单，不是盘中保护单。
+
+指标仅在 K 线完成后更新。信号订单数量为目标数量与实际成交仓位的完整差额，并等待上一订单结束。C# 与 Python 实现相同规则。
+
+## 参数及默认值
+
+| 参数 | 默认值 |
+|---|---|
+| `EmaLength` | `40` |
+| `BandDeviation` | `0.7` |
+| `RewardRiskRatio` | `3` |
+| `CandleType` | `00:01:00` |

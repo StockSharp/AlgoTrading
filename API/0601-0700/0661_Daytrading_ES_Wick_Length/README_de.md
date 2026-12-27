@@ -3,32 +3,28 @@
 
 Diese Strategie eröffnet eine Long-Position, wenn die gesamte Dochtlänge einer Kerze ihren gleitenden Durchschnitt plus einen Versatz überschreitet, und schließt die Position nach einer festen Anzahl von Bars.
 
-### Prüffähige Signalregeln (C# und Python)
+Die Tabelle definiert den gemeinsamen ausführbaren Parametervertrag von C# und Python. Veröffentlichte Zahlenwerte bleiben erhalten; ursprünglich nicht genannte Werte sind ausdrückliche Implementierungsentscheidungen. Die Regeln präzisieren mehrdeutige Berechnungen und Ausführungszeitpunkte.
 
-Je **abgeschlossener 1-Minuten-Kerze** ist die gesamte Dochtlänge `W = max(0, High − max(Open, Close)) + max(0, min(Open, Close) − Low)`. Die **vorangehenden 20 Kerzen**, ohne die aktuelle Signalkerze, liefern `VWMA(W) = sum(Wᵢ × Volumeᵢ) / sum(Volumeᵢ)`; bei insgesamt null Volumen wird der einfache Durchschnitt verwendet. `MaType=Simple` wählt stets den ungegewichteten Mittelwert. `MaOffset=10` bedeutet **10 minimale Preisticks**, Schwelle `VWMA(W) + 10 × Security.PriceStep`. Nach 20 Kerzen Aufwärmphase wird **nur Long** aus Flat bei `W > Schwelle` gekauft. Nach **18 weiteren abgeschlossenen Kerzen** wird die verbleibende Long-Position vollständig verkauft. Keine Shorts, kein Stop-Loss oder Take-Profit. Standard: `MaLength=20`, `MaType=VolumeWeighted`, `MaOffset=10`, `HoldPeriods=18`, `CandleType=1 Minute`.
+## Berechnungs- und Ausführungsregeln
 
+Indikatoren werden nur mit abgeschlossenen Kerzen fortgeschrieben. Signalorders handeln die volle Differenz zwischen Zielmenge und tatsächlich ausgeführter Position und warten auf das Ende der vorherigen Order. C# und Python verwenden dieselben Regeln.
 
+```text
+W = max(0,High-max(Open,Close)) + max(0,min(Open,Close)-Low)
+window = PREVIOUS MaLength finished candles, excluding the signal candle
+MaType=VolumeWeighted: average = sum(W*Volume)/sum(Volume)
+MaType=Simple or all volumes zero: average = arithmetic mean(W)
+flat and W > average + MaOffset*Security.PriceStep => buy Volume
+close the actual remaining long after exactly HoldPeriods subsequent finished candles
+no short or independent price stop
+```
 
-## Details
+## Parameter und Standardwerte
 
-- **Einstiegskriterien**: Gesamte Dochtlänge größer als gleitender Durchschnitt mit Versatz.
-- **Ausstiegskriterien**: Position wird nach dem Halten von `Hold periods` Bars geschlossen.
-- **Long/Short**: Nur Long.
-- **Stops**: Keine.
-- **Standardwerte**:
-  - `MA length` = 20
-  - `MA type` = VolumeWeighted
-  - `MA offset` = 10
-  - `Hold periods` = 18
-  - `Candle type` = 1-Minuten-Kerzen
-- **Filter**:
-  - Kategorie: Volatilität
-  - Richtung: Long
-  - Indikatoren: Moving Average, Dochtlänge
-  - Stops: Nein
-  - Komplexität: Einfach
-  - Zeitrahmen: Intraday
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+| Parameter | Standardwert |
+|---|---|
+| `CandleType` | `1 Minutes` |
+| `MaLength` | `20` |
+| `MaType` | `"VolumeWeighted"` |
+| `MaOffset` | `10` |
+| `HoldPeriods` | `18` |

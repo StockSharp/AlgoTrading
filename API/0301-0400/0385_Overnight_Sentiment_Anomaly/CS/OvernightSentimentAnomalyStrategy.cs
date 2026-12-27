@@ -1,292 +1,179 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
+
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
-using StockSharp.Configuration;
 using StockSharp.Messages;
-
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Overnight sentiment anomaly strategy that trades the primary instrument when its opening gap diverges from benchmark sentiment.
-/// </summary>
+/// <summary>Overnight Sentiment Anomaly strategy.</summary>
 public class OvernightSentimentAnomalyStrategy : Strategy
 {
-	private readonly StrategyParam<string> _security2Id;
-	private readonly StrategyParam<int> _sentimentPeriod;
-	private readonly StrategyParam<int> _normalizationPeriod;
-	private readonly StrategyParam<decimal> _entryThreshold;
-	private readonly StrategyParam<decimal> _exitThreshold;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<decimal> _stopLoss;
-	private readonly StrategyParam<DataType> _candleType;
-
-	private Security _benchmark = null!;
-	private RateOfChange _benchmarkSentiment = null!;
-	private ExponentialMovingAverage _gapAverage = null!;
-	private SimpleMovingAverage _signalAverage = null!;
-	private StandardDeviation _signalDeviation = null!;
-	private decimal _latestBenchmarkSentiment;
-	private decimal _latestGap;
-	private bool _primaryUpdated;
-	private bool _benchmarkUpdated;
-	private int _cooldownRemaining;
-
-	/// <summary>
-	/// Benchmark security identifier used as a sentiment proxy.
-	/// </summary>
-	public string Security2Id
-	{
-		get => _security2Id.Value;
-		set => _security2Id.Value = value;
-	}
-
-	/// <summary>
-	/// Lookback period used to estimate benchmark sentiment.
-	/// </summary>
-	public int SentimentPeriod
-	{
-		get => _sentimentPeriod.Value;
-		set => _sentimentPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Lookback period used to normalize the anomaly signal.
-	/// </summary>
-	public int NormalizationPeriod
-	{
-		get => _normalizationPeriod.Value;
-		set => _normalizationPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Z-score threshold required to open a position.
-	/// </summary>
-	public decimal EntryThreshold
-	{
-		get => _entryThreshold.Value;
-		set => _entryThreshold.Value = value;
-	}
-
-	/// <summary>
-	/// Z-score threshold required to close a position.
-	/// </summary>
-	public decimal ExitThreshold
-	{
-		get => _exitThreshold.Value;
-		set => _exitThreshold.Value = value;
-	}
-
-	/// <summary>
-	/// Closed candles to wait before another position change.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Stop loss percentage.
-	/// </summary>
-	public decimal StopLoss
-	{
-		get => _stopLoss.Value;
-		set => _stopLoss.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type used for calculations.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
+	private readonly StrategyParam<decimal> _pEntryThreshold;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<string> _pSignalHistoryFile;
+	private readonly StrategyParam<TimeSpan> _pMaxAge;
+	private readonly StrategyParam<TimeSpan> _pSessionOpen;
+	private readonly StrategyParam<TimeSpan> _pSessionClose;
+	private readonly List<(DateTime published, decimal[] values)> _observations = [];
+	private int _observationIndex;
+	private DateTime? _holdingDate;
+	private DateTime _lastEntryDate;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
+	/// <summary>Initializes the strategy parameters.</summary>
 	public OvernightSentimentAnomalyStrategy()
 	{
-		_security2Id = Param(nameof(Security2Id), Paths.HistoryDefaultSecurity2)
-			.SetDisplay("Benchmark Security Id", "Identifier of the benchmark security used as a sentiment proxy", "General");
-
-		_sentimentPeriod = Param(nameof(SentimentPeriod), 4)
-			.SetRange(2, 80)
-			.SetDisplay("Sentiment Period", "Lookback period used to estimate benchmark sentiment", "Indicators");
-
-		_normalizationPeriod = Param(nameof(NormalizationPeriod), 8)
-			.SetRange(5, 120)
-			.SetDisplay("Normalization Period", "Lookback period used to normalize the anomaly signal", "Indicators");
-
-		_entryThreshold = Param(nameof(EntryThreshold), 0.4m)
-			.SetRange(0.2m, 5m)
-			.SetDisplay("Entry Threshold", "Z-score threshold required to open a position", "Signals");
-
-		_exitThreshold = Param(nameof(ExitThreshold), 0.1m)
-			.SetRange(0m, 2m)
-			.SetDisplay("Exit Threshold", "Z-score threshold required to close a position", "Signals");
-
-		_cooldownBars = Param(nameof(CooldownBars), 8)
-			.SetRange(0, 120)
-			.SetDisplay("Cooldown Bars", "Closed candles to wait before another position change", "Risk");
-
-		_stopLoss = Param(nameof(StopLoss), 3m)
-			.SetRange(0.5m, 10m)
-			.SetDisplay("Stop Loss %", "Stop loss percentage", "Risk");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromHours(4).TimeFrame())
-			.SetDisplay("Candle Type", "Time frame for candles", "General");
+		_pEntryThreshold = Param(nameof(EntryThreshold), 0.4m).SetRange(0.2m, 5m).SetDisplay("Entry Threshold", "Z-score threshold required to open a position", "Signals");
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromHours(4).TimeFrame()).SetDisplay("Candle Type", "Time frame for candles", "General");
+		_pSignalHistoryFile = Param<string>(nameof(SignalHistoryFile), (string)null).SetDisplay("Signal History File", "Required file containing timestamped published inputs", "Strategy");
+		_pMaxAge = Param(nameof(MaxAge), TimeSpan.FromDays(1)).SetDisplay("Max Age", "Maximum age of a published input", "Strategy");
+		_pSessionOpen = Param(nameof(SessionOpen), TimeSpan.FromHours(9)).SetDisplay("Session Open", "Session Open", "Strategy");
+		_pSessionClose = Param(nameof(SessionClose), TimeSpan.FromHours(16)).SetDisplay("Session Close", "Session Close", "Strategy");
+		OrderRegistering += order => _pendingOrder = order;
 	}
 
-	/// <inheritdoc />
-	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		if (Security != null)
-			yield return (Security, CandleType);
+	/// <summary>Entry Threshold.</summary>
+	public decimal EntryThreshold { get => _pEntryThreshold.Value; set => _pEntryThreshold.Value = value; }
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType { get => _pCandleType.Value; set => _pCandleType.Value = value; }
+	/// <summary>Signal History File.</summary>
+	public string SignalHistoryFile { get => _pSignalHistoryFile.Value; set => _pSignalHistoryFile.Value = value; }
+	/// <summary>Max Age.</summary>
+	public TimeSpan MaxAge { get => _pMaxAge.Value; set => _pMaxAge.Value = value; }
+	/// <summary>Session Open.</summary>
+	public TimeSpan SessionOpen { get => _pSessionOpen.Value; set => _pSessionOpen.Value = value; }
+	/// <summary>Session Close.</summary>
+	public TimeSpan SessionClose { get => _pSessionClose.Value; set => _pSessionClose.Value = value; }
 
-		if (!Security2Id.IsEmpty())
-			yield return (new Security { Id = Security2Id }, CandleType);
-	}
-
-	/// <inheritdoc />
+	/// <inheritdoc/>
+	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities() => Security is null ? [] : [(Security, CandleType)];
+	/// <inheritdoc/>
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-
-		_benchmark = null!;
-		_benchmarkSentiment = null!;
-		_gapAverage = null!;
-		_signalAverage = null!;
-		_signalDeviation = null!;
-		_latestBenchmarkSentiment = 0m;
-		_latestGap = 0m;
-		_primaryUpdated = false;
-		_benchmarkUpdated = false;
-		_cooldownRemaining = 0;
+		ResetState();
 	}
 
-	/// <inheritdoc />
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_observations.Clear();
+		_observationIndex = -1;
+		_holdingDate = null;
+		_lastEntryDate = default;
+	}
+
+	/// <inheritdoc/>
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		if (Security == null)
-			throw new InvalidOperationException("Primary security is not specified.");
-
-		if (Security2Id.IsEmpty())
-			throw new InvalidOperationException("Benchmark security identifier is not specified.");
-
-		_benchmark = this.LookupById(Security2Id) ?? new Security { Id = Security2Id };
-		_benchmarkSentiment = new RateOfChange { Length = SentimentPeriod };
-		_gapAverage = new ExponentialMovingAverage { Length = Math.Max(2, SentimentPeriod) };
-		_signalAverage = new SimpleMovingAverage { Length = NormalizationPeriod };
-		_signalDeviation = new StandardDeviation { Length = NormalizationPeriod };
-
-		var primarySubscription = SubscribeCandles(CandleType, security: Security);
-		var benchmarkSubscription = SubscribeCandles(CandleType, security: _benchmark);
-
-		primarySubscription
-			.Bind(ProcessPrimaryCandle)
-			.Start();
-
-		benchmarkSubscription
-			.Bind(ProcessBenchmarkCandle)
-			.Start();
-
+		ResetState();
+		LoadObservations();
+		if (SessionOpen < TimeSpan.Zero || SessionClose <= SessionOpen || SessionClose >= TimeSpan.FromDays(1))
+			throw new InvalidOperationException("UTC session times must be ordered within one day.");
+		var subscription = SubscribeCandles(CandleType);
+		subscription.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
-			DrawCandles(area, primarySubscription);
-			DrawCandles(area, benchmarkSubscription);
+			DrawCandles(area, subscription);
 			DrawOwnTrades(area);
 		}
-
-		StartProtection(
-			new Unit(2, UnitTypes.Percent),
-			new Unit(StopLoss, UnitTypes.Percent));
 	}
 
-	private void ProcessPrimaryCandle(ICandleMessage candle)
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading() && (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		var gap = (candle.OpenPrice - candle.LowPrice) / Math.Max(candle.LowPrice, 1m);
-		var smoothedGap = _gapAverage.Process(gap, candle.OpenTime, true).ToDecimal();
-
-		if (!_gapAverage.IsFormed)
-			return;
-
-		_latestGap = smoothedGap;
-		_primaryUpdated = true;
-		TryProcessSignal(candle);
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
 	}
 
-	private void ProcessBenchmarkCandle(ICandleMessage candle)
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		var sentimentValue = _benchmarkSentiment.Process(candle);
-		if (sentimentValue.IsEmpty || !_benchmarkSentiment.IsFormed)
-			return;
-
-		_latestBenchmarkSentiment = sentimentValue.ToDecimal();
-		_benchmarkUpdated = true;
-		TryProcessSignal(candle);
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
 	}
 
-	private void TryProcessSignal(ICandleMessage candle)
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
 	{
-		if (!_primaryUpdated || !_benchmarkUpdated)
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
-
-		_primaryUpdated = false;
-		_benchmarkUpdated = false;
-
-		var signal = _latestBenchmarkSentiment - (_latestGap * 10m);
-		var mean = _signalAverage.Process(signal, candle.OpenTime, true).ToDecimal();
-		var deviation = _signalDeviation.Process(signal, candle.OpenTime, true).ToDecimal();
-
-		if (!_signalAverage.IsFormed || !_signalDeviation.IsFormed || deviation <= 0m)
+		_lastTime = candle.OpenTime;
+		var time = candle.CloseTime.AddTicks(1);
+		if (time.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday || !CanTrade)
 			return;
-
-		if (!IsFormedAndOnlineAndAllowTrading())
+		if (Position > 0m && _holdingDate is DateTime held && time.Date > held && time.TimeOfDay >= SessionOpen)
+		{
+			ApplyTarget(0m);
+			_holdingDate = null;
 			return;
-
-		if (_cooldownRemaining > 0)
-			_cooldownRemaining--;
-
-		var zScore = (signal - mean) / deviation;
-		var bullishEntry = zScore >= EntryThreshold;
-		var bearishEntry = zScore <= -EntryThreshold;
-
-		if (_cooldownRemaining == 0 && Position == 0)
-		{
-			if (bullishEntry)
-			{
-				BuyMarket();
-				_cooldownRemaining = CooldownBars;
-			}
-			else if (bearishEntry)
-			{
-				SellMarket();
-				_cooldownRemaining = CooldownBars;
-			}
-		}
-		else if (Position > 0 && zScore <= ExitThreshold)
-		{
-			SellMarket(Position);
-			_cooldownRemaining = CooldownBars;
-		}
-		else if (Position < 0 && zScore >= -ExitThreshold)
-		{
-			BuyMarket(Math.Abs(Position));
-			_cooldownRemaining = CooldownBars;
 		}
 
+		if (Position != 0m || time.TimeOfDay < SessionClose || time.TimeOfDay >= SessionClose + (TimeSpan)CandleType.Arg || _lastEntryDate == time.Date)
+			return;
+		_lastEntryDate = time.Date;
+		var row = ReadObservation(candle.CloseTime);
+		if (row is null || row[0] <= EntryThreshold)
+			return;
+		_holdingDate = time.Date;
+		ApplyTarget(Volume);
+	}
+
+	private void LoadObservations()
+	{
+		if (string.IsNullOrWhiteSpace(SignalHistoryFile) || !File.Exists(SignalHistoryFile) || MaxAge <= TimeSpan.Zero)
+			throw new InvalidOperationException("SignalHistoryFile and a positive MaxAge are required.");
+		var lines = File.ReadAllLines(SignalHistoryFile);
+		if (lines.Length < 2 || lines[0].Trim() != "PublishedAt,SecurityId,Sentiment")
+			throw new InvalidOperationException("SignalHistoryFile has an invalid header or contains no observations.");
+		var keys = new HashSet<(DateTime, string)>();
+		foreach (var line in lines.Skip(1))
+		{
+			var cells = line.Split(',').Select(x => x.Trim()).ToArray();
+			if (cells.Length != 3 || !DateTime.TryParseExact(cells[0], "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var published) || published.Kind != DateTimeKind.Utc || string.IsNullOrWhiteSpace(cells[1]) || !keys.Add((published, cells[1].ToUpperInvariant())))
+				throw new InvalidOperationException("SignalHistoryFile contains an invalid UTC publication or duplicate observation.");
+			var values = new decimal[1];
+			for (var i = 0; i < values.Length; i++)
+				if (!decimal.TryParse(cells[i + 2], NumberStyles.Float, CultureInfo.InvariantCulture, out values[i]))
+					throw new InvalidOperationException("SignalHistoryFile contains a nonnumeric factor.");
+			if (values[0] < -1m || values[0] > 1m)
+				throw new InvalidOperationException("SignalHistoryFile contains an out-of-range factor.");
+			if (string.Equals(cells[1], Security.Id, StringComparison.OrdinalIgnoreCase))
+				_observations.Add((published, values));
+		}
+
+		_observations.Sort((a, b) => a.published.CompareTo(b.published));
+	}
+
+	private decimal[] ReadObservation(DateTime time)
+	{
+		while (_observationIndex + 1 < _observations.Count && _observations[_observationIndex + 1].published <= time)
+			_observationIndex++;
+		if (_observationIndex < 0)
+			return null;
+		var row = _observations[_observationIndex];
+		return time - row.published <= MaxAge ? row.values : null;
 	}
 }

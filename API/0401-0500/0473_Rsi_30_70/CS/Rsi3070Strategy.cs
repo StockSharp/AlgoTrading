@@ -2,157 +2,175 @@ namespace StockSharp.Samples.Strategies;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-/// <summary>
-/// RSI 30-70 Strategy.
-/// Buys when RSI drops below oversold level.
-/// Sells when RSI rises above overbought level.
-/// </summary>
+/// <summary>Rsi 30 70 strategy.</summary>
 public class Rsi3070Strategy : Strategy
 {
-	private readonly StrategyParam<DataType> _candleType;
-	private readonly StrategyParam<int> _rsiLength;
-	private readonly StrategyParam<int> _rsiOverbought;
-	private readonly StrategyParam<int> _rsiOversold;
-	private readonly StrategyParam<int> _cooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<int> _pRsiLength;
+	private readonly StrategyParam<int> _pRsiOverbought;
+	private readonly StrategyParam<int> _pRsiOversold;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private RelativeStrengthIndex _indicator;
+	private int _cooldown;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	private RelativeStrengthIndex _rsi;
-	private int _cooldownRemaining;
-
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	public int RsiLength
-	{
-		get => _rsiLength.Value;
-		set => _rsiLength.Value = value;
-	}
-
-	public int RsiOverbought
-	{
-		get => _rsiOverbought.Value;
-		set => _rsiOverbought.Value = value;
-	}
-
-	public int RsiOversold
-	{
-		get => _rsiOversold.Value;
-		set => _rsiOversold.Value = value;
-	}
-
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
+	/// <summary>Initializes the strategy parameters.</summary>
 	public Rsi3070Strategy()
 	{
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(30).TimeFrame())
-			.SetDisplay("Candle Type", "Type of candles to use", "General");
-
-		_rsiLength = Param(nameof(RsiLength), 14)
-			.SetGreaterThanZero()
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(30).TimeFrame()).SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pRsiLength = Param(nameof(RsiLength), 14).SetGreaterThanZero()
 			.SetDisplay("RSI Length", "RSI calculation length", "RSI");
+		_pRsiOverbought = Param(nameof(RsiOverbought), 70).SetDisplay("RSI Overbought", "Overbought level", "RSI");
+		_pRsiOversold = Param(nameof(RsiOversold), 30).SetDisplay("RSI Oversold", "Oversold level", "RSI");
+		_pCooldownBars = Param(nameof(CooldownBars), 10).SetDisplay("Cooldown Bars", "Bars between trades", "Risk");
+		OrderRegistering += order => _pendingOrder = order;
+	}
 
-		_rsiOverbought = Param(nameof(RsiOverbought), 70)
-			.SetDisplay("RSI Overbought", "Overbought level", "RSI");
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
 
-		_rsiOversold = Param(nameof(RsiOversold), 30)
-			.SetDisplay("RSI Oversold", "Oversold level", "RSI");
+	/// <summary>Rsi Length.</summary>
+	public int RsiLength
+	{
+		get => _pRsiLength.Value;
+		set => _pRsiLength.Value = value;
+	}
 
-		_cooldownBars = Param(nameof(CooldownBars), 10)
-			.SetDisplay("Cooldown Bars", "Bars between trades", "Risk");
+	/// <summary>Rsi Overbought.</summary>
+	public int RsiOverbought
+	{
+		get => _pRsiOverbought.Value;
+		set => _pRsiOverbought.Value = value;
+	}
+
+	/// <summary>Rsi Oversold.</summary>
+	public int RsiOversold
+	{
+		get => _pRsiOversold.Value;
+		set => _pRsiOversold.Value = value;
+	}
+
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-		=> [(Security, CandleType)];
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
+		ResetState();
+	}
 
-		_rsi = null;
-		_cooldownRemaining = 0;
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_indicator = null;
+		_cooldown = 0;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		_rsi = new RelativeStrengthIndex { Length = RsiLength };
-
+		ResetState();
+		if (RsiLength < 1 || CooldownBars < 0 || RsiOversold < 0 || RsiOverbought > 100 || RsiOversold >= RsiOverbought)
+			throw new InvalidOperationException("Invalid indicator, entry, exit, or cooldown parameters.");
+		_indicator = new RelativeStrengthIndex { Length = RsiLength };
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(_rsi, OnProcess)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _rsi);
 			DrawOwnTrades(area);
+			Plot(CreateChartArea(), _indicator);
 		}
 	}
 
-	private void OnProcess(ICandleMessage candle, decimal rsiVal)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
+		{
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
+	}
 
-		if (!_rsi.IsFormed)
-			return;
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
 
-		if (!IsFormedAndOnlineAndAllowTrading())
-			return;
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
 
-		if (_cooldownRemaining > 0)
-		{
-			_cooldownRemaining--;
-			return;
-		}
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
 
-		// Buy on oversold
-		if (rsiVal < RsiOversold && Position <= 0)
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		var value = CandleValue(_indicator, candle);
+		if (!_indicator.IsFormed)
+			return;
+		var canEnter = _cooldown == 0;
+		if (_cooldown > 0)
+			_cooldown--;
+		if (!CanTrade)
+			return;
+		if (Position > 0m && (value > RsiOverbought))
 		{
-			if (Position < 0)
-				BuyMarket(Math.Abs(Position));
-			BuyMarket(Volume);
-			_cooldownRemaining = CooldownBars;
+			ApplyTarget(0m);
+			_cooldown = CooldownBars;
 		}
-		// Sell on overbought
-		else if (rsiVal > RsiOverbought && Position >= 0)
+		else if (Position == 0m && canEnter && (value < RsiOversold))
 		{
-			if (Position > 0)
-				SellMarket(Math.Abs(Position));
-			SellMarket(Volume);
-			_cooldownRemaining = CooldownBars;
-		}
-		// Exit long on neutral RSI rising
-		else if (Position > 0 && rsiVal > 60)
-		{
-			SellMarket(Math.Abs(Position));
-			_cooldownRemaining = CooldownBars;
-		}
-		// Exit short on neutral RSI falling
-		else if (Position < 0 && rsiVal < 40)
-		{
-			BuyMarket(Math.Abs(Position));
-			_cooldownRemaining = CooldownBars;
+			ApplyTarget(Volume);
+			_cooldown = CooldownBars;
 		}
 	}
+
 }

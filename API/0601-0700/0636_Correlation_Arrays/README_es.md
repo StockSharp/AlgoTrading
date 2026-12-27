@@ -3,28 +3,34 @@
 
 Esta estrategia calcula una matriz de correlación deslizante para hasta seis valores. Registra los niveles de correlación usando umbrales configurables para ayudar a evaluar las relaciones entre activos. La estrategia es solo de análisis y no coloca operaciones.
 
-## Detalles
-- **Criterios de entrada**: Ninguno (solo análisis)
-- **Largo/Corto**: Ninguno
-- **Criterios de salida**: Ninguno
-- **Stops**: Ninguno
-- **Valores predeterminados**:
-  - `CandleType` = TimeSpan.FromMinutes(5)
-  - `LookbackPeriod` = 100
-  - `PositiveWeak` = 0.3
-  - `PositiveMedium` = 0.5
-  - `PositiveStrong` = 0.7
-  - `NegativeWeak` = -0.3
-  - `NegativeMedium` = -0.5
-  - `NegativeStrong` = -0.7
-- **Filtros**:
-  - Categoría: Análisis estadístico
-  - Dirección: Ninguno
-  - Indicadores: Correlación
-  - Stops: No
-  - Complejidad: Bajo
-  - Marco temporal: Cualquiera
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Bajo
+La tabla define el contrato ejecutable común de C# y Python. Se conservan valores numéricos publicados; los ausentes de la descripción original son decisiones explícitas de implementación. Las reglas precisan cálculos y momentos de ejecución ambiguos.
+
+## Reglas de cálculo y ejecución
+
+Solo velas nuevas terminadas actualizan resultados. Entradas incompletas, repetidas o anteriores conservan el estado. C# y Python calculan igual; el módulo no registra órdenes de negociación.
+
+```text
+at most 6 distinct securities; default empty selection = strategy.Security
+accept only new finished candles for each security
+a matrix row requires all selected securities at exactly the same UTC open time
+window = last LookbackPeriod complete rows of raw closes (no forward fill)
+rho(X,Y) = sum((X-mean(X))*(Y-mean(Y))) / sqrt(sum((X-mean(X))^2)*sum((Y-mean(Y))^2))
+constant column or insufficient rows => undefined (null)
+levels: rho >= PositiveStrong/Medium/Weak => +3/+2/+1
+        rho <= NegativeStrong/Medium/Weak => -3/-2/-1; otherwise 0
+publish correlation, signed strength and SnapshotTime; no orders
+```
+
+## Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `CandleType` | `5 Minutes` |
+| `LookbackPeriod` | `100` |
+| `PositiveWeak` | `0.3` |
+| `PositiveMedium` | `0.5` |
+| `PositiveStrong` | `0.7` |
+| `NegativeWeak` | `-0.3` |
+| `NegativeMedium` | `-0.5` |
+| `NegativeStrong` | `-0.7` |
+| `Securities` | `[]` |

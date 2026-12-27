@@ -1,310 +1,184 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
-using System.Linq;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Collections;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Strategy that trades based on VWAP with Hidden Markov Model for market state detection.
-/// </summary>
+/// <summary>VWAP Hidden Markov Model strategy.</summary>
 public class VwapHiddenMarkovModelStrategy : Strategy
 {
-	private readonly StrategyParam<int> _hmmDataLength;
-	private readonly StrategyParam<decimal> _stopLossPercent;
-	private readonly StrategyParam<DataType> _candleType;
+	private readonly StrategyParam<int> _pHmmDataLength;
+	private readonly StrategyParam<decimal> _pStopLossPercent;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private decimal _weighted, _volume;
+	private readonly List<(decimal price, decimal volume)> _history = [];
+	private DateTime _lastTime;
+	private IChartLineElement _vwapLine;
+	private Order _pendingOrder;
 
-	private enum MarketStates
-	{
-		Neutral,
-		Bullish,
-		Bearish
-	}
-
-	private MarketStates _currentMarketState = MarketStates.Neutral;
-
-	// Feature data for HMM
-	private readonly Queue<decimal> _priceData = [];
-	private readonly Queue<decimal> _volumeData = [];
-
-	// Transition probabilities
-	private readonly decimal[,] _transitionMatrix = new decimal[3, 3]
-	{
-		{ 0.8m, 0.1m, 0.1m }, // Neutral -> Neutral, Bullish, Bearish
-		{ 0.2m, 0.7m, 0.1m }, // Bullish -> Neutral, Bullish, Bearish
-		{ 0.2m, 0.1m, 0.7m }  // Bearish -> Neutral, Bullish, Bearish
-	};
-
-	/// <summary>
-	/// Strategy parameter: Length of data to use for HMM.
-	/// </summary>
-	public int HmmDataLength
-	{
-		get => _hmmDataLength.Value;
-		set => _hmmDataLength.Value = value;
-	}
-
-	/// <summary>
-	/// Strategy parameter: Stop-loss percentage.
-	/// </summary>
-	public decimal StopLossPercent
-	{
-		get => _stopLossPercent.Value;
-		set => _stopLossPercent.Value = value;
-	}
-
-	/// <summary>
-	/// Strategy parameter: Candle type.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Constructor.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public VwapHiddenMarkovModelStrategy()
 	{
-		_hmmDataLength = Param(nameof(HmmDataLength), 100)
+		_pHmmDataLength = Param(nameof(HmmDataLength), 100)
 		.SetGreaterThanZero()
 		.SetDisplay("HMM Data Length", "Number of periods to use for HMM", "HMM Settings");
-
-		_stopLossPercent = Param(nameof(StopLossPercent), 2m)
+		_pStopLossPercent = Param(nameof(StopLossPercent), 2m)
 		.SetGreaterThanZero()
 		.SetDisplay("Stop Loss %", "Stop Loss percentage from entry price", "Risk Management");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 		.SetDisplay("Candle Type", "Type of candles to use", "General");
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Hmm Data Length.</summary>
+	public int HmmDataLength
+	{
+		get => _pHmmDataLength.Value;
+		set => _pHmmDataLength.Value = value;
+	}
+
+	/// <summary>Stop Loss Percent.</summary>
+	public decimal StopLossPercent
+	{
+		get => _pStopLossPercent.Value;
+		set => _pStopLossPercent.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-
-		_currentMarketState = MarketStates.Neutral;
-		_priceData.Clear();
-		_volumeData.Clear();
+		ResetState();
 	}
 
+	private void ResetState()
+	{
+		_vwapLine = null;
+		_lastTime = default;
+		_pendingOrder = null;
+		_weighted = _volume = 0m;
+		_history.Clear();
+	}
+
+	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
+		ResetState();
 
-		// Create Vwap indicator
-		var vwap = new VolumeWeightedMovingAverage();
-
-		// Create subscription for candles
 		var subscription = SubscribeCandles(CandleType);
-
-		// Bind VWAP indicator to subscription and start
-		subscription
-		.Bind(vwap, ProcessVwap)
-		.Start();
-
-		// Add chart visualization
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(0m, UnitTypes.Absolute), new Unit(StopLossPercent, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quotes = new Subscription(DataType.Level1, Security);
+			quotes.MarketData.BuildField = field;
+			SubscribeLevel1(quotes).Start();
+		}
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, vwap);
 			DrawOwnTrades(area);
-		}
-
-		// Start position protection with percentage-based stop-loss
-		StartProtection(
-		takeProfit: new Unit(0), // No fixed take profit
-		stopLoss: new Unit(StopLossPercent, UnitTypes.Percent)
-		);
-	}
-
-	private void ProcessVwap(ICandleMessage candle, decimal vwapValue)
-	{
-		// Skip unfinished candles
-		if (candle.State != CandleStates.Finished)
-		return;
-
-		// Check if strategy is ready to trade
-		if (!IsFormedAndOnlineAndAllowTrading())
-		return;
-
-		// Update data for HMM
-		UpdateHmmData(candle);
-
-		// Run HMM algorithm when enough data is collected
-		if (_priceData.Count >= HmmDataLength && _volumeData.Count >= HmmDataLength)
-		{
-			// Update current market state using HMM
-			_currentMarketState = RunHmm();
-
-			// Log market state updates periodically
-			if (candle.OpenTime.Second == 0 && candle.OpenTime.Minute % 15 == 0)
-			{
-				LogInfo($"Current market state: {_currentMarketState}");
-			}
-		}
-
-		// Trading logic based on VWAP and HMM state
-		if (_currentMarketState == MarketStates.Bullish && candle.ClosePrice > vwapValue && Position <= 0)
-		{
-			// Price above VWAP in bullish state - Buy signal
-			LogInfo($"Buy signal: Price ({candle.ClosePrice}) above VWAP ({vwapValue}) in bullish state");
-			BuyMarket(Volume + Math.Abs(Position));
-		}
-		else if (_currentMarketState == MarketStates.Bearish && candle.ClosePrice < vwapValue && Position >= 0)
-		{
-			// Price below VWAP in bearish state - Sell signal
-			LogInfo($"Sell signal: Price ({candle.ClosePrice}) below VWAP ({vwapValue}) in bearish state");
-			SellMarket(Volume + Math.Abs(Position));
+			_vwapLine = area.Chart.CreateLineElement();
+			_vwapLine.FullTitle = "VWAP";
+			area.Chart.AddElement(area, _vwapLine);
 		}
 	}
 
-	private void UpdateHmmData(ICandleMessage candle)
-	{
-		// Add price data to queue
-		_priceData.Enqueue(candle.ClosePrice);
-		if (_priceData.Count > HmmDataLength)
-			_priceData.Dequeue();
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
 
-		// Add volume data to queue
-		_volumeData.Enqueue(candle.TotalVolume);
-		if (_volumeData.Count > HmmDataLength)
-			_volumeData.Dequeue();
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
 	}
 
-	private MarketStates RunHmm()
+	private void ProcessCandle(ICandleMessage candle)
 	{
-		// This is a simplified implementation of Hidden Markov Model
-		// A full implementation would use Baum-Welch algorithm for training and Viterbi algorithm for decoding
-
-		// Convert data to observations
-		var observations = GenerateObservations();
-		if (observations.Count == 0)
-			return MarketStates.Neutral;
-
-		// Decode the most likely state sequence (simplified Viterbi)
-		var states = SimplifiedViterbi(observations);
-		if (states.Count == 0)
-			return MarketStates.Neutral;
-
-		// Return the most recent state
-		return states.Last();
-	}
-
-	private List<int> GenerateObservations()
-	{
-		// Generate observation sequence from price and volume data
-		// This is a simplified approach - in a real implementation, we would
-		// use more sophisticated techniques to generate observations
-
-		var result = new List<int>();
-		var prices = _priceData.ToArray();
-		var volumes = _volumeData.ToArray();
-
-		for (int i = 1; i < prices.Length; i++)
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		_weighted += (candle.HighPrice + candle.LowPrice + candle.ClosePrice) / 3m * candle.TotalVolume;
+		_volume += candle.TotalVolume;
+		var vwap = _volume > 0m ? _weighted / _volume : candle.ClosePrice;
+		if (_vwapLine is not null)
 		{
-			var previousPrice = prices[i - 1];
-			if (previousPrice <= 0)
+			var chart = GetChart();
+			var data = chart.CreateData();
+			data.Group(candle.OpenTime).Add(_vwapLine, (double)vwap, double.NaN);
+			chart.Draw(data);
+		}
+		_history.Add((candle.ClosePrice, candle.TotalVolume));
+		if (_history.Count > HmmDataLength)
+			_history.RemoveAt(0);
+		if (_history.Count < HmmDataLength)
+			return;
+		var state = FilterState();
+		TradeSignals(state == 1 && candle.ClosePrice > vwap, state == 2 && candle.ClosePrice < vwap, false, false);
+	}
+
+	private void TradeSignals(bool buy, bool sell, bool closeLong, bool closeShort)
+	{
+		if (!CanTrade)
+			return;
+		var side = buy ? 1 : sell ? -1 : 0;
+		if (side != 0 && Math.Sign(Position) != side)
+		{
+			ApplyTarget(side * Volume);
+			return;
+		}
+		if (Position > 0m ? closeLong : Position < 0m && closeShort)
+			ApplyTarget(0m);
+	}
+
+	private int FilterState()
+	{
+		decimal[,] transition = { { .8m, .1m, .1m }, { .2m, .7m, .1m }, { .2m, .1m, .7m } };
+		decimal[,] emission = { { .3m, .2m, .3m, .2m }, { .1m, .1m, .3m, .5m }, { .5m, .3m, .1m, .1m } };
+		var probabilities = new[] { 1m / 3m, 1m / 3m, 1m / 3m };
+		for (var i = 1; i < _history.Count; i++)
+		{
+			var previous = _history[i - 1];
+			var current = _history[i];
+			if (previous.price <= 0m)
 				continue;
-
-			var previousVolume = volumes[i - 1];
-			var priceChange = (prices[i] - previousPrice) / previousPrice;
-			var volumeRatio = previousVolume > 0 ? volumes[i] / previousVolume : 1m;
-
-			// Classify observation:
-			// 0: Price down, low volume
-			// 1: Price down, high volume
-			// 2: Price up, low volume
-			// 3: Price up, high volume
-
-			int observation;
-			if (priceChange < 0)
-			observation = volumeRatio > 1.1m ? 1 : 0;
-			else
-			observation = volumeRatio > 1.1m ? 3 : 2;
-
-			result.Add(observation);
+			var observation = (current.price < previous.price ? 0 : 2)
+				+ (previous.volume > 0m && current.volume / previous.volume > 1.1m ? 1 : 0);
+			var next = new decimal[3];
+			for (var to = 0; to < 3; to++)
+				for (var from = 0; from < 3; from++)
+					next[to] += probabilities[from] * transition[from, to] * emission[to, observation];
+			var total = next.Sum();
+			probabilities = next.Select(p => p / total).ToArray();
 		}
-
-		return result;
+		return Array.IndexOf(probabilities, probabilities.Max());
 	}
 
-	private List<MarketStates> SimplifiedViterbi(List<int> observations)
-	{
-		// This is a very simplified version of the Viterbi algorithm
-		// For a real implementation, proper HMM libraries should be used
-
-		// Emission probabilities: P(observation | state)
-		var emissionMatrix = new decimal[3, 4]
-		{
-			{ 0.3m, 0.2m, 0.3m, 0.2m }, // Neutral -> obs0, obs1, obs2, obs3
-			{ 0.1m, 0.1m, 0.3m, 0.5m }, // Bullish -> obs0, obs1, obs2, obs3
-			{ 0.5m, 0.3m, 0.1m, 0.1m }  // Bearish -> obs0, obs1, obs2, obs3
-		};
-
-		// Initialize with equal probabilities for each state
-		var currentStateProbabilities = new decimal[3] { 1m / 3, 1m / 3, 1m / 3 };
-		var stateSequence = new List<MarketStates>();
-
-		// Process each observation
-		foreach (var obs in observations)
-		{
-			var newProbabilities = new decimal[3];
-
-			// Calculate new state probabilities based on observation and transition matrix
-			for (int newState = 0; newState < 3; newState++)
-			{
-				decimal totalProb = 0;
-
-				for (int oldState = 0; oldState < 3; oldState++)
-				{
-					totalProb += currentStateProbabilities[oldState] * 
-					_transitionMatrix[oldState, newState] * 
-					emissionMatrix[newState, obs];
-				}
-
-				newProbabilities[newState] = totalProb;
-			}
-
-			// Normalize probabilities
-			decimal sum = newProbabilities.Sum();
-			if (sum > 0)
-			{
-				for (int i = 0; i < 3; i++)
-				newProbabilities[i] /= sum;
-			}
-
-			// Find most likely state
-			int maxIndex = 0;
-			for (int i = 1; i < 3; i++)
-			{
-				if (newProbabilities[i] > newProbabilities[maxIndex])
-				maxIndex = i;
-			}
-
-			// Add state to sequence
-			stateSequence.Add((MarketStates)maxIndex);
-
-			// Update current probabilities
-			currentStateProbabilities = newProbabilities;
-		}
-
-		return stateSequence;
-	}
 }

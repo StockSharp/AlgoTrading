@@ -1,163 +1,212 @@
 import clr
 
 clr.AddReference("StockSharp.Messages")
+clr.AddReference("StockSharp.BusinessEntities")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
 
-import math
-from System import TimeSpan, Math
-from StockSharp.Messages import DataType, Unit, UnitTypes, CandleStates
+from System import DateTime, DateTimeKind, TimeSpan, Decimal, Math, ValueTuple, InvalidOperationException
+from System.Globalization import CultureInfo
+from StockSharp.Messages import DataType, CandleStates, OrderStates, Unit, UnitTypes, Level1Fields
+from StockSharp.BusinessEntities import Security, Subscription
 from StockSharp.Algo.Indicators import WilliamsR
 from StockSharp.Algo.Strategies import Strategy
+from indicator_extensions import process_candle, process_float, to_decimal
+
 
 class williams_r_slope_mean_reversion_strategy(Strategy):
-    """
-    Williams %R slope mean reversion strategy.
-    Trades reversions from extreme Williams %R slopes and exits when the slope returns to its recent average.
-    """
-
     def __init__(self):
         super(williams_r_slope_mean_reversion_strategy, self).__init__()
-
-        self._williams_r_period = self.Param("WilliamsRPeriod", 14) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Williams %R Period", "Period for Williams %R indicator", "Indicator Parameters")
-
-        self._lookback_period = self.Param("LookbackPeriod", 20) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Lookback Period", "Period for slope statistics", "Strategy Parameters")
-
-        self._deviation_multiplier = self.Param("DeviationMultiplier", 2.0) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Deviation Multiplier", "Multiplier for standard deviation to determine entry threshold", "Strategy Parameters")
-
-        self._stop_loss_percent = self.Param("StopLossPercent", 2.0) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Stop Loss %", "Stop loss percentage from entry price", "Risk Management")
-
-        self._cooldown_bars = self.Param("CooldownBars", 1200) \
-            .SetDisplay("Cooldown Bars", "Bars to wait between orders", "Risk Management")
-
-        self._long_williams_level = self.Param("LongWilliamsLevel", -80.0) \
-            .SetDisplay("Long Williams Level", "Maximum Williams %R level for long entries", "Signal Filters")
-
-        self._short_williams_level = self.Param("ShortWilliamsLevel", -20.0) \
-            .SetDisplay("Short Williams Level", "Minimum Williams %R level for short entries", "Signal Filters")
-
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-
-        self._williams_r = None
-        self._previous_williams_value = 0.0
-        self._slope_history = None
-        self._current_index = 0
-        self._filled_count = 0
-        self._cooldown = 0
-        self._is_initialized = False
+        self._pWilliamsRPeriod = self.Param("WilliamsRPeriod", 14).SetDisplay("Williams RPeriod", "Williams RPeriod", "Strategy")
+        self._pLookbackPeriod = self.Param("LookbackPeriod", 20).SetDisplay("Lookback Period", "Lookback Period", "Strategy")
+        self._pDeviationMultiplier = self.Param("DeviationMultiplier", 2.0).SetDisplay("Deviation Multiplier", "Deviation Multiplier", "Strategy")
+        self._pStopLossPercent = self.Param("StopLossPercent", 2.0).SetDisplay("Stop Loss Percent", "Stop Loss Percent", "Strategy")
+        self._pCooldownBars = self.Param("CooldownBars", 1200).SetDisplay("Cooldown Bars", "Cooldown Bars", "Strategy")
+        self._pLongWilliamsLevel = self.Param("LongWilliamsLevel", -80.0).SetDisplay("Long Williams Level", "Long Williams Level", "Strategy")
+        self._pShortWilliamsLevel = self.Param("ShortWilliamsLevel", -20.0).SetDisplay("Short Williams Level", "Short Williams Level", "Strategy")
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._reset_state()
+        self.OrderRegistering += self._record_pending
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def WilliamsRPeriod(self):
+        return self._pWilliamsRPeriod.Value
+
+    @WilliamsRPeriod.setter
+    def WilliamsRPeriod(self, value):
+        self._pWilliamsRPeriod.Value = value
+
+    @property
+    def LookbackPeriod(self):
+        return self._pLookbackPeriod.Value
+
+    @LookbackPeriod.setter
+    def LookbackPeriod(self, value):
+        self._pLookbackPeriod.Value = value
+
+    @property
+    def DeviationMultiplier(self):
+        return float(self._pDeviationMultiplier.Value)
+
+    @DeviationMultiplier.setter
+    def DeviationMultiplier(self, value):
+        self._pDeviationMultiplier.Value = value
+
+    @property
+    def StopLossPercent(self):
+        return float(self._pStopLossPercent.Value)
+
+    @StopLossPercent.setter
+    def StopLossPercent(self, value):
+        self._pStopLossPercent.Value = value
+
+    @property
+    def CooldownBars(self):
+        return self._pCooldownBars.Value
+
+    @CooldownBars.setter
+    def CooldownBars(self, value):
+        self._pCooldownBars.Value = value
+
+    @property
+    def LongWilliamsLevel(self):
+        return float(self._pLongWilliamsLevel.Value)
+
+    @LongWilliamsLevel.setter
+    def LongWilliamsLevel(self, value):
+        self._pLongWilliamsLevel.Value = value
+
+    @property
+    def ShortWilliamsLevel(self):
+        return float(self._pShortWilliamsLevel.Value)
+
+    @ShortWilliamsLevel.setter
+    def ShortWilliamsLevel(self, value):
+        self._pShortWilliamsLevel.Value = value
+
+    @property
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    def GetWorkingSecurities(self):
+        return [] if self.Security is None else [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._samples = []
+        self._cooldown = 0
+        self._previous_value = None
+        self._was_below = False
+        self._was_above = False
+        self._has_band = False
 
     def OnReseted(self):
         super(williams_r_slope_mean_reversion_strategy, self).OnReseted()
-        self._williams_r = None
-        self._previous_williams_value = 0.0
-        lb = int(self._lookback_period.Value)
-        self._slope_history = [0.0] * lb
-        self._current_index = 0
-        self._filled_count = 0
-        self._cooldown = 0
-        self._is_initialized = False
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(williams_r_slope_mean_reversion_strategy, self).OnStarted2(time)
-
-        lb = int(self._lookback_period.Value)
-        self._slope_history = [0.0] * lb
-        self._current_index = 0
-        self._filled_count = 0
-        self._cooldown = 0
-
-        self._williams_r = WilliamsR()
-        self._williams_r.Length = int(self._williams_r_period.Value)
-
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.Bind(self._williams_r, self._process_candle).Start()
-
+        self._reset_state()
+        self._williams = WilliamsR()
+        self._williams.Length = self.WilliamsRPeriod
+        subscription = self.SubscribeCandles(self.CandleType)
+        subscription.Bind(self._process_candle).Start()
+        self.StartProtection(Unit(0, UnitTypes.Absolute), Unit(Decimal(self.StopLossPercent), UnitTypes.Percent), useMarketOrders=True, isLocalStop=True)
+        for field in (Level1Fields.BestBidPrice, Level1Fields.BestAskPrice):
+            quote = Subscription(DataType.Level1, self.Security)
+            quote.MarketData.BuildField = field
+            self.SubscribeLevel1(quote).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, self._williams_r)
             self.DrawOwnTrades(area)
+            self._plot(self.CreateChartArea(), self._williams)
 
-        self.StartProtection(Unit(), Unit(self._stop_loss_percent.Value, UnitTypes.Percent))
+    def _plot(self, area, indicator):
+        element = self.DrawIndicator(area, indicator)
 
-    def _process_candle(self, candle, williams_r_value):
-        if candle.State != CandleStates.Finished:
+        def draw(_, value):
+            data = area.Chart.CreateData()
+            data.Group(value.Time).Add(element, value)
+            area.Chart.Draw(data)
+
+        indicator.Changed += draw
+
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _number_value(self, indicator, number, time):
+        value = process_float(indicator, number, time, True)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-
-        if not self._williams_r.IsFormed:
+        self._last_time = candle.OpenTime
+        indicator_value = self._candle_value(self._williams, candle)
+        if not self._williams.IsFormed:
             return
-
-        wv = float(williams_r_value)
-
-        if not self._is_initialized:
-            self._previous_williams_value = wv
-            self._is_initialized = True
+        previous = self._previous_value
+        self._previous_value = indicator_value
+        if previous is None:
             return
-
-        slope = wv - self._previous_williams_value
-        self._previous_williams_value = wv
-
-        lb = int(self._lookback_period.Value)
-        self._slope_history[self._current_index] = slope
-        self._current_index = (self._current_index + 1) % lb
-
-        if self._filled_count < lb:
-            self._filled_count += 1
-
-        if self._filled_count < lb:
+        value = indicator_value-previous
+        self._samples.append(value)
+        if len(self._samples) > self.LookbackPeriod:
+            self._samples.pop(0)
+        if len(self._samples) < self.LookbackPeriod:
             return
-
-        avg_slope = 0.0
-        for i in range(lb):
-            avg_slope += self._slope_history[i]
-        avg_slope /= float(lb)
-
-        sum_sq = 0.0
-        for i in range(lb):
-            diff = self._slope_history[i] - avg_slope
-            sum_sq += diff * diff
-        std_slope = math.sqrt(sum_sq / float(lb))
-
-        if not self.IsFormedAndOnlineAndAllowTrading():
-            return
-
-        if self._cooldown > 0:
+        mean = sum(self._samples)/len(self._samples)
+        sd = Math.Sqrt(sum((v-mean)**2 for v in self._samples)/len(self._samples))
+        lower, upper = mean-self.DeviationMultiplier*sd, mean+self.DeviationMultiplier*sd
+        returned_from_low = self._has_band and self._was_below and value >= lower
+        returned_from_high = self._has_band and self._was_above and value <= upper
+        self._was_below, self._was_above = value < lower, value > upper
+        self._has_band = True
+        cooling = self._cooldown > 0
+        if cooling:
             self._cooldown -= 1
+        if not self._can_trade:
             return
+        if self.Position != 0:
+            if value >= mean if self.Position > 0 else value <= mean:
+                self._apply_target(0)
+                self._cooldown = self.CooldownBars
+            return
+        if cooling or sd <= 0:
+            return
+        side = 1 if returned_from_low else -1 if returned_from_high else 0
+        if indicator_value > self.LongWilliamsLevel if side > 0 else indicator_value < self.ShortWilliamsLevel:
+            side = 0
+        if side == 0:
+            return
+        self._apply_target(self.Volume if side > 0 else Decimal.Negate(self.Volume))
+        self._cooldown = self.CooldownBars
 
-        dm = float(self._deviation_multiplier.Value)
-        lower_threshold = avg_slope - dm * std_slope
-        upper_threshold = avg_slope + dm * std_slope
-        long_level = float(self._long_williams_level.Value)
-        short_level = float(self._short_williams_level.Value)
-
-        if self.Position == 0:
-            if slope < lower_threshold and wv <= long_level:
-                self.BuyMarket()
-                self._cooldown = int(self._cooldown_bars.Value)
-            elif slope > upper_threshold and wv >= short_level:
-                self.SellMarket()
-                self._cooldown = int(self._cooldown_bars.Value)
-        elif self.Position > 0 and slope >= avg_slope:
-            self.SellMarket(Math.Abs(self.Position))
-            self._cooldown = int(self._cooldown_bars.Value)
-        elif self.Position < 0 and slope <= avg_slope:
-            self.BuyMarket(Math.Abs(self.Position))
-            self._cooldown = int(self._cooldown_bars.Value)
+    def _record_pending(self, order):
+        self._pending_order = order
 
     def CreateClone(self):
         return williams_r_slope_mean_reversion_strategy()

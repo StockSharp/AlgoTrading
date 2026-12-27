@@ -1,35 +1,51 @@
-# Estrategia de Ruptura de Pendiente ADX
+# ADX Slope Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-La estrategia de Ruptura de Pendiente ADX rastrea la tasa de cambio del ADX. Una pendiente inusualmente pronunciada sugiere que se está formando una nueva tendencia.
+Negocia rupturas estadísticas de ADX; las fórmulas indican la dirección y las salidas.
 
-Las pruebas indican un rendimiento anual promedio de aproximadamente 145%. Funciona mejor en el mercado de criptomonedas.
+## Reglas de negociación
 
-Las entradas ocurren cuando la pendiente supera su nivel típico en un múltiplo de la desviación estándar, tomando operaciones en la dirección de la aceleración con un stop protector.
+C, O, H, L y V son el cierre, apertura, máximo, mínimo y volumen de la vela terminada. L / S abren largos / cortos; X_L / X_S cierran toda la posición correspondiente. E es el precio medio real de entrada.
 
-Atrae a los traders activos que buscan una exposición temprana a la tendencia. Las posiciones se cierran cuando la pendiente regresa a lecturas normales. `AdxPeriod` predeterminado = 14.
+Solo se procesan velas nuevas terminadas. Los indicadores y la ventana estadística completa deben estar formados; la entrada exige desviación no nula. La estadística incluye la muestra actual y usa desviación estándar poblacional.
 
-## Detalles
+```text
+n = SlopePeriod
+k = BreakoutMultiplier
+I[t] = ADX(AdxPeriod)
+x[t] = I[t] - I[t−1]
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
 
-- **Criterios de entrada**: El indicador supera la media por el multiplicador de desviación.
-- **Largo/Corto**: Ambas direcciones.
-- **Criterios de salida**: El indicador revierte a la media.
-- **Stops**: Sí.
-- **Valores predeterminados**:
-  - `AdxPeriod` = 14
-  - `SlopePeriod` = 20
-  - `BreakoutMultiplier` = 2.0m
-  - `StopLossPercent` = 2.0m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **Filtros**:
-  - Categoría: Ruptura
-  - Dirección: Ambos
-  - Indicadores: ADX
-  - Stops: Sí
-  - Complejidad: Intermedio
-  - Marco temporal: Corto plazo
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Medio
+L: x > B+ ∧ I ≥ MinAdx ∧ DI+ > DI−
+S: x > B+ ∧ I ≥ MinAdx ∧ DI+ < DI−
+X_L: x ≤ μ ∨ DI+ ≤ DI−
+X_S: x ≤ μ ∨ DI+ ≥ DI−
+```
 
+n y k son los parámetros de ventana y multiplicador indicados abajo.
+
+Se entra desde una posición nula y con permiso de negociación. Cada orden de mercado ajusta la posición ejecutada a +Volume, -Volume o cero; una orden pendiente impide otra solicitud.
+
+Tras una orden de señal, CooldownBars bloquea nuevas entradas durante ese número de muestras formadas posteriores. Las salidas por señal y la protección nativa siguen activas.
+
+El stop nativo local parte del precio real ejecutado y del porcentaje indicado abajo. Vigila bid/ask y cierra toda la posición a mercado; el precio ejecutado puede diferir del disparador. No hay objetivo de beneficio. `StopLossPercent`.
+
+## Parámetros predeterminados
+
+```text
+AdxPeriod = 14
+SlopePeriod = 20
+BreakoutMultiplier = 2
+StopLossPercent = 2
+CooldownBars = 1200
+MinAdx = 25
+CandleType = 5 min
+```
+
+## Código fuente
+
+[C#](CS/AdxSlopeBreakoutStrategy.cs) | [Python](PY/adx_slope_breakout_strategy.py)

@@ -1,41 +1,45 @@
 # Estratégia Stochastic RSI SuperTrend
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-Este sistema combina as oscilações rápidas do Stochastic RSI com um filtro de
-tendência e um modelo SuperTrend simplificado. O oscilador destaca os extremos de
-momentum de curto prazo, enquanto a média móvel e as bandas ATR definem a tendência
-dominante. As operações são abertas apenas quando a linha %K cruza %D dentro da zona
-relevante e a tendência mais ampla está alinhada, reduzindo os falsos sinais em
-condições laterais.
+## Regras de negociação
 
-A configuração padrão foca em operações compradas, mas pode opcionalmente habilitar
-entradas vendidas. A estratégia é projetada para períodos intradiários a swing, onde
-os sinais do Stochastic RSI aparecem frequentemente e as bandas baseadas em ATR
-fornecem um viés adaptativo à volatilidade. As saídas ocorrem em cruzamentos opostos,
-permitindo que o mercado rode até que o momentum se esgote.
+```text
+rsi = RSI(C, RsiLength); raw = 100 * (rsi - min(rsi, StochLength)) / (max(rsi, StochLength) - min(rsi, StochLength)); flat_range => raw = 50
+K = SMA(raw, KLength); D = SMA(K, DLength); ema = EMA(C, EmaLength); ST = SuperTrend(SupertrendLength, SupertrendMultiplier)
+L: IsLongEnabled AND C > ema AND ST.up AND K < 20 AND K crosses above D
+S: IsShortEnabled AND C < ema AND NOT ST.up AND K > 80 AND K crosses below D
+X_L: K > 80 AND K crosses below D; X_S: K < 20 AND K crosses above D; exits take priority
+```
 
-## Detalhes
+São avaliadas novas velas concluídas após formação completa. SMA e desvio populacional incluem o fechamento atual; EMA inicia com SMA e ATR/RSI usam Wilder. As ordens ajustam a posição real para +Volume, -Volume ou zero. Horários duplicados e ordens pendentes impedem envios duplicados.
 
-- **Critérios de entrada**:
-  - **Comprado**: fechamento acima da MA de tendência, %K < 20, %K cruza acima de %D, SuperTrend mostra tendência de alta.
-  - **Vendido**: fechamento abaixo da MA de tendência, %K > 80, %K cruza abaixo de %D, SuperTrend mostra tendência de baixa.
-- **Comprado/Vendido**: Comprado por padrão, vendido opcional.
-- **Critérios de saída**:
-  - **Comprado**: %K > 80 e cruza abaixo de %D.
-  - **Vendido**: %K < 20 e cruza acima de %D.
-- **Stops**: Nenhum por padrão; podem ser adicionados externamente.
-- **Valores padrão**:
-  - Período RSI = 14, comprimento Stochastic = 14.
-  - Tipo MA = EMA, comprimento MA = 100.
-  - Período ATR = 10, fator ATR = 3.0.
-- **Filtros**:
-  - Categoria: Momentum + Tendência
-  - Direção: Principalmente comprado
-  - Indicadores: RSI, ATR, Média Móvel
-  - Stops: Não
-  - Complexidade: Moderado
-  - Período: Curto/médio
-  - Sazonalidade: Não
-  - Redes neurais: Não
-  - Divergência: Não
-  - Nível de risco: Médio
+C, O, H, L e V são fechamento, abertura, máxima, mínima e volume da vela concluída. L / S abrem compras / vendas; X_L / X_S encerram toda a posição correspondente. E é o preço médio real de entrada.
+
+Após uma ordem de sinal, CooldownBars bloqueia novas entradas por esse número de amostras formadas seguintes. As saídas por sinal e a proteção nativa continuam ativas na pausa.
+
+Não há stop ou alvo de lucro separado; os sinais de saída indicados encerram toda a posição a mercado.
+
+`C_d[-n]` é o fechamento n sessões diárias observadas antes de C_d. A classificação usa apenas datas anteriores. `crosses above/below` compara valores formados atuais e anteriores; igualdade isolada não é cruzamento.
+
+## Parâmetros padrão
+
+| Parâmetro | Padrão |
+|---|---|
+| `CandleType` | `30 min` |
+| `RsiLength` | `14` |
+| `EmaLength` | `50` |
+| `SupertrendLength` | `11` |
+| `SupertrendMultiplier` | `2.0` |
+| `CooldownBars` | `10` |
+| `StochLength` | `14` |
+| `KLength` | `3` |
+| `DLength` | `3` |
+| `IsLongEnabled` | `true` |
+| `IsShortEnabled` | `false` |
+
+## Dados e execução
+
+[C#](CS/StochRsiSupertrendStrategy.cs) · [Python](PY/stoch_rsi_supertrend_strategy.py)
+
+São regras executáveis, não promessa de rentabilidade. Os testes de calendário atribuem datas explícitas a velas completas do arquivo BTC/TON para validar a mecânica; não representam retornos históricos de ações, fundos, moedas, commodities ou resultados.

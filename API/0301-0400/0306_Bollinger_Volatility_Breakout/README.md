@@ -1,24 +1,47 @@
 # Bollinger Volatility Breakout
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Uses finished 5-minute candles and waits for formed indicators and permission to trade. All moving statistics include the signal candle. `C` is its close, `M = SMA(C, 20)`, `D = population standard deviation(C, 20)`, `U = M + 2 × D`, `L = M − 2 × D`, and `A = ATR(14)` using Wilder smoothing of true range.
+The strategy follows the finished-candle rules below in both C# and Python.
 
-The high-volatility condition is `A >= SMA(A, 14) + 2 × population standard deviation(A, 14)`. The price levels are the upper, middle and lower Bollinger bands.
+## Trading rules
 
-From a flat position, buy when high volatility is confirmed and `C >= U`; sell when it is confirmed and `C <= L`. The entry volume is `Volume`. A new entry is allowed only after the entry cooldown expires and while no order is pending. Entry requires `A > 0`.
+C, O, H, L and V denote the finished candle's close, open, high, low and volume. L_entry / S_entry are long / short entries; X_L / X_S close the entire corresponding position. E is the actual average entry price.
 
-`k = StopLossMultiplier`. Freeze the signal close and ATR at entry: the long stop is `C_entry − k × A_entry`, the short stop is `C_entry + k × A_entry`. On each finished candle, close the entire actual position with a market order if the close reaches the stored stop, a long has `C <= M`, a short has `C >= M`, or high volatility is no longer confirmed.
+Only new finished candles are processed. Every required indicator and complete secondary window must form first. SMA and SD include the current sample; SD is the population standard deviation. Duplicate and older candles are ignored.
 
-The cooldown blocks new entries for the next 84 finished candles after an order; exits remain active throughout. Stop checks occur at candle close, and market fills use the available execution price. The stop distance stays fixed while the position is held. There is no take profit or trailing stop.
+```text
+B = Bollinger(C, BollingerPeriod, BollingerDeviation)
+a = ATR(AtrPeriod); mu = SMA(a, AtrPeriod); sigma = SD(a, AtrPeriod)
+active = a >= mu + AtrDeviationMultiplier*sigma; E0 = C at entry signal
+stop = E0 - side*StopLossMultiplier*a[entry signal]
+
+L_entry: active AND a > 0 AND C >= B.upper
+S_entry: active AND a > 0 AND C <= B.lower
+X_L: C <= B.middle OR NOT active OR C <= stop
+X_S: C >= B.middle OR NOT active OR C >= stop
+```
+
+New entries require a flat position. Signal exits take priority while a position is held. Orders adjust the actual filled position to +Volume, -Volume or zero with one market order; an unfinished order blocks another submission.
+
+After a signal order, CooldownBars blocks new entries for that many subsequent formed samples. Signal exits and native protection remain active during the pause.
+
+`CooldownBars`
+
+The stop distance is frozen from the entry signal's ATR and measured from that signal's close E0, using StopLossMultiplier. It is checked at finished closes and exits at market; there is no take profit.
 
 ## Default parameters
 
-```text
-BollingerPeriod = 20
-BollingerDeviation = 2
-AtrPeriod = 14
-AtrDeviationMultiplier = 2
-StopLossMultiplier = 2
-CooldownBars = 84
-CandleType = TimeSpan.FromMinutes(5).TimeFrame()
-```
+| Parameter | Default |
+|---|---|
+| `BollingerPeriod` | `20` |
+| `BollingerDeviation` | `2m` |
+| `AtrPeriod` | `14` |
+| `AtrDeviationMultiplier` | `2m` |
+| `StopLossMultiplier` | `2m` |
+| `CooldownBars` | `84` |
+| `CandleType` | `TimeSpan.FromMinutes(5).TimeFrame()` |
+
+## Source
+
+[C#](CS/BollingerVolatilityBreakoutStrategy.cs) | [Python](PY/bollinger_volatility_breakout_strategy.py)

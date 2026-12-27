@@ -1,19 +1,43 @@
 # Estrategia de Valor PPP de Divisas
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-La Estrategia de Valor PPP de Divisas busca desajustes de precios en relación con la paridad del poder adquisitivo (PPP). Las divisas que cotizan por debajo de su valor PPP se compran, mientras que las que cotizan por encima se venden en corto. La cartera se rebalancea mensualmente para mantener la exposición largo/corto.
+## Reglas de negociación
 
-Dado que los datos de PPP se actualizan con poca frecuencia, las operaciones solo se realizan cuando el ajuste requerido supera un importe mínimo en USD. El código de ejemplo proporciona el marco para clasificar las divisas, pero deja el cálculo real del PPP como marcador de posición.
+Se compran las K puntuaciones mayores y se venden cortas las K menores, con Capital/(2K) por posición. Los grupos no se solapan; todos los empates producen objetivo nulo. Se mantiene hasta la próxima decisión programada, sin stops ni objetivos ocultos.
 
-## Detalles
+Mensual, en la primera vela terminada sincronizada elegible.
 
-- **Universo**: Conjunto de pares de divisas con estimaciones de PPP disponibles.
-- **Señal**: Largo en las `K` divisas más infravaloradas y corto en las `K` más sobrevaloradas.
-- **Rebalanceo**: Mensual.
-- **Posicionamiento**: Largo/Corto, igual ponderación.
-- **Parámetros**:
-  - `Universe` – divisas negociables.
-  - `K` – número de divisas a ir largo y corto.
-  - `MinTradeUsd` – tamaño mínimo de operación en USD.
-  - `CandleType` – marco temporal de las velas (predeterminado: 1 día).
-- **Nota**: La obtención de la desviación PPP (`TryGetPPPDeviation`) no está implementada y debe ser proporcionada por el usuario.
+```text
+score = PppValue / current_price - 1; L = top(K, score); S = bottom(K, score)
+```
+
+Todos los instrumentos distintos necesitan velas terminadas con la misma apertura. C_d es el último cierre de una fecha UTC anterior; se excluye el día actual de las puntuaciones históricas. Los empates se resuelven por ID. Capital es un presupuesto bruto fijo en la moneda común; MinTradeUsd requiere precios compatibles con USD. Se redondea al paso nativo; ajustes pequeños se omiten, la liquidación completa evita el mínimo y las ventas preceden a las compras. Se contabilizan ejecuciones reales y todas las órdenes pendientes.
+
+`C_d[-n]` es el cierre n sesiones diarias observadas antes de C_d. El ranking solo usa fechas anteriores. `crosses above/below` compara valores formados actuales y anteriores; la igualdad por sí sola no es un cruce.
+
+## Parámetros predeterminados
+
+| Parámetro | Predeterminado |
+|---|---|
+| `CandleType` | `4 h` |
+| `Universe` | `[]` |
+| `K` | `1` |
+| `PppHistoryFile` | `null` — Ruta obligatoria |
+| `MaxAge` | `365 d` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Datos y ejecución
+
+`PppHistoryFile`
+
+El CSV usa la cabecera inferior, fechas UTC .NET O, factores positivos y pares publicación/instrumento únicos. SharesShort admite cero. Se lee la publicación más reciente no posterior al cierre sincronizado real y con edad máxima MaxAge. Sin datos válidos se aplaza la asignación y se liquidan objetivos anteriores al rebalancear. Se valida el archivo; los factores no se deducen de OHLC.
+
+```csv
+PublishedAt,SecurityId,PppValue
+```
+
+[C#](CS/CurrencyPPPValueStrategy.cs) · [Python](PY/currency_ppp_value_strategy.py)
+
+Son reglas ejecutables, no una promesa de rentabilidad. Las pruebas de calendario trasladan velas completas del archivo BTC/TON a fechas explícitas para validar la mecánica; no representan rendimientos históricos de acciones, fondos, divisas, materias primas ni anuncios.

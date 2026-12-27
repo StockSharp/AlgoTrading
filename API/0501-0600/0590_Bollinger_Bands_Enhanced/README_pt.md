@@ -1,19 +1,22 @@
-# Estratégia de Bollinger Bands Aprimorada
+# Bollinger Bands Enhanced Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-Compra quando o preço cai abaixo da banda inferior de Bollinger enquanto o mercado permanece acima de uma EMA de 200 períodos.  
-Um stop loss é colocado em `entrada - ATR * stop`, e depois que o preço sobe `ATR * trail` acima da entrada, a banda do meio se torna um alvo trailing.
+Só compra um recuo quando toda a vela de sinal fica acima de `EMA(EmaPeriod)`: low estritamente acima da EMA e na banda Bollinger inferior ou abaixo. Bandas: `SMA(close, BollingerPeriod) ± BollingerMultiplier × desvio padrão populacional`, incluindo a vela atual.
 
-## Detalhes
+ATR de Wilder de `AtrPeriod` é fixado no sinal de entrada. Desde a entrada média realmente executada, stop fica `StopAtr × ATR` abaixo e ativação `TrailAtr × ATR` acima. Low de vela posterior concluída tocando stop fecha tudo. Após high atingir ativação, velas seguintes também saem se fecharem estritamente abaixo da SMA central atual. Ativação vale a partir da próxima vela, sem retroatividade; stop tem prioridade. Ambas as saídas são a mercado após a vela; ativação não é ordem de lucro nem stop móvel ATR.
 
-- **Critérios de entrada**: `Low > EMA` e `Low <= Banda inferior`.
-- **Comprado/Vendido**: Somente comprado.
-- **Critérios de saída**: Fechamento abaixo da banda do meio após ativação do trailing ou mínimo abaixo do stop.
-- **Stops**: Stop loss baseado em ATR.
-- **Valores padrão**:
-  - Período de Bollinger = 20
-  - Período de EMA = 200
-  - Período de ATR = 14
-  - Stop ATR = 1.75
-  - Trail ATR = 2.25
+Os indicadores avançam apenas com velas concluídas. As ordens cobrem toda a diferença entre o alvo e a posição realmente executada, aguardando o término da ordem anterior. C# e Python usam as mesmas regras.
+
+## Parâmetros e valores padrão
+
+| Parâmetro | Valor padrão |
+|---|---|
+| `BollingerPeriod` | `20` |
+| `BollingerMultiplier` | `2` |
+| `EmaPeriod` | `200` |
+| `AtrPeriod` | `14` |
+| `StopAtr` | `1.75` |
+| `TrailAtr` | `2.25` |
+| `CandleType` | `00:01:00` |
 

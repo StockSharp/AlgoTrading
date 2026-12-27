@@ -1,10 +1,49 @@
-# RSI Dynamic Overbought Oversold 策略
+# RSI Dynamic Overbought Oversold
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-结合价格趋势过滤，按自适应超买/超卖边界交易 RSI 极值。使用已完成5分钟 K 线。计算 `R = RSI(14)`、收盘价的 `P = SMA(50)`，以及 R 的 `A = SMA(50)`、`D = StandardDeviation(50)`。边界为 `upper = min(A + 2 × D, 85)`、`lower = max(A − 2 × D, 15)`。所有指标必须形成。
+该策略的 C# 与 Python 实现均按以下确立的收盘规则交易。
 
-空仓时，`R <= lower && Close >= P × 0.995` 买入，`R >= upper && Close <= P × 1.005` 卖出。`R >= A || Close < P × 0.995` 平全部多仓；`R <= A || Close > P × 1.005` 平全部空仓。每笔信号订单后暂停 `CooldownBars = 48` 根已完成 K 线的后续信号判断。
+## 交易规则
 
-已成交持仓具有本地原生百分比保护：`StopLossPercent = 2`，以实际入场成交价为基准。监控标的的 bid/ask，并独立于信号冷却提交市价平仓；K 线之间需要报价流。无止盈。
+C、O、H、L、V 分别为已完成蜡烛的收盘价、开盘价、最高价、最低价和成交量。L_entry / S_entry 为开多 / 开空；X_L / X_S 为全平对应仓位。E 为实际平均成交入场价。
 
-`RsiPeriod = 14; MovingAvgPeriod = 50; StdDevMultiplier = 2; StopLossPercent = 2; CooldownBars = 48`.
+仅处理新的已完成蜡烛。所有必要指标和二级统计窗口必须完全形成。SMA 和 SD 包含当前样本；SD 为总体标准差。重复及旧蜡烛被忽略。
+
+```text
+r = RSI(RsiPeriod); p = SMA(C, MovingAvgPeriod)
+mu = SMA(r, MovingAvgPeriod); sigma = SD(r, MovingAvgPeriod)
+low = max(mu - StdDevMultiplier*sigma, 15); high = min(mu + StdDevMultiplier*sigma, 85)
+
+L_entry: r <= low AND C >= 0.995*p
+S_entry: r >= high AND C <= 1.005*p
+X_L: r >= mu OR C < 0.995*p
+X_S: r <= mu OR C > 1.005*p
+```
+
+新入场要求空仓；持仓时优先处理退出信号。一张市价单将实际成交仓位调整至 +Volume、-Volume 或零；订单未完成时禁止再次提交。
+
+信号订单后，冷却期在指定数量的后续已形成样本内同时阻止新入场和信号离场；原生保护仍然生效。
+
+`CooldownBars`
+
+本地原生保护以实际入场成交价为基准，监控买卖报价，并以市价全平。以下 SL 和 TP 距离为百分比；未列出 TP 表示不设止盈。
+
+```text
+SL = StopLossPercent %
+```
+
+## 默认参数
+
+| 参数 | 默认值 |
+|---|---|
+| `RsiPeriod` | `14` |
+| `MovingAvgPeriod` | `50` |
+| `StdDevMultiplier` | `2m` |
+| `StopLossPercent` | `2m` |
+| `CooldownBars` | `48` |
+| `CandleType` | `TimeSpan.FromMinutes(5).TimeFrame()` |
+
+## 源代码
+
+[C#](CS/RsiDynamicOverboughtOversoldStrategy.cs) | [Python](PY/rsi_dynamic_overbought_oversold_strategy.py)

@@ -1,18 +1,37 @@
-# EMA Crossover 盈利策略
+# EMA Crossover Take Profit — 策略
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-该策略使用20和50周期指数移动平均线的交叉进行交易。当快EMA上穿慢EMA时开多单，反之开空单。
+EMA20/50交叉交易，EMA200仅参考；信号柱高低区间从实际成交价形成四个固定目标，任一目标或3%止损全平，输出蜡烛方向。
 
-进场后，根据信号K线的振幅计算四个止盈目标。当价格触及任一目标或触发止损时平仓。快EMA高于慢EMA时蜡烛标记为绿色，低于时标记为红色。
+### 规则与公式
 
-## 细节
+公式明确原描述未规定的枢轴确认、过滤组合、数量及退出优先级。
 
-- **入场条件**：
-  - **做多**：EMA20 上穿 EMA50。
-  - **做空**：EMA20 下穿 EMA50。
-- **止盈**：根据前一根K线范围的倍数设置四个目标。
-- **止损**：距离入场价3%的止损。
-- **指标**：EMA20、EMA50、EMA200。
-- **时间框架**：可通过参数配置。
-- **方向**：多与空。
+```text
+entry = EMA20/EMA50 crossover; reference = EMA(C,ReferenceEmaLength)
+range = signalHigh-signalLow; target_i = A+sign(position)*range*TargetMultiplier_i
+exit = any target reached || adverse A*StopLossPercent/100
+CandleDirection = sign(EMA20-EMA50)
+```
+
+C#与Python按下列规则处理已完成K线。`C/O/H/L/V`为收盘/开盘/最高/最低/成交量，`A`为实际平均入场成交价。交叉需前一有效观察。订单将真实仓位调整到完整目标数量。保护在完成收盘时检查并发市场单，不保证在阈值成交；退出优先。日期和时段采用UTC，时段由OpenTime确定。百分比单位为`1 = 1%`。
+
+均线只使用完成的观察，EMA由初始SMA播种。SD为总体标准差，回归横坐标为观察序号。高周期仅由完整基础周期桶组成，保留最近完成值。枢轴信号须等待全部右侧确认柱完成。
+
+连接图表时，完成K线在快EMA≥慢EMA时明确绘为绿色，否则红色。
+
+### 参数及默认值
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `1 min` |
+| `FastEmaLength` | `20` |
+| `SlowEmaLength` | `50` |
+| `ReferenceEmaLength` | `200` |
+| `TargetMultiplier1` | `1` |
+| `TargetMultiplier2` | `2` |
+| `TargetMultiplier3` | `3` |
+| `TargetMultiplier4` | `4` |
+| `StopLossPercent` | `3` |
 

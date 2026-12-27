@@ -1,27 +1,42 @@
-# Estrategia Entry Fragger
+# Entry Fragger Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Esta estrategia rastrea secuencias de velas rojas y verdes en relación con la EMA de 50 períodos. Después de una serie de velas rojas por debajo de la EMA, una vela verde que cierra por encima de una nube de volatilidad activa una entrada larga. Una configuración similar con velas verdes precede las entradas cortas. El trading inverso opcional permite invertir posiciones.
+Cuenta cuerpos consecutivos anteriores a la señal. La regla corta exige deliberadamente que la vela roja cierre por encima de la nube superior. Con IsReverseEnabled=false se cierra la posición opuesta sin invertirla; sigue siendo posible una entrada posterior desde cero.
 
-## Detalles
+## Reglas de negociación
 
-- **Criterios de entrada**:
-  - **Largo**: `redCount >= Buy Signal Accuracy` && última roja por debajo de EMA50 && vela verde cierra por encima de `EMA50 + stdev/4`.
-  - **Corto**: `greenCount >= Sell Signal Accuracy` && vela anterior verde && vela roja cierra por encima de `EMA50 + stdev/4`.
-- **Largo/Corto**: Ambos lados.
-- **Criterios de salida**: Señal inversa.
-- **Indicadores**: EMA, StandardDeviation.
-- **Valores predeterminados**:
-  - `Buy Signal Accuracy` = 2
-  - `Sell Signal Accuracy` = 2
-- **Filtros**:
-  - Categoría: Momentum
-  - Dirección: Ambos
-  - Indicadores: Múltiples
-  - Stops: No
-  - Complejidad: Moderado
-  - Marco temporal: Intradía
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Moderado
+C, O, H, L y V son el cierre, apertura, máximo, mínimo y volumen de la vela terminada. L / S abren largos / cortos; X_L / X_S cierran toda la posición correspondiente. E es el precio medio real de entrada.
+
+Las señales usan solo velas nuevas terminadas, con indicadores e historial necesarios disponibles. Se requiere permiso de negociación y que la orden anterior haya terminado.
+
+```text
+F = EMA(C,EmaPeriod)
+U = F + SD(C,DeviationPeriod)/4
+N_red = consecutive(C < O)[t−1]
+N_green = consecutive(C > O)[t−1]
+
+L: N_red ≥ BuySignalAccuracy ∧ C[t−1] < F[t−1] ∧ C > O ∧ C > U
+S: N_green ≥ SellSignalAccuracy ∧ C[t−1] > O[t−1] ∧ C < O ∧ C > U
+X_L: S
+X_S: L
+```
+
+La señal opuesta lleva la posición real al Volume completo contrario; pasar de +Volume a -Volume exige 2 × Volume. Las señales del mismo sentido no aumentan exposición.
+
+No se configura un stop ni un objetivo de beneficio separado; las salidas indicadas cierran toda la posición a mercado.
+
+## Parámetros predeterminados
+
+```text
+BuySignalAccuracy = 2
+SellSignalAccuracy = 2
+EmaPeriod = 50
+DeviationPeriod = 20
+IsReverseEnabled = true
+CandleType = 1 min
+```
+
+## Código fuente
+
+[C#](CS/EntryFraggerStrategy.cs) | [Python](PY/entry_fragger_strategy.py)

@@ -1,31 +1,53 @@
-# Estrategia de Reversión a la Media por Pendiente de VWAP
+# VWAP Slope Mean Reversion
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-La estrategia de Reversión a la Media por Pendiente de VWAP se centra en lecturas extremas del indicador VWAP para explotar la reversión. Las grandes desviaciones del nivel normal rara vez perduran.
+Negocia el retorno de VWAP al intervalo móvil de desviación; las fórmulas indican la dirección y las salidas.
 
-Las operaciones se activan cuando el indicador se aleja mucho de su media y luego comienza a revertirse. Tanto las configuraciones largas como cortas incluyen un stop protector.
+## Reglas de negociación
 
-Adecuada para operadores de swing que esperan oscilaciones, la estrategia cierra las posiciones una vez que el VWAP regresa al equilibrio. Parámetro inicial `SlopeLookback` = 20.
+C, O, H, L y V son el cierre, apertura, máximo, mínimo y volumen de la vela terminada. L / S abren largos / cortos; X_L / X_S cierran toda la posición correspondiente. E es el precio medio real de entrada.
 
-## Detalles
+Solo se procesan velas nuevas terminadas. Los indicadores y la ventana estadística completa deben estar formados; la entrada exige desviación no nula. La estadística incluye la muestra actual y usa desviación estándar poblacional.
 
-- **Criterios de entrada**: El indicador cruza de regreso hacia la media.
-- **Largo/Corto**: Ambas direcciones.
-- **Criterios de salida**: El indicador revierte al promedio.
-- **Stops**: Sí.
-- **Valores predeterminados**:
-  - `SlopeLookback` = 20
-  - `ThresholdMultiplier` = 2m
-  - `StopLossPercent` = 2m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **Filtros**:
-  - Categoría: Mean Reversion
-  - Dirección: Ambos
-  - Indicadores: VWAP
-  - Stops: Sí
-  - Complejidad: Intermedio
-  - Marco temporal: Corto plazo
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Medio
+```text
+n = SlopeLookback
+k = ThresholdMultiplier
+I[t] = Σ((H+L+C)/3 × V) / ΣV
+x[t] = I[t] - I[t−1]
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
+R−[t] = (x[t−1] < B−[t−1]) ∧ (x[t] ≥ B−[t])
+R+[t] = (x[t−1] > B+[t−1]) ∧ (x[t] ≤ B+[t])
+
+L: R−
+S: R+
+X_L: x ≥ μ
+X_S: x ≤ μ
+```
+
+n y k son los parámetros de ventana y multiplicador indicados abajo. R− / R+ representan el regreso desde debajo / encima de la banda anterior al intervalo actual, no una entrada mientras persiste el extremo.
+
+VWAP acumula precio típico × volumen desde el arranque, sin reinicio diario. Con volumen acumulado cero no se forma un valor.
+
+Se entra desde una posición nula y con permiso de negociación. Cada orden de mercado ajusta la posición ejecutada a +Volume, -Volume o cero; una orden pendiente impide otra solicitud.
+
+Tras una orden de señal, CooldownBars bloquea nuevas entradas durante ese número de muestras formadas posteriores. Las salidas por señal y la protección nativa siguen activas.
+
+El stop nativo local parte del precio real ejecutado y del porcentaje indicado abajo. Vigila bid/ask y cierra toda la posición a mercado; el precio ejecutado puede diferir del disparador. No hay objetivo de beneficio. `StopLossPercent`.
+
+## Parámetros predeterminados
+
+```text
+SlopeLookback = 20
+ThresholdMultiplier = 2
+StopLossPercent = 2
+CooldownBars = 1200
+CandleType = 5 min
+```
+
+## Código fuente
+
+[C#](CS/VwapSlopeMeanReversionStrategy.cs) | [Python](PY/vwap_slope_mean_reversion_strategy.py)

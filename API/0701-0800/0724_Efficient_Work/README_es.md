@@ -1,29 +1,29 @@
-# Estrategia Efficient Work
+# Efficient Work — Estrategia
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Esta estrategia utiliza medias móviles en horizontes corto, medio y largo. Se abre una posición larga cuando la media rápida está por encima de ambas medias más lentas, y una posición corta cuando está por debajo de ellas.
+Compara SMA base con SMA de marcos completos 5×/10×: encima de ambas largo, debajo corto; agregación real.
 
-## Detalles
+### Reglas y fórmulas
 
-- **Criterios de entrada**:
-  - **Largo**: `fast MA > medium MA` y `fast MA > high MA`.
-  - **Corto**: `fast MA < medium MA` y `fast MA < high MA`.
-- **Largo/Corto**: Ambos.
-- **Criterios de salida**:
-  - Una señal contraria desencadena un reversal.
-- **Stops**: Ninguno.
-- **Valores predeterminados**:
-  - `MA Period` = 20
-  - `Medium TF Multiplier` = 5
-  - `High TF Multiplier` = 10
-- **Filtros**:
-  - Categoría: Seguimiento de tendencia
-  - Dirección: Ambos
-  - Indicadores: Múltiples
-  - Stops: No
-  - Complejidad: Básico
-  - Marco temporal: Medio plazo
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Medio
+Las fórmulas concretan ambigüedades de confirmación, filtros, tamaño y prioridad de salida.
+
+```text
+fast = SMA(base closes,MaPeriod)
+medium = SMA(completed MediumTfMultiplier*baseFrame closes,MaPeriod)
+high = SMA(completed HighTfMultiplier*baseFrame closes,MaPeriod)
+long = fast>medium && fast>high; short = fast<medium && fast<high
+```
+
+C# y Python procesan velas terminadas. `C/O/H/L/V` son cierre/apertura/máximo/mínimo/volumen; `A` es el precio medio real de entrada. Los cruces requieren la observación anterior. Las órdenes alcanzan el objetivo completo desde la posición real. La protección se comprueba al cierre y envía una orden de mercado, sin garantizar el precio del umbral. Las salidas tienen prioridad. Fechas y sesiones usan UTC y OpenTime. Los porcentajes usan `1 = 1%`.
+
+Las medias usan observaciones terminadas; EMA comienza con SMA. SD es desviación poblacional; la regresión usa índices de observación. Los marcos superiores exigen bloques completos y conservan el último valor terminado. Los pivotes esperan todas las barras derechas de confirmación.
+
+### Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `CandleType` | `1 min` |
+| `MaPeriod` | `20` |
+| `MediumTfMultiplier` | `5` |
+| `HighTfMultiplier` | `10` |

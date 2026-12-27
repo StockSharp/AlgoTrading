@@ -1,141 +1,197 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
 clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan, Math, Decimal
-from StockSharp.Messages import DataType, CandleStates, Unit, UnitTypes
-from StockSharp.Algo.Indicators import ParabolicSar, AverageTrueRange, SimpleMovingAverage, StandardDeviation, CandleIndicatorValue
+from System import DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from StockSharp.Algo.Indicators import *
 from StockSharp.Algo.Strategies import Strategy
-from indicator_extensions import *
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, Unit, UnitTypes
+from indicator_extensions import process_candle, process_float, to_decimal
+
 
 class parabolic_sar_volatility_expansion_strategy(Strategy):
-    """
-    Trend-following strategy that activates Parabolic SAR signals only when ATR expands above its recent regime.
-    """
-
     def __init__(self):
         super(parabolic_sar_volatility_expansion_strategy, self).__init__()
-
-        self._sar_af = self.Param("SarAf", 0.02) \
-            .SetRange(0.001, 1.0) \
-            .SetDisplay("SAR AF", "Parabolic SAR acceleration factor", "Indicators")
-
-        self._sar_max_af = self.Param("SarMaxAf", 0.2) \
-            .SetRange(0.01, 2.0) \
-            .SetDisplay("SAR Max AF", "Parabolic SAR maximum acceleration factor", "Indicators")
-
-        self._atr_period = self.Param("AtrPeriod", 14) \
-            .SetRange(2, 100) \
-            .SetDisplay("ATR Period", "Period for ATR calculation", "Indicators")
-
-        self._volatility_expansion_factor = self.Param("VolatilityExpansionFactor", 2.0) \
-            .SetRange(0.1, 10.0) \
-            .SetDisplay("Volatility Expansion Factor", "Factor for volatility expansion detection", "Signals")
-
-        self._cooldown_bars = self.Param("CooldownBars", 84) \
-            .SetRange(1, 500) \
-            .SetDisplay("Cooldown Bars", "Bars to wait after each order", "Risk")
-
-        self._stop_loss_percent = self.Param("StopLossPercent", 2.0) \
-            .SetRange(0.5, 10.0) \
-            .SetDisplay("Stop Loss %", "Stop loss percentage", "Risk")
-
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-
-        self._cooldown = 0
+        self._pSarAf = self.Param("SarAf", 0.02).SetDisplay("Sar Af", "Sar Af", "Strategy")
+        self._pSarMaxAf = self.Param("SarMaxAf", 0.2).SetDisplay("Sar Max Af", "Sar Max Af", "Strategy")
+        self._pAtrPeriod = self.Param("AtrPeriod", 14).SetDisplay("Atr Period", "Atr Period", "Strategy")
+        self._pVolatilityExpansionFactor = self.Param("VolatilityExpansionFactor", 2.0).SetDisplay("Volatility Expansion Factor", "Volatility Expansion Factor", "Strategy")
+        self._pCooldownBars = self.Param("CooldownBars", 84).SetDisplay("Cooldown Bars", "Cooldown Bars", "Strategy")
+        self._pStopLossPercent = self.Param("StopLossPercent", 2.0).SetDisplay("Stop Loss Percent", "Stop Loss Percent", "Strategy")
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self.OrderRegistering += self._record_pending
+        self._reset_state()
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def SarAf(self):
+        return float(self._pSarAf.Value)
+
+    @SarAf.setter
+    def SarAf(self, value):
+        self._pSarAf.Value = value
+
+    @property
+    def SarMaxAf(self):
+        return float(self._pSarMaxAf.Value)
+
+    @SarMaxAf.setter
+    def SarMaxAf(self, value):
+        self._pSarMaxAf.Value = value
+
+    @property
+    def AtrPeriod(self):
+        return int(self._pAtrPeriod.Value)
+
+    @AtrPeriod.setter
+    def AtrPeriod(self, value):
+        self._pAtrPeriod.Value = value
+
+    @property
+    def VolatilityExpansionFactor(self):
+        return float(self._pVolatilityExpansionFactor.Value)
+
+    @VolatilityExpansionFactor.setter
+    def VolatilityExpansionFactor(self, value):
+        self._pVolatilityExpansionFactor.Value = value
+
+    @property
+    def CooldownBars(self):
+        return int(self._pCooldownBars.Value)
+
+    @CooldownBars.setter
+    def CooldownBars(self, value):
+        self._pCooldownBars.Value = value
+
+    @property
+    def StopLossPercent(self):
+        return float(self._pStopLossPercent.Value)
+
+    @StopLossPercent.setter
+    def StopLossPercent(self, value):
+        self._pStopLossPercent.Value = value
+
+    @property
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    def GetWorkingSecurities(self):
+        if self.Security is None:
+            return []
+        return [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._cooldown = 0
 
     def OnReseted(self):
         super(parabolic_sar_volatility_expansion_strategy, self).OnReseted()
-        self._cooldown = 0
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(parabolic_sar_volatility_expansion_strategy, self).OnStarted2(time)
-
-        parabolic_sar = ParabolicSar()
-        parabolic_sar.Acceleration = Decimal(self._sar_af.Value)
-        parabolic_sar.AccelerationMax = Decimal(self._sar_max_af.Value)
-
-        atr_period = int(self._atr_period.Value)
+        self._reset_state()
+        self._sar = ParabolicSar()
+        self._sar.Acceleration = Decimal(self.SarAf)
+        self._sar.AccelerationStep = Decimal(self.SarAf)
+        self._sar.AccelerationMax = Decimal(self.SarMaxAf)
         self._atr = AverageTrueRange()
-        self._atr.Length = atr_period
-        self._atr_sma = SimpleMovingAverage()
-        self._atr_sma.Length = atr_period
-        self._atr_std_dev = StandardDeviation()
-        self._atr_std_dev.Length = atr_period
-        self._cooldown = 0
-
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.Bind(parabolic_sar, self._process_candle).Start()
-
+        self._atr.Length = self.AtrPeriod
+        self._mean = SimpleMovingAverage()
+        self._mean.Length = self.AtrPeriod
+        self._deviation = StandardDeviation()
+        self._deviation.Length = self.AtrPeriod
+        subscription = self.SubscribeCandles(self.CandleType)
+        subscription.Bind(self._process_candle).Start()
+        self.StartProtection(Unit(0, UnitTypes.Absolute), Unit(Decimal(self.StopLossPercent), UnitTypes.Percent), useMarketOrders=True, isLocalStop=True)
+        for field in (Level1Fields.BestBidPrice, Level1Fields.BestAskPrice):
+            quotes = Subscription(DataType.Level1, self.Security)
+            quotes.MarketData.BuildField = field
+            self.SubscribeLevel1(quotes).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, parabolic_sar)
-            self.DrawIndicator(area, self._atr)
             self.DrawOwnTrades(area)
+            self._plot(area, self._sar)
+            self._plot(self.CreateChartArea(), self._atr)
 
-        self.StartProtection(
-            Unit(0, UnitTypes.Absolute),
-            Unit(self._stop_loss_percent.Value, UnitTypes.Percent),
-            False
-        )
+    def _plot(self, area, indicator):
+        element = self.DrawIndicator(area, indicator)
 
-    def _process_candle(self, candle, sar_value):
-        if candle.State != CandleStates.Finished:
+        def draw(_, value):
+            data = area.Chart.CreateData()
+            data.Group(value.Time).Add(element, value)
+            area.Chart.Draw(data)
+
+        indicator.Changed += draw
+
+    def _record_pending(self, order):
+        self._pending_order = order
+
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _number_value(self, indicator, number, time):
+        value = process_float(indicator, number, time, True)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-
-        atr_result = self._atr.Process(CandleIndicatorValue(self._atr, candle))
-        atr_value = float(atr_result)
-
-        atr_sma_value = float(process_float(self._atr_sma, Decimal(atr_value), candle.OpenTime, True))
-
-        atr_std_dev_value = float(process_float(self._atr_std_dev, Decimal(atr_value), candle.OpenTime, True))
-
-        if not self.IsFormedAndOnlineAndAllowTrading():
+        self._last_time = candle.OpenTime
+        line = self._candle_value(self._sar,candle)
+        atr = self._candle_value(self._atr,candle)
+        if not self._atr.IsFormed:
             return
-
-        if not self._atr.IsFormed or not self._atr_sma.IsFormed or not self._atr_std_dev.IsFormed:
+        mean = self._number_value(self._mean,atr,candle.OpenTime)
+        deviation = self._number_value(self._deviation,atr,candle.OpenTime)
+        if not self._sar.IsFormed or not self._mean.IsFormed or not self._deviation.IsFormed:
             return
-
-        if self._cooldown > 0:
-            self._cooldown -= 1
-            return
-
-        vef = float(self._volatility_expansion_factor.Value)
-        volatility_threshold = atr_sma_value + vef * atr_std_dev_value
-        is_volatility_expanding = atr_value >= volatility_threshold
-
+        expanding = atr >= mean+self.VolatilityExpansionFactor*deviation
         price = float(candle.ClosePrice)
-        sar_val = float(sar_value)
-        is_above_sar = price > sar_val
-        is_below_sar = price < sar_val
+        self._trade_signals(expanding and price > line,expanding and price < line,price <= line or not expanding,price >= line or not expanding)
 
-        cd = int(self._cooldown_bars.Value)
-
-        if self.Position == 0:
-            if is_volatility_expanding and is_above_sar:
-                self.BuyMarket()
-                self._cooldown = cd
-            elif is_volatility_expanding and is_below_sar:
-                self.SellMarket()
-                self._cooldown = cd
+    def _trade_signals(self, long_signal, short_signal, close_long, close_short):
+        cooling = self._cooldown > 0
+        if cooling:
+            self._cooldown -= 1
+        if not self._can_trade:
             return
-
-        if self.Position > 0 and (not is_above_sar or not is_volatility_expanding):
-            self.SellMarket(Math.Abs(self.Position))
-            self._cooldown = cd
-        elif self.Position < 0 and (not is_below_sar or not is_volatility_expanding):
-            self.BuyMarket(Math.Abs(self.Position))
-            self._cooldown = cd
+        if self.Position != 0:
+            if close_long if self.Position > 0 else close_short:
+                self._apply_target(0)
+                self._cooldown = self.CooldownBars
+            return
+        if cooling:
+            return
+        side = 1 if long_signal else -1 if short_signal else 0
+        if side != 0:
+            self._apply_target(self.Volume if side > 0 else Decimal.Negate(self.Volume))
+            self._cooldown = self.CooldownBars
 
     def CreateClone(self):
         return parabolic_sar_volatility_expansion_strategy()

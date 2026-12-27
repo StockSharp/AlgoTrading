@@ -1,330 +1,234 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
+using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Parabolic SAR distance mean reversion strategy.
-/// Trades large deviations of price from a locally calculated Parabolic SAR level and exits when the distance returns to its recent average.
-/// </summary>
+/// <summary>Parabolic Sar Distance Mean Reversion strategy.</summary>
 public class ParabolicSarDistanceMeanReversionStrategy : Strategy
 {
-	private readonly StrategyParam<decimal> _accelerationFactor;
-	private readonly StrategyParam<decimal> _accelerationLimit;
-	private readonly StrategyParam<int> _lookbackPeriod;
-	private readonly StrategyParam<decimal> _deviationMultiplier;
-	private readonly StrategyParam<decimal> _stopLossPercent;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<DataType> _candleType;
-
-	private decimal[] _distanceHistory;
-	private int _currentIndex;
-	private int _filledCount;
+	private readonly StrategyParam<decimal> _pAccelerationFactor;
+	private readonly StrategyParam<decimal> _pAccelerationLimit;
+	private readonly StrategyParam<int> _pLookbackPeriod;
+	private readonly StrategyParam<decimal> _pDeviationMultiplier;
+	private readonly StrategyParam<decimal> _pStopLossPercent;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private ParabolicSar _line;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
+	private readonly Queue<decimal> _samples = [];
 	private int _cooldown;
-	private bool _isInitialized;
-	private bool _isBullishTrend;
-	private decimal _sarValue;
-	private decimal _extremePoint;
-	private decimal _acceleration;
-	private decimal _previousHigh;
-	private decimal _previousLow;
+	private bool _wasBelow;
+	private bool _wasAbove;
+	private bool _hasBand;
 
-	/// <summary>
-	/// Acceleration factor for Parabolic SAR.
-	/// </summary>
-	public decimal AccelerationFactor
-	{
-		get => _accelerationFactor.Value;
-		set => _accelerationFactor.Value = value;
-	}
-
-	/// <summary>
-	/// Acceleration limit for Parabolic SAR.
-	/// </summary>
-	public decimal AccelerationLimit
-	{
-		get => _accelerationLimit.Value;
-		set => _accelerationLimit.Value = value;
-	}
-
-	/// <summary>
-	/// Lookback period for distance statistics.
-	/// </summary>
-	public int LookbackPeriod
-	{
-		get => _lookbackPeriod.Value;
-		set => _lookbackPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Deviation multiplier for mean reversion detection.
-	/// </summary>
-	public decimal DeviationMultiplier
-	{
-		get => _deviationMultiplier.Value;
-		set => _deviationMultiplier.Value = value;
-	}
-
-	/// <summary>
-	/// Stop loss percentage.
-	/// </summary>
-	public decimal StopLossPercent
-	{
-		get => _stopLossPercent.Value;
-		set => _stopLossPercent.Value = value;
-	}
-
-	/// <summary>
-	/// Cooldown bars between orders.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Initializes a new instance of <see cref="ParabolicSarDistanceMeanReversionStrategy"/>.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public ParabolicSarDistanceMeanReversionStrategy()
 	{
-		_accelerationFactor = Param(nameof(AccelerationFactor), 0.02m)
+		_pAccelerationFactor = Param(nameof(AccelerationFactor), 0.02m)
 			.SetGreaterThanZero()
 			.SetDisplay("Acceleration Factor", "Acceleration factor for Parabolic SAR", "Parabolic SAR")
 			.SetOptimize(0.01m, 0.05m, 0.01m);
-
-		_accelerationLimit = Param(nameof(AccelerationLimit), 0.2m)
+		_pAccelerationLimit = Param(nameof(AccelerationLimit), 0.2m)
 			.SetGreaterThanZero()
 			.SetDisplay("Acceleration Limit", "Acceleration limit for Parabolic SAR", "Parabolic SAR")
 			.SetOptimize(0.1m, 0.3m, 0.05m);
-
-		_lookbackPeriod = Param(nameof(LookbackPeriod), 20)
+		_pLookbackPeriod = Param(nameof(LookbackPeriod), 20)
 			.SetGreaterThanZero()
 			.SetDisplay("Lookback Period", "Lookback period for distance statistics", "Strategy Parameters")
 			.SetOptimize(10, 50, 5);
-
-		_deviationMultiplier = Param(nameof(DeviationMultiplier), 2m)
+		_pDeviationMultiplier = Param(nameof(DeviationMultiplier), 2m)
 			.SetGreaterThanZero()
 			.SetDisplay("Deviation Multiplier", "Deviation multiplier for mean reversion detection", "Strategy Parameters")
 			.SetOptimize(1m, 3m, 0.5m);
-
-		_stopLossPercent = Param(nameof(StopLossPercent), 2m)
+		_pStopLossPercent = Param(nameof(StopLossPercent), 2m)
 			.SetGreaterThanZero()
 			.SetDisplay("Stop Loss %", "Stop loss percentage", "Risk Management");
-
-		_cooldownBars = Param(nameof(CooldownBars), 1200)
+		_pCooldownBars = Param(nameof(CooldownBars), 1200)
 			.SetRange(1, 5000)
 			.SetDisplay("Cooldown Bars", "Bars to wait between orders", "Risk Management");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
 			.SetDisplay("Candle Type", "Candle type for strategy", "General");
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Acceleration Factor.</summary>
+	public decimal AccelerationFactor
+	{
+		get => _pAccelerationFactor.Value;
+		set => _pAccelerationFactor.Value = value;
+	}
+
+	/// <summary>Acceleration Limit.</summary>
+	public decimal AccelerationLimit
+	{
+		get => _pAccelerationLimit.Value;
+		set => _pAccelerationLimit.Value = value;
+	}
+
+	/// <summary>Lookback Period.</summary>
+	public int LookbackPeriod
+	{
+		get => _pLookbackPeriod.Value;
+		set => _pLookbackPeriod.Value = value;
+	}
+
+	/// <summary>Deviation Multiplier.</summary>
+	public decimal DeviationMultiplier
+	{
+		get => _pDeviationMultiplier.Value;
+		set => _pDeviationMultiplier.Value = value;
+	}
+
+	/// <summary>Stop Loss Percent.</summary>
+	public decimal StopLossPercent
+	{
+		get => _pStopLossPercent.Value;
+		set => _pStopLossPercent.Value = value;
+	}
+
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-		_distanceHistory = new decimal[LookbackPeriod];
-		_currentIndex = default;
-		_filledCount = default;
+		ResetState();
+	}
+
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_samples.Clear();
 		_cooldown = default;
-		_isInitialized = default;
-		_isBullishTrend = default;
-		_sarValue = default;
-		_extremePoint = default;
-		_acceleration = default;
-		_previousHigh = default;
-		_previousLow = default;
+		_wasBelow = default;
+		_wasAbove = default;
+		_hasBand = default;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		_distanceHistory = new decimal[LookbackPeriod];
-		_currentIndex = 0;
-		_filledCount = 0;
-		_cooldown = 0;
-
+		ResetState();
+		_line = new ParabolicSar();
+		_line.Acceleration = AccelerationFactor;
+		_line.AccelerationStep = AccelerationFactor;
+		_line.AccelerationMax = AccelerationLimit;
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(ProcessCandle)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(0m, UnitTypes.Absolute), new Unit(StopLossPercent, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quote = new Subscription(DataType.Level1, Security);
+			quote.MarketData.BuildField = field;
+			SubscribeLevel1(quote).Start();
+		}
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
 			DrawOwnTrades(area);
 		}
+	}
 
-		StartProtection(new(), new Unit(StopLossPercent, UnitTypes.Percent));
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
+
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
+
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
 	}
 
 	private void ProcessCandle(ICandleMessage candle)
 	{
-		if (candle.State != CandleStates.Finished)
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
-
-		if (!_isInitialized)
-		{
-			InitializeState(candle);
+		_lastTime = candle.OpenTime;
+		var indicatorValue = CandleValue(_line, candle);
+		if (!_line.IsFormed)
 			return;
-		}
-
-		UpdateSar(candle);
-
-		var distance = Math.Abs(candle.ClosePrice - _sarValue);
-
-		_distanceHistory[_currentIndex] = distance;
-		_currentIndex = (_currentIndex + 1) % LookbackPeriod;
-
-		if (_filledCount < LookbackPeriod)
-			_filledCount++;
-
-		if (_filledCount < LookbackPeriod)
-		{
-			_previousHigh = candle.HighPrice;
-			_previousLow = candle.LowPrice;
+		var line = indicatorValue;
+		indicatorValue = Math.Abs(candle.ClosePrice - line);
+		var value = indicatorValue;
+		_samples.Enqueue(value);
+		if (_samples.Count > LookbackPeriod)
+			_samples.Dequeue();
+		if (_samples.Count < LookbackPeriod)
 			return;
-		}
-
-		var avgDistance = 0m;
-		var sumSq = 0m;
-
-		for (var i = 0; i < LookbackPeriod; i++)
-			avgDistance += _distanceHistory[i];
-
-		avgDistance /= LookbackPeriod;
-
-		for (var i = 0; i < LookbackPeriod; i++)
-		{
-			var diff = _distanceHistory[i] - avgDistance;
-			sumSq += diff * diff;
-		}
-
-		var stdDistance = (decimal)Math.Sqrt((double)(sumSq / LookbackPeriod));
-
-		if (!IsFormedAndOnlineAndAllowTrading())
-		{
-			_previousHigh = candle.HighPrice;
-			_previousLow = candle.LowPrice;
-			return;
-		}
-
-		if (_cooldown > 0)
-		{
+		var mean = _samples.Average();
+		var sd = (decimal)Math.Sqrt((double)_samples.Average(v => (v - mean) * (v - mean)));
+		var lower = mean - DeviationMultiplier * sd;
+		var upper = mean + DeviationMultiplier * sd;
+		var returnedFromLow = _hasBand && _wasBelow && value >= lower;
+		var returnedFromHigh = _hasBand && _wasAbove && value <= upper;
+		_wasBelow = value < lower;
+		_wasAbove = value > upper;
+		_hasBand = true;
+		var cooling = _cooldown > 0;
+		if (cooling)
 			_cooldown--;
-			_previousHigh = candle.HighPrice;
-			_previousLow = candle.LowPrice;
+		if (!CanTrade)
+			return;
+		if (Position != 0m)
+		{
+			if (value <= mean || (Position > 0m ? candle.ClosePrice > line : candle.ClosePrice < line))
+			{
+				ApplyTarget(0m);
+				_cooldown = CooldownBars;
+			}
 			return;
 		}
-
-		var extendedThreshold = avgDistance + stdDistance * DeviationMultiplier;
-		var priceAboveSar = candle.ClosePrice > _sarValue;
-		var priceBelowSar = candle.ClosePrice < _sarValue;
-
-		if (Position == 0)
-		{
-			if (distance > extendedThreshold)
-			{
-				if (priceAboveSar)
-				{
-					SellMarket();
-					_cooldown = CooldownBars;
-				}
-				else if (priceBelowSar)
-				{
-					BuyMarket();
-					_cooldown = CooldownBars;
-				}
-			}
-		}
-		else if (Position > 0 && (distance <= avgDistance || priceAboveSar))
-		{
-			SellMarket(Math.Abs(Position));
-			_cooldown = CooldownBars;
-		}
-		else if (Position < 0 && (distance <= avgDistance || priceBelowSar))
-		{
-			BuyMarket(Math.Abs(Position));
-			_cooldown = CooldownBars;
-		}
-
-		_previousHigh = candle.HighPrice;
-		_previousLow = candle.LowPrice;
-	}
-
-	private void InitializeState(ICandleMessage candle)
-	{
-		_isBullishTrend = candle.ClosePrice >= candle.OpenPrice;
-		_sarValue = _isBullishTrend ? candle.LowPrice : candle.HighPrice;
-		_extremePoint = _isBullishTrend ? candle.HighPrice : candle.LowPrice;
-		_acceleration = AccelerationFactor;
-		_previousHigh = candle.HighPrice;
-		_previousLow = candle.LowPrice;
-		_isInitialized = true;
-	}
-
-	private void UpdateSar(ICandleMessage candle)
-	{
-		_sarValue += _acceleration * (_extremePoint - _sarValue);
-
-		if (_isBullishTrend)
-		{
-			_sarValue = Math.Min(_sarValue, _previousLow);
-
-			if (candle.LowPrice <= _sarValue)
-			{
-				_isBullishTrend = false;
-				_sarValue = _extremePoint;
-				_extremePoint = candle.LowPrice;
-				_acceleration = AccelerationFactor;
-			}
-			else if (candle.HighPrice > _extremePoint)
-			{
-				_extremePoint = candle.HighPrice;
-				_acceleration = Math.Min(_acceleration + AccelerationFactor, AccelerationLimit);
-			}
-		}
-		else
-		{
-			_sarValue = Math.Max(_sarValue, _previousHigh);
-
-			if (candle.HighPrice >= _sarValue)
-			{
-				_isBullishTrend = true;
-				_sarValue = _extremePoint;
-				_extremePoint = candle.HighPrice;
-				_acceleration = AccelerationFactor;
-			}
-			else if (candle.LowPrice < _extremePoint)
-			{
-				_extremePoint = candle.LowPrice;
-				_acceleration = Math.Min(_acceleration + AccelerationFactor, AccelerationLimit);
-			}
-		}
+		if (cooling || sd <= 0m)
+			return;
+		var side = returnedFromHigh ? candle.ClosePrice < line ? 1 : candle.ClosePrice > line ? -1 : 0 : 0;
+		if (side == 0)
+			return;
+		ApplyTarget(side * Volume);
+		_cooldown = CooldownBars;
 	}
 }

@@ -1,29 +1,31 @@
-# Estratégia de Incerteza da Política Econômica
+# Economic Policy Uncertainty — Estratégia
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-A estratégia de Incerteza da Política Econômica (EPU) assume posição comprada quando a SMA de dois períodos do índice EPU cruza acima de um limiar definido pelo usuário. Após entrar na posição, a estratégia aguarda um número fixo de barras antes de fechá-la.
+SMA2 de índice EPU explícito cruza 187 para comprar; dez observações aceitas depois encerra o long real.
 
-Esta abordagem busca capturar momentos em que a incerteza de política supera os níveis normais.
+### Regras e fórmulas
 
-## Detalhes
+As fórmulas definem detalhes antes ambíguos de confirmação, filtros, volume e prioridade de saída.
 
-- **Critérios de entrada**: SMA cruza acima do limiar.
-- **Comprado/Vendido**: Somente comprado.
-- **Critérios de saída**: Saída após o número especificado de barras.
-- **Stops**: Não.
-- **Valores padrão**:
-  - `Threshold` = 187
-  - `SmaLength` = 2
-  - `ExitPeriods` = 10
-  - `CandleType` = TimeSpan.FromDays(1)
-- **Filtros**:
-  - Categoria: Rompimento
-  - Direção: Comprado
-  - Indicadores: SMA
-  - Stops: Não
-  - Complexidade: Básico
-  - Período: Diário
-  - Sazonalidade: Não
-  - Redes neurais: Não
-  - Divergência: Não
-  - Nível de risco: Médio
+```text
+policyMean = SMA(explicit EPU index,SmaLength)
+long = flat && crossUp(policyMean,Threshold)
+exitLong = ExitPeriods subsequent accepted joined observations
+```
+
+C# e Python processam velas concluídas. `C/O/H/L/V` são fechamento/abertura/máxima/mínima/volume; `A` é o preço médio real de entrada. Cruzamentos exigem a observação anterior. Ordens alcançam o alvo completo desde a posição real. A proteção é verificada no fechamento e envia ordem a mercado, sem garantir o preço do limite. Saídas têm prioridade. Datas e sessões usam UTC e OpenTime. Percentuais: `1 = 1%`.
+
+Médias usam observações concluídas; EMA inicia pela SMA. SD é o desvio populacional e regressões usam índices das observações. Períodos superiores exigem blocos completos e mantêm o último valor concluído. Pivôs aguardam todas as barras de confirmação à direita.
+
+Séries externas são fornecidas explicitamente como instrumentos distintos com significado e unidades indicados. Ausências não avançam o sinal conjunto. BTC/TON não fornecem histórico real de VIX, EPU, dominância ou resultados.
+
+### Parâmetros e valores padrão
+
+| Parâmetro | Valor padrão |
+|---|---|
+| `CandleType` | `1 d` |
+| `SmaLength` | `2` |
+| `Threshold` | `187` |
+| `ExitPeriods` | `10` |
+| `PolicySecurity` | `null` |

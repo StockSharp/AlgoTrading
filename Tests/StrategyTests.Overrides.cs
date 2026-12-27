@@ -1,6 +1,7 @@
 namespace StockSharp.Tests;
 
 using System;
+
 using System.Buffers.Binary;
 using System.Collections;
 using System.Collections.Generic;
@@ -13,6 +14,7 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 
 using Ecng.Common;
 using Ecng.Compilation;
@@ -20,6 +22,7 @@ using Ecng.ComponentModel;
 using Ecng.IO;
 using Ecng.Logging;
 using Ecng.Reflection;
+using Ecng.Serialization;
 
 using MathNet.Numerics;
 using MathNet.Numerics.LinearRegression;
@@ -41,16 +44,4204 @@ using StockSharp.Samples.Strategies;
 
 using DisplayAttribute = System.ComponentModel.DataAnnotations.DisplayAttribute;
 
+using StatisticsCorrelation = MathNet.Numerics.Statistics.Correlation;
 public abstract partial class StrategyTests
 {
+	[TestMethod, TestCategory("Shard00")]
+	public Task S0088_SupertrendIsDrawnOverTheTradedCandles()
+		=> CheckIndicatorPlot("0088_Supertrend_Reversal", false);
+
+	[TestMethod, TestCategory("Shard07")]
+	public Task S0263_PlotUsesTheActualMovingAverage()
+		=> CheckIndicatorPlot("0263_MA_Slope_Breakout", false);
+
+	[TestMethod, TestCategory("Shard00")]
+	public Task S0288_CciHasAnIndependentScale()
+		=> CheckIndicatorPlot("0288_CCI_Slope_Mean_Reversion", true);
+
+	private async Task CheckIndicatorPlot(string key, bool separate)
+	{
+		var frame = TimeSpan.FromMinutes(5);
+		var fixture = await CreateNextArchivedFixture(frame, 3);
+		await SaveContractCandles(fixture.data, frame, fixture.bars);
+		var strategy = await CompileContractStrategy(key);
+		var chart = new ChartRecorder();
+		await AsmInit.RunScenario(strategy, CancellationToken, fixture.data, (s, _) =>
+		{
+			SetParam(s, "CandleType", frame.TimeFrame());
+			s.SetChart(chart.Chart);
+		}, null, null, true, TimeSpan.FromSeconds(45));
+
+		AreEqual(separate ? 2 : 1, chart.Areas.Length);
+		var price = chart.ElementsOf(chart.Areas[0]);
+		var candles = chart.DrawnOn(price.OfType<IChartCandleElement>().Single());
+		IsTrue(candles.Length > 100);
+		IsTrue(chart.DrawnOn(price.OfType<IChartTradeElement>().Single()).Length > 0);
+		var element = chart.ElementsOf(chart.Areas[^1]).OfType<IChartIndicatorElement>().Single();
+		var points = chart.DrawnOn(element);
+		IsTrue(points.Length > 100);
+		var times = candles.Select(c => c.Time).ToHashSet();
+		IsTrue(points.All(p => times.Contains(p.Time)));
+		AreEqual(points.Length, points.Select(p => p.Time).Distinct().Count());
+		if (key.StartsWith("0263", StringComparison.Ordinal))
+		{
+			var length = Convert.ToInt32(strategy.Parameters["MaLength"].Value);
+			var expected = fixture.bars.TakeLast(length).Average(b => b.close);
+			var last = points[^1];
+			AreEqual(fixture.bars[^1].time, last.Time);
+			IsTrue(Math.Abs(expected - ((IIndicatorValue)last.Values[0]).ToDecimal()) < .0000001m);
+		}
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	public Task S0396_VolatilityStopClosesOnlyTheLosingContract()
+		=> CheckReversalStop("0396_Short_Term_Reversal_Futures", true);
+
+	[TestMethod, TestCategory("Shard05")]
+	public Task S0397_VolatilityStopClosesOnlyTheLosingStock()
+		=> CheckReversalStop("0397_Short_Term_Reversal_Stocks", false);
+
+	private async Task CheckReversalStop(string key, bool drop)
+	{
+		var start = new DateTime(2024, 1, 8, 0, 0, 0, DateTimeKind.Utc);
+		var data = CreateContractMarket(start, start.AddDays(4), false);
+		var frame = TimeSpan.FromMinutes(5);
+		foreach (var security in new[] { data.Primary, data.Secondary })
+		{
+			var longLeg = security == data.Primary;
+			var direction = longLeg ? -1m : 1m;
+			var breach = drop == longLeg ? 100m + direction * 6m : 100m;
+			// Two prior daily moves of 0 and 10 give a stop distance of 5 at one multiple.
+			decimal[] prices = [100m, 100m, 100m + direction * 10m, 100m, 100m, 100m,
+				100m + direction * 4m, breach, breach, 100m, 100m, 100m];
+			await SaveContractCandles(data with { Primary = security }, frame,
+				prices.Select((p, i) => (start.AddDays(Math.Min(i, 3)) + frame * Math.Max(i - 3, 0), p, p, p, p, 1000m)));
+		}
+
+		var strategy = await CompileContractStrategy(key);
+		var orders = new List<Order>();
+		var chart = new ChartRecorder();
+		await AsmInit.RunScenario(strategy, CancellationToken, data, (s, _) =>
+		{
+			SetParam(s, "Universe", new[] { data.Primary.Id, data.Secondary.Id });
+			SetParam(s, "LookbackPeriod", 2);
+			SetParam(s, "StopMultiplier", 1m);
+			s.SetChart(chart.Chart);
+			s.OrderRegistering += order =>
+			{
+				if (orders.Count == 2)
+					IsTrue(s.CurrentTime >= start.AddDays(3) + frame * 4);
+				orders.Add(order);
+			};
+		}, null, null, true, TimeSpan.FromSeconds(30));
+
+		AreEqual(3, orders.Count, "One exit, no same-day reopening or closing the unaffected leg.");
+		AreEqual((drop ? data.Primary : data.Secondary).Id, orders[2].Security.Id);
+		AreEqual(drop ? Sides.Sell : Sides.Buy, orders[2].Side);
+		AreEqual(50m, orders[2].Volume);
+		IsTrue(orders.All(o => o.State == OrderStates.Done && o.Balance == 0m));
+		AreEqual(2, chart.Areas.Length);
+		foreach (var area in chart.Areas)
+		{
+			var elements = chart.ElementsOf(area);
+			AreEqual(12, chart.DrawnOn(elements.OfType<IChartCandleElement>().Single()).Length);
+			var fills = chart.DrawnOn(elements.OfType<IChartTradeElement>().Single());
+			var expected = orders.Where(o => o.Security.Id == area.Title).Select(o => o.Side).ToArray();
+			IsTrue(expected.Length > 0);
+			IsTrue(expected.SequenceEqual(fills.Select(f => (Sides)f.Values[2])));
+		}
+	}
+
+	[TestMethod, TestCategory("Shard02"), DataRow(1), DataRow(5)]
+	public async Task S0474_FinalIntrabarGapsExitBeforeTheCurrentCandleCloses(int closeBeforeMinutes)
+	{
+		var minute = TimeSpan.FromMinutes(1);
+		var frame = TimeSpan.FromMinutes(30);
+		var fixture = await CreateFinalArchivedFixture(minute, 3, false);
+		var candles = fixture.bars.GroupBy(bar => new DateTime(bar.time.Ticks / frame.Ticks * frame.Ticks, DateTimeKind.Utc)).Where(group => group.Count() == 30).Select(group => (time: group.Key, open: group.First().open, high: group.Max(b => b.high), low: group.Min(b => b.low), close: group.Last().close, volume: group.Sum(b => b.volume))).ToArray();
+		await SaveContractCandles(fixture.data, frame, candles);
+		var previous = candles.ToDictionary(candle => candle.time.Add(frame), candle => candle.close);
+		var strategy = await CompileContractStrategy("0474_30_Minute_Candle");
+		var window = DateTime.MinValue;
+		var waiting = false;
+		var delta = 0m;
+		var entries = 0;
+		var exits = 0;
+		var fills = 0;
+		var orders = new List<Order>();
+		await AsmInit.RunScenario(strategy, CancellationToken, fixture.data, (s, _) =>
+		{
+			s.Volume = .007m;
+			SetParam(s, "CandleType", frame.TimeFrame());
+			SetParam(s, "CloseBefore", TimeSpan.FromMinutes(closeBeforeMinutes));
+			s.CandleReceived += (subscription, candle) =>
+			{
+				if (candle.State != CandleStates.Finished || !Equals(subscription.DataType, minute.TimeFrame()))
+					return;
+				IsFalse(waiting);
+				if (candle.OpenTime.Ticks % frame.Ticks != 0)
+					return;
+				window = candle.OpenTime;
+				if (!previous.TryGetValue(window, out var close) || !s.IsOnline)
+					return;
+				var target = candle.OpenPrice > close && s.Position <= 0m ? s.Volume : candle.OpenPrice < close && s.Position > 0m ? -s.Volume : s.Position;
+				delta = target - s.Position;
+				waiting = delta != 0m;
+			};
+			s.OrderRegistering += order =>
+			{
+				if (waiting)
+				{
+					AreEqual(delta > 0m ? Sides.Buy : Sides.Sell, order.Side);
+					AreEqual(Math.Abs(delta), order.Volume);
+					IsTrue(s.CurrentTime >= window && s.CurrentTime <= window.AddMinutes(1), $"First available minute: current={s.CurrentTime:O}, window={window:O}.");
+					waiting = false;
+					entries++;
+				}
+				else
+				{
+					IsTrue(s.Position != 0m, $"An unexpected flat entry registered at {s.CurrentTime:O}; window={window:O}, side={order.Side}, quantity={order.Volume}.");
+					AreEqual(s.Position > 0m ? Sides.Sell : Sides.Buy, order.Side);
+					AreEqual(Math.Abs(s.Position), order.Volume);
+					var deadline = window.Add(frame).AddMinutes(-closeBeforeMinutes);
+					IsTrue(s.CurrentTime >= deadline && s.CurrentTime < window.Add(frame), "A real exit must register before the thirty-minute candle closes.");
+					exits++;
+				}
+
+				orders.Add(order);
+			};
+			s.OwnTradeReceived += (_, trade) =>
+			{
+				IsTrue(orders.Contains(trade.Order));
+				fills++;
+			};
+		}, null, null, true, TimeSpan.FromSeconds(90));
+		IsFalse(waiting);
+		IsTrue(entries > 0 && exits > 0 && fills >= orders.Count);
+		foreach (var order in orders)
+		{
+			AreEqual(OrderStates.Done, order.State);
+			AreEqual(0m, order.Balance);
+		}
+	}
+
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0503_FinalThreeProfitTargetsPreserveActualResidualsAndBoundedOrderFills(int mode)
+	{
+		var frame = TimeSpan.FromMinutes(5);
+		var fixture = await CreateFinalArchivedFixture(frame, 7, mode == 1);
+		var bars = fixture.bars;
+		var indexes = bars.Select((bar, i) => (bar.time, i)).ToDictionary(row => row.time, row => row.i);
+		var prices = bars.Select(bar => bar.close).ToArray();
+		var fast = BatchEma(prices, 5);
+		var slow = BatchEma(prices, 12);
+		var strategy = await CompileContractStrategy("0503_Advanced_Position_Management");
+		var take1 = mode == 0 ? .05m : .2m;
+		var take2 = take1 * 2m;
+		var take3 = take1 * 3m;
+		var fraction = 1m / 3m;
+		var stage = 0;
+		var peak = 0m;
+		var initial = mode == 0 ? .009m : .9m;
+		decimal? target = null;
+		var entryCount = 0;
+		var partialCount = 0;
+		var thirdCount = 0;
+		var lastFilledPosition = 0m;
+		var orders = new List<Order>();
+		var fills = 0;
+		NextNativeFillReference ledger = null;
+		if (mode == 1)
+			fixture.data.Primary.MaxVolume = .3m;
+		await AsmInit.RunScenario(strategy, CancellationToken, fixture.data, (s, _) =>
+		{
+			s.Volume = initial;
+			SetParam(s, "CandleType", frame.TimeFrame());
+			SetParam(s, "FastLength", 5);
+			SetParam(s, "SlowLength", 12);
+			SetParam(s, "TakeProfitPercent", take1);
+			SetParam(s, "TakeProfit2Percent", take2);
+			SetParam(s, "TakeProfit3Percent", take3);
+			SetParam(s, "StopLossPercent", .3m);
+			SetParam(s, "TrailingPercent", mode == 0 ? 0m : .1m);
+			SetParam(s, "FirstExitFraction", fraction);
+			SetParam(s, "SecondExitFraction", fraction);
+			SetParam(s, "CooldownBars", 0);
+			ledger = new NextNativeFillReference(s);
+			s.CandleReceived += (_, candle) =>
+			{
+				if (candle.State != CandleStates.Finished)
+					return;
+				if (target is not null)
+				{
+					if (s.Position != target)
+						return;
+					target = null;
+				}
+
+				var i = indexes[candle.OpenTime];
+				if (i < 12 || slow[i - 1] is null || !s.IsOnline)
+					return;
+				if (s.Position == 0m)
+				{
+					var side = fast[i - 1] <= slow[i - 1] && fast[i] > slow[i] ? 1 : fast[i - 1] >= slow[i - 1] && fast[i] < slow[i] ? -1 : 0;
+					if (side == 0)
+						return;
+					target = side * initial;
+					stage = 0;
+					peak = prices[i];
+					entryCount++;
+					return;
+				}
+
+				var sign = Math.Sign(s.Position);
+				peak = sign > 0 ? Math.Max(peak, prices[i]) : Math.Min(peak, prices[i]);
+				var profit = sign * (prices[i] / ledger.AveragePrice - 1m) * 100m;
+				var trail = mode == 1 && (sign > 0 ? prices[i] <= peak * .999m : prices[i] >= peak * 1.001m);
+				if (profit <= -.3m || trail)
+					target = 0m;
+				else if (profit >= take3)
+				{
+					target = 0m;
+					thirdCount++;
+				}
+				else
+				{
+					var nextStage = profit >= take2 ? 2 : profit >= take1 ? 1 : 0;
+					if (nextStage <= stage)
+						return;
+					stage = nextStage;
+					var step = s.Security.VolumeStep ?? 1m;
+					var first = Math.Floor(initial * fraction / step) * step;
+					var second = Math.Floor(initial * fraction / step) * step;
+					target = sign * (initial - first - (stage >= 2 ? second : 0m));
+					partialCount++;
+				}
+			};
+			s.OrderRegistering += order =>
+			{
+				IsNotNull(target, "Every native chunk must belong to a frozen independently calculated entry or protective target.");
+				var delta = target.Value - s.Position;
+				var maximum = s.Security.MaxVolume ?? decimal.MaxValue;
+				AreEqual(delta > 0m ? Sides.Buy : Sides.Sell, order.Side);
+				AreEqual(Math.Min(Math.Abs(delta), maximum), order.Volume);
+				AreEqual(OrderTypes.Market, order.Type);
+				orders.Add(order);
+			};
+			s.OwnTradeReceived += (_, trade) =>
+			{
+				IsTrue(orders.Contains(trade.Order));
+				fills++;
+				lastFilledPosition = s.Position;
+			};
+		}, null, null, true, TimeSpan.FromSeconds(90));
+		IsTrue(target is null || lastFilledPosition == target, $"The final frozen target must fill: target={target}, actual={lastFilledPosition}.");
+		IsTrue(entryCount > 0 && partialCount > 0 && fills >= orders.Count,
+			$"entries={entryCount}, partial exits={partialCount}, third targets={thirdCount}, orders={orders.Count}, fills={fills}, states={string.Join(",", orders.GroupBy(order => order.State).Select(group => $"{group.Key}:{group.Count()}"))}");
+		if (mode == 0)
+			IsTrue(thirdCount > 0, "The third target must actually liquidate a remaining filled position.");
+		foreach (var order in orders)
+		{
+			AreEqual(OrderStates.Done, order.State);
+			AreEqual(0m, order.Balance);
+		}
+	}
+
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0457_FinalDcaLevelsRespectActualAveragePricesAndBoundedPyramids(int mode) => await CheckFinalManagedSignals("0457_Averaging_Down", mode);
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0521_FinalDailyBiasUsesTwoCompletedDaysAndOptionalBreakoutStop(int mode) => await CheckFinalManagedSignals("0521_Anands", mode);
+	[TestMethod, TestCategory("Shard04"), DataRow(0), DataRow(1)]
+	public async Task S0524_FinalMomentumPyramidUsesShiftedTeethConfirmedFractalsAndFifthGreenStop(int mode) => await CheckFinalManagedSignals("0524_Ao_Ac_Trading_Zones", mode);
+	private async Task CheckFinalManagedSignals(string key, int mode)
+	{
+		var dailyBias = key.StartsWith("0521");
+		var frame = TimeSpan.FromMinutes(dailyBias ? 15 : 5);
+		var fixture = await CreateFinalArchivedFixture(frame, dailyBias ? 31 : 7, mode == 1 && !dailyBias);
+		var bars = fixture.bars;
+		var prices = bars.Select(b => b.close).ToArray();
+		var indexes = bars.Select((b, i) => (b.time, i)).ToDictionary(b => b.time, b => b.i);
+		var ready = new bool[bars.Length];
+		var config = new List<(string name, object value)>();
+		NextNativeFillReference ledger = null;
+		var lastFill = 0m;
+		var cooling = 0;
+		var cooldown = mode == 0 ? 0 : 3;
+		var additions = 0;
+		var exits = 0;
+		var entries = 0;
+		Func<Strategy, int, decimal?> target;
+		if (key.StartsWith("0457"))
+		{
+			config.AddRange([("EmaLength", 20), ("AtrLength", 14), ("AtrMultiplier", .5m), ("TpPercent", .2m), ("BaseDeviationPercent", .05m), ("StepScale", 1.5m), ("DcaSizeMultiplier", 2m), ("MaxDcaLevels", 3)]);
+			var ema = BatchEma(prices, 20);
+			var atr = BatchAtr(bars.Select(b => (b.high, b.low, b.close)).ToArray(), 14);
+			var levels = 0;
+			target = (s, i) =>
+			{
+				ready[i] = ema[i] is not null && atr[i] is not null;
+				if (!ready[i])
+					return null;
+				if (cooling > 0)
+					cooling--;
+				var position = s.Position;
+				if (position != 0m)
+				{
+					if (position > 0m ? prices[i] >= ledger.AveragePrice * 1.002m : prices[i] <= ledger.AveragePrice * .998m)
+					{
+						exits++;
+						cooling = cooldown;
+						return 0m;
+					}
+
+					var deviation = .0005m * (decimal)Math.Pow(1.5d, levels);
+					if (levels >= 3 || !(position > 0m ? prices[i] <= lastFill * (1m - deviation) : prices[i] >= lastFill * (1m + deviation)))
+						return null;
+					var step = s.Security.VolumeStep ?? 1m;
+					var quantity = Math.Floor(s.Volume * (decimal)Math.Pow(2d, levels + 1) / step) * step;
+					levels++;
+					additions++;
+					return position + Math.Sign(position) * quantity;
+				}
+
+				if (cooling > 0)
+					return null;
+				var side = prices[i] > ema[i] + atr[i] * .5m ? 1 : prices[i] < ema[i] - atr[i] * .5m ? -1 : 0;
+				if (side == 0)
+					return null;
+				levels = 0;
+				entries++;
+				return side * s.Volume;
+			};
+		}
+		else if (dailyBias)
+		{
+			config.Add(("IsBreakoutStopEnabled", mode == 1));
+			var days = bars.GroupBy(b => b.time.Date).Where(group => group.Count() == 96).Select(group => (date: group.Key, high: group.Max(b => b.high), low: group.Min(b => b.low), close: group.Last().close)).ToArray();
+			var entryIndex = -1;
+			target = (s, i) =>
+			{
+				if (cooling > 0)
+					cooling--;
+				var completed = days.Where(day => day.date < bars[i].time.Date).TakeLast(2).ToArray();
+				ready[i] = i > 0 && completed.Length == 2;
+				if (!ready[i])
+					return null;
+				var bias = completed[1].close > completed[0].high ? 1 : completed[1].close < completed[0].low ? -1 : 0;
+				var buy = bias > 0 && prices[i] > bars[i - 1].high;
+				var sell = bias < 0 && prices[i] < bars[i - 1].low;
+				var position = s.Position;
+				var stopped = mode == 1 && entryIndex >= 0 && (position > 0m ? prices[i] <= bars[entryIndex].low : position < 0m && prices[i] >= bars[entryIndex].high);
+				decimal? next = stopped || position > 0m && sell || position < 0m && buy ? 0m : null;
+				if (cooling == 0)
+				{
+					if (buy && position <= 0m)
+						next = s.Volume;
+					else if (sell && position >= 0m)
+						next = -s.Volume;
+				}
+
+				if (next is decimal value && value != position)
+				{
+					cooling = cooldown;
+					if (position != 0m)
+						exits++;
+					if (value != 0m)
+					{
+						entryIndex = i;
+						entries++;
+					}
+				}
+
+				return next;
+			};
+		}
+		else
+		{
+			config.AddRange([("EmaLength", 20), ("TeethLength", 8), ("TeethShift", 5), ("AoFastLength", 5), ("AoSlowLength", 34), ("AcLength", 5), ("FractalLength", 2), ("MaxPyramids", 5)]);
+			var median = bars.Select(b => (b.high + b.low) / 2m).ToArray();
+			var teeth = FinalShift(FinalSmma(median, 8), 5);
+			var ema = BatchEma(prices, 20);
+			var ao = FinalSma(median, 5).Zip(FinalSma(median, 34), (a, b) => a - b).ToArray();
+			var ac = ao.Zip(FortySma(ao, 5), (a, b) => a - b).ToArray();
+			var bearish = new bool[bars.Length];
+			decimal? lastHigh = null, previousHigh = null, lastLow = null, previousLow = null;
+			for (var i = 4; i < bars.Length; i++)
+			{
+				var p = i - 2;
+				var around = Enumerable.Range(p - 2, 5).Where(j => j != p).ToArray();
+				if (around.All(j => bars[p].high > bars[j].high))
+				{
+					previousHigh = lastHigh;
+					lastHigh = bars[p].high;
+				}
+
+				if (around.All(j => bars[p].low < bars[j].low))
+				{
+					previousLow = lastLow;
+					lastLow = bars[p].low;
+				}
+
+				bearish[i] = lastHigh < previousHigh && lastLow < previousLow;
+			}
+
+			var green = 0;
+			var layers = 0;
+			decimal? stop = null;
+			target = (s, i) =>
+			{
+				ready[i] = i > 0 && teeth[i] is not null && ema[i] is not null && ac[i - 1] is not null;
+				if (!ready[i])
+					return null;
+				if (cooling > 0)
+					cooling--;
+				var isGreen = prices[i] > teeth[i] && prices[i] > ema[i] && ao[i] > ao[i - 1] && ac[i] > ac[i - 1];
+				green = isGreen ? green + 1 : 0;
+				if (s.Position > 0m && (bearish[i] || stop is decimal level && prices[i] < level))
+				{
+					exits++;
+					cooling = cooldown;
+					layers = 0;
+					stop = null;
+					return 0m;
+				}
+
+				if (s.Position > 0m && green == 5)
+					stop = Math.Max(stop ?? decimal.MinValue, bars[i].low);
+				if (green < 2 || layers >= 5 || s.Position == 0m && cooling > 0)
+					return null;
+				if (s.Position == 0m)
+				{
+					entries++;
+					layers = 0;
+				}
+				else
+					additions++;
+				layers++;
+				return s.Position + s.Volume;
+			};
+		}
+
+		await VerifyBatchTargets(key, fixture.data, (s, _) =>
+		{
+			s.Volume = mode == 1 && !dailyBias ? .7m : .007m;
+			SetParam(s, "CandleType", frame.TimeFrame());
+			SetParam(s, "CooldownBars", cooldown);
+			foreach (var(name, value)in config)
+				SetParam(s, name, value);
+			ledger = new NextNativeFillReference(s);
+			s.OwnTradeReceived += (_, trade) => lastFill = trade.Trade.Price;
+		}, (s, candle) =>
+		{
+			var i = indexes[candle.OpenTime];
+			var next = target(s, i);
+			return (ready[i], next);
+		});
+		IsTrue(entries > 0 && exits > 0);
+		if (!dailyBias)
+			IsTrue(additions > 0, "A real averaging or pyramiding order must fill in addition to the first entry.");
+	}
+
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1), DataRow(2)]
+	public async Task S0520_FinalIndexTrendRequiresFormedSynchronizedInputs(int mode)
+	{
+		var frame = TimeSpan.FromMinutes(5);
+		var primary = await CreateFinalArchivedFixture(frame, 7, false);
+		var index = await CreateFinalArchivedFixture(frame, 7, true);
+		await SaveContractCandlesWithQuotes(primary.data with { Primary = primary.data.Secondary }, frame, index.bars, []);
+		var mainIndexes = primary.bars.Select((b, i) => (b.time, i)).ToDictionary(b => b.time, b => b.i);
+		var indexIndexes = index.bars.Select((b, i) => (b.time, i)).ToDictionary(b => b.time, b => b.i);
+		var mainFast = BatchEma(primary.bars.Select(b => b.close).ToArray(), 8);
+		var mainSlow = BatchEma(primary.bars.Select(b => b.close).ToArray(), 20);
+		var indexFast = BatchEma(index.bars.Select(b => b.close).ToArray(), 5);
+		var indexSlow = BatchEma(index.bars.Select(b => b.close).ToArray(), 13);
+		var strategy = await CompileContractStrategy("0520_Altcoin_Index_Correlation");
+		DateTime? mainTime = null, indexTime = null;
+		var mainIndex = -1;
+		var referenceIndex = -1;
+		var waiting = false;
+		var delta = 0m;
+		var expected = 0;
+		var stale = 0;
+		var fills = 0;
+		Order pending = null;
+		var orders = new List<Order>();
+		await AsmInit.RunScenario(strategy, CancellationToken, primary.data, (s, _) =>
+		{
+			s.Volume = .007m;
+			SetParam(s, "CandleType", frame.TimeFrame());
+			SetParam(s, "FastEmaLength", 8);
+			SetParam(s, "SlowEmaLength", 20);
+			SetParam(s, "IndexFastEmaLength", 5);
+			SetParam(s, "IndexSlowEmaLength", 13);
+			SetParam(s, "IsIndexReferenceSkipped", mode == 2);
+			SetParam(s, "IsInverseSignal", mode == 1);
+			if (mode != 2)
+				SetParam(s, "IndexSecurity", primary.data.Secondary);
+			s.CandleReceived += (_, candle) =>
+			{
+				if (candle.State != CandleStates.Finished)
+					return;
+				IsFalse(waiting, "Every synchronized independent signal must register its order before the next candle.");
+				if (candle.SecurityId == s.Security.ToSecurityId())
+				{
+					mainTime = candle.OpenTime;
+					mainIndex = mainIndexes[candle.OpenTime];
+				}
+				else
+				{
+					indexTime = candle.OpenTime;
+					referenceIndex = indexIndexes[candle.OpenTime];
+				}
+
+				if (mainIndex < 0 || mainSlow[mainIndex] is null || mode != 2 && (indexTime != mainTime || referenceIndex < 0 || indexSlow[referenceIndex] is null))
+				{
+					stale++;
+					return;
+				}
+
+				var direction = Math.Sign((mainFast[mainIndex] - mainSlow[mainIndex]).Value);
+				var reference = mode == 2 ? direction : Math.Sign((indexFast[referenceIndex] - indexSlow[referenceIndex]).Value) * (mode == 1 ? -1 : 1);
+				if (!s.IsOnline || pending is not null && pending.State is not (OrderStates.Done or OrderStates.Failed) || direction == 0 || direction != reference)
+					return;
+				delta = direction * s.Volume - s.Position;
+				waiting = delta != 0m;
+				if (waiting)
+					expected++;
+			};
+			s.OrderRegistering += order =>
+			{
+				IsTrue(waiting, "A missing, unformed, stale or opposing index cannot be replaced by the main trend.");
+				AreEqual(delta > 0m ? Sides.Buy : Sides.Sell, order.Side);
+				AreEqual(Math.Abs(delta), order.Volume);
+				AreEqual(s.Security.Id, order.Security.Id);
+				pending = order;
+				orders.Add(order);
+				waiting = false;
+			};
+			s.OwnTradeReceived += (_, trade) =>
+			{
+				IsTrue(orders.Contains(trade.Order));
+				fills++;
+			};
+		}, null, null, true, TimeSpan.FromSeconds(90));
+		IsFalse(waiting);
+		IsTrue(expected > 0 && fills >= expected && stale > 0);
+		AreEqual(expected, orders.Count);
+		foreach (var order in orders)
+		{
+			AreEqual(OrderStates.Done, order.State);
+			AreEqual(0m, order.Balance);
+		}
+	}
+
+	[TestMethod, TestCategory("Shard04"), DataRow(0), DataRow(1)]
+	public async Task S0564_ChopReversal_FinalWicksMomentumVolumeAndNativeProtection(int mode)
+	{
+		var frame = TimeSpan.FromMinutes(5);
+		var fixture = await CreateFinalArchivedFixture(frame, 7, mode == 1);
+		var bars = fixture.bars;
+		var indexes = bars.Select((b, i) => (b.time, i)).ToDictionary(b => b.time, b => b.i);
+		var prices = bars.Select(b => b.close).ToArray();
+		var ema = BatchEma(prices, 23);
+		var atr = BatchAtr(bars.Select(b => (b.high, b.low, b.close)).ToArray(), 14);
+		var rsi = BatchRsi(prices, 9);
+		var macd = FinalMacd(prices, 8, 20, 5);
+		var volume = FinalSma(bars.Select(b => b.volume).ToArray(), 16);
+		var multiplier = mode == 0 ? .5m : 1m;
+		await VerifyBatchTargets("0564_Btc_Chop_Reversal", fixture.data, (s, _) =>
+		{
+			s.Volume = mode == 0 ? .007m : .7m;
+			SetParam(s, "CandleType", frame.TimeFrame());
+			SetParam(s, "AtrLength", 14);
+			SetParam(s, "AtrMultiplier", multiplier);
+			SetParam(s, "RsiOversold", 45m);
+			SetParam(s, "RsiOverbought", 55m);
+			SetParam(s, "MacdFast", 8);
+			SetParam(s, "MacdSlow", 20);
+			SetParam(s, "MacdSignal", 5);
+			SetParam(s, "VolumeLength", 16);
+			SetParam(s, "SellSpikeMultiplier", 1.5m);
+		}, (s, candle) =>
+		{
+			var i = indexes[candle.OpenTime];
+			if (i < 1 || ema[i] is null || atr[i] is null || rsi[i] is null || macd.signal[i - 1] is null || volume[i] is null)
+				return (false, null);
+			var histogram = macd.line[i] - macd.signal[i];
+			var previous = macd.line[i - 1] - macd.signal[i - 1];
+			var range = bars[i].high - bars[i].low;
+			var sellPressure = range == 0m ? 0m : bars[i].volume * (bars[i].high - prices[i]) / range;
+			var buy = bars[i].low < ema[i] - atr[i] * multiplier && rsi[i] < 45m && histogram > previous && prices[i] > bars[i].open && sellPressure <= volume[i] * 1.5m;
+			var sell = bars[i].high > ema[i] + atr[i] * multiplier && rsi[i] > 55m && histogram < previous && prices[i] < bars[i].open;
+			return (true, buy && s.Position <= 0m ? s.Volume : sell && s.Position >= 0m ? -s.Volume : null);
+		}, .4m, .75m);
+	}
+
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0553_FinalProtectedSignalsUseActualFillPrices(int mode) => await CheckFinalProtectedSignals("0553_BB_Breakout_Momentum_Squeeze", mode);
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0574_FinalProtectedSignalsUseActualFillPrices(int mode) => await CheckFinalProtectedSignals("0574_Bitcoin_Exponential_Profit", mode);
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0535_FinalFibonacciGannLevelsFollowConfirmedObservedExtremaWithoutOrders(int mode)
+	{
+		var frame = TimeSpan.FromMinutes(5);
+		var fixture = await CreateFinalArchivedFixture(frame, 3, mode == 1);
+		var strategy = await CompileContractStrategy("0535_Auto_Fibo_Gann_Fan_Retracements");
+		var window = new Queue<(int index, decimal high, decimal low)>();
+		var length = mode == 0 ? 5 : 8;
+		(int index, decimal price)? high = null;
+		(int index, decimal price)? low = null;
+		decimal[] fibonacci = [], gann = [];
+		var index = -1;
+		var checks = 0;
+		var orders = 0;
+		await AsmInit.RunScenario(strategy, CancellationToken, fixture.data, (s, _) =>
+		{
+			SetParam(s, "CandleType", frame.TimeFrame());
+			SetParam(s, "ChannelLength", length);
+			s.OrderRegistering += _ => orders++;
+			s.CandleReceived += (_, candle) =>
+			{
+				if (candle.State != CandleStates.Finished)
+					return;
+				dynamic implementation = s;
+				var actualFibonacci = ((IEnumerable)implementation.FibonacciLevels).Cast<object>().Select(Convert.ToDecimal).ToArray();
+				var actualGann = ((IEnumerable)implementation.GannLevels).Cast<object>().Select(Convert.ToDecimal).ToArray();
+				AreEqual(fibonacci.Length, actualFibonacci.Length);
+				AreEqual(gann.Length, actualGann.Length);
+				for (var j = 0; j < fibonacci.Length; j++)
+					IsTrue(Math.Abs(fibonacci[j] - actualFibonacci[j]) < .0000001m);
+				for (var j = 0; j < gann.Length; j++)
+					IsTrue(Math.Abs(gann[j] - actualGann[j]) < .0000001m);
+				if (fibonacci.Length > 0)
+					checks++;
+				index++;
+				window.Enqueue((index, candle.HighPrice, candle.LowPrice));
+				if (window.Count > length)
+					window.Dequeue();
+				if (window.Count < length)
+					return;
+				if (candle.HighPrice >= window.Max(bar => bar.high))
+					high = (index, candle.HighPrice);
+				if (candle.LowPrice <= window.Min(bar => bar.low))
+					low = (index, candle.LowPrice);
+				if (high is null || low is null || high.Value.index == low.Value.index)
+					return;
+				var first = high.Value.index < low.Value.index ? high.Value : low.Value;
+				var last = high.Value.index > low.Value.index ? high.Value : low.Value;
+				var span = last.price - first.price;
+				fibonacci = new[]
+				{
+					0m,
+					.236m,
+					.382m,
+					.5m,
+					.618m,
+					.786m,
+					1m
+				}.Select(ratio => last.price - span * ratio).ToArray();
+				var slope = span / (last.index - first.index);
+				gann = new[]
+				{
+					.125m,
+					.25m,
+					1m / 3m,
+					.5m,
+					1m,
+					2m,
+					3m,
+					4m,
+					8m
+				}.Select(ratio => last.price + slope * ratio * (index - last.index + 1)).ToArray();
+			};
+		}, null, null, false, TimeSpan.FromSeconds(90));
+		// This published analytical tool explicitly has no trading rules; orders are a regression.
+		AreEqual(0, orders);
+		IsTrue(checks > 10, "The headless tool must publish independently checked Fibonacci and Gann levels.");
+	}
+
+	[TestMethod, TestCategory("Shard02"), DataRow(0), DataRow(1)]
+	public async Task S0458_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0458_Smc_Bb_Breakout", mode);
+	[TestMethod, TestCategory("Shard02"), DataRow(0), DataRow(1)]
+	public async Task S0530_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0530_ATR_Based_Trendlines", mode);
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0550_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0550_Bayesian_Bbsma_Oscillator", mode);
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0501_FinalSeasonalDatesDirectionsOverlapsAndCalendarExits(int mode)
+	{
+		var fixture = await CreateNextCalendarFixture(new DateTime(2023, 12, 20, 0, 0, 0, DateTimeKind.Utc), 100);
+		var periods = mode == 0 ? new[]
+		{
+			"12-23|3|Buy",
+			"12-29|5|Sell",
+			"02-27|3|Buy",
+			"03-10|2|Sell"
+		}
+
+		: new[]
+		{
+			"12-23|3|Buy",
+			"12-24|5|Sell",
+			"02-27|3|Buy",
+			"03-10|2|Sell"
+		};
+		var directions = new HashSet<Sides>();
+		var exits = 0;
+		await VerifyBatchTargets("0501_Advanced_Multi_Seasonality", fixture.data, (s, _) =>
+		{
+			s.Volume = .007m;
+			SetParam(s, "CandleType", TimeSpan.FromDays(1).TimeFrame());
+			SetParam(s, "Periods", periods);
+		}, (s, candle) =>
+		{
+			decimal target = 0m;
+			foreach (var period in periods)
+			{
+				var parts = period.Split('|');
+				var date = parts[0].Split('-').Select(int.Parse).ToArray();
+				var days = int.Parse(parts[1], CultureInfo.InvariantCulture);
+				var active = new[]
+				{
+					candle.OpenTime.Year - 1,
+					candle.OpenTime.Year
+				}.Any(year =>
+				{
+					if (date[1] > DateTime.DaysInMonth(year, date[0]))
+						return false;
+					var start = new DateTime(year, date[0], date[1], 0, 0, 0, DateTimeKind.Utc);
+					return candle.OpenTime.Date >= start && candle.OpenTime.Date < start.AddDays(days);
+				});
+				if (!active)
+					continue;
+				target = parts[2] == "Buy" ? s.Volume : -s.Volume;
+				directions.Add(parts[2] == "Buy" ? Sides.Buy : Sides.Sell);
+				break;
+			}
+
+			if (target == 0m && s.Position != 0m)
+				exits++;
+			return (true, target);
+		});
+		AreEqual(2, directions.Count);
+		IsTrue(exits >= 3, "Holding days must expire on calendar dates, including the leap day and the year boundary.");
+	}
+
+	[TestMethod, TestCategory("Shard04"), DataRow("Daily"), DataRow("Weekly"), DataRow("Monthly")]
+	public async Task S0564_CalendarDca_FinalBudgetsUseRealCalendarPeriodsAndNeverSell(string interval)
+	{
+		var fixture = await CreateNextCalendarFixture(new DateTime(2024, 2, 20, 0, 0, 0, DateTimeKind.Utc), 90);
+		var start = fixture.data.From.AddDays(2);
+		var end = fixture.data.From.AddDays(75);
+		DateTime? previous = null;
+		var expected = 0;
+		await VerifyBatchTargets("0564_Best_Dollar_Cost_Average", fixture.data, (s, _) =>
+		{
+			SetParam(s, "CandleType", TimeSpan.FromDays(1).TimeFrame());
+			SetParam(s, "AmountPerPeriod", 100m);
+			SetParam(s, "Interval", interval);
+			SetParam(s, "StartDate", start);
+			SetParam(s, "EndDate", end);
+			s.OrderRegistering += order => AreEqual(Sides.Buy, order.Side, "Calendar DCA accumulates actual fills without RSI exits.");
+		}, (s, candle) =>
+		{
+			var date = candle.OpenTime.Date;
+			var period = interval == "Daily" ? date : interval == "Weekly" ? date.AddDays(-((int)date.DayOfWeek + 6) % 7) : new DateTime(date.Year, date.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+			if (date < start.Date || date > end.Date || period == previous)
+				return (true, null);
+			var step = s.Security.VolumeStep ?? 1m;
+			var quantity = Math.Floor(100m / candle.ClosePrice / step) * step;
+			if (quantity < (s.Security.MinVolume ?? step))
+				return (true, null);
+			previous = period;
+			expected++;
+			return (true, s.Position + quantity);
+		});
+		IsTrue(expected >= 3);
+	}
+
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0545_FinalBackwardWindowUsesFixedUtcAnchorAndLiquidatesOutside(int mode)
+	{
+		var frame = TimeSpan.FromMinutes(5);
+		var fixture = await CreateFinalArchivedFixture(frame, 7, mode == 1);
+		var anchor = fixture.bars[fixture.bars.Length / 2].time;
+		var start = anchor.AddTicks(-300 * frame.Ticks);
+		var entries = 0;
+		var exits = 0;
+		await VerifyBatchTargets("0545_Backward_Number_of_Bars", fixture.data, (s, _) =>
+		{
+			s.Volume = mode == 0 ? .007m : .7m;
+			SetParam(s, "CandleType", frame.TimeFrame());
+			SetParam(s, "BarCount", 300);
+			SetParam(s, "AnchorTime", anchor);
+		}, (s, candle) =>
+		{
+			var target = candle.OpenTime >= start && candle.OpenTime <= anchor ? s.Volume : 0m;
+			if (target != s.Position)
+			{
+				if (target > 0m)
+					entries++;
+				else
+					exits++;
+			}
+
+			return (true, target);
+		});
+		AreEqual(1, entries);
+		AreEqual(1, exits);
+	}
+
+	[TestMethod, TestCategory("Shard03"), DataRow(0), DataRow(1)]
+	public async Task S0467_FinalProtectedSignalsUseActualFillPrices(int mode) => await CheckFinalProtectedSignals("0467_2Mars_Okx", mode);
+	[TestMethod, TestCategory("Shard03"), DataRow(0), DataRow(1)]
+	public async Task S0499_FinalProtectedSignalsUseActualFillPrices(int mode) => await CheckFinalProtectedSignals("0499_Advanced_Ema_Cross", mode);
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0519_FinalProtectedSignalsUseActualFillPrices(int mode) => await CheckFinalProtectedSignals("0519_ALMA_Optimized", mode);
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1)]
+	public async Task S0528_FinalProtectedSignalsUseActualFillPrices(int mode) => await CheckFinalProtectedSignals("0528_Arpit_Bollinger_Band", mode);
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0549_FinalProtectedSignalsUseActualFillPrices(int mode) => await CheckFinalProtectedSignals("0549_Baseline2", mode);
+	[TestMethod, TestCategory("Shard02"), DataRow(0), DataRow(1)]
+	public async Task S0570_FinalProtectedSignalsUseActualFillPrices(int mode) => await CheckFinalProtectedSignals("0570_Btc_Trading_Robot", mode);
+	private static decimal? [] FinalAlma(decimal[] prices, int length, decimal offset, int sigma)
+	{
+		var result = new decimal? [prices.Length];
+		var center = (double)offset * (length - 1);
+		var width = (double)length / sigma;
+		var weights = Enumerable.Range(0, length).Select(i => (decimal)Math.Exp(-Math.Pow(i - center, 2) / (2 * width * width))).ToArray();
+		for (var i = length - 1; i < prices.Length; i++)
+			result[i] = Enumerable.Range(0, length).Sum(j => prices[i + 1 - length + j] * weights[j]) / weights.Sum();
+		return result;
+	}
+
+	private async Task CheckFinalProtectedSignals(string key, int mode)
+	{
+		var frame = TimeSpan.FromMinutes(5);
+		var fixture = await CreateFinalArchivedFixture(frame, 7, mode == 1);
+		var bars = fixture.bars;
+		var indexes = bars.Select((bar, index) => (bar.time, index)).ToDictionary(row => row.time, row => row.index);
+		var prices = bars.Select(bar => bar.close).ToArray();
+		var n = bars.Length;
+		var atr = BatchAtr(bars.Select(b => (b.high, b.low, b.close)).ToArray(), 14);
+		var ready = new bool[n];
+		var buy = new bool[n];
+		var sell = new bool[n];
+		var exitLong = new bool[n];
+		var config = new List<(string name, object value)>();
+		var flatEntries = false;
+		Func<int, int, decimal, decimal, decimal, bool> exitRule = (_, _, _, _, _) => false;
+		switch (key[..4])
+		{
+			case "0553":
+			{
+				config.AddRange([("BbLength", 14), ("BbMultiplier", .5m), ("Threshold", 30m), ("SqueezeLength", 20), ("SqueezeBbMultiplier", 2m), ("KcMultiplier", mode == 0 ? .5m : .8m), ("AtrLength", 14), ("AtrMultiplier", 1.2m), ("RrRatio", 1.5m)]);
+				flatEntries = true;
+				var bb = FinalBands(prices, 14, .5m);
+				var squeeze = FinalBands(prices, 20, 2m);
+				var kc = BatchEma(prices, 20);
+				var kcAtr = BatchAtr(bars.Select(b => (b.high, b.low, b.close)).ToArray(), 20);
+				var bullPositive = new decimal? [n];
+				var bullTotal = new decimal? [n];
+				var bearPositive = new decimal? [n];
+				var bearTotal = new decimal? [n];
+				for (var i = 13; i < n; i++)
+				{
+					var up = prices[i] - bb.upper[i].Value;
+					var down = bb.lower[i].Value - prices[i];
+					bullPositive[i] = Math.Max(0m, up);
+					bullTotal[i] = Math.Abs(up);
+					bearPositive[i] = Math.Max(0m, down);
+					bearTotal[i] = Math.Abs(down);
+				}
+
+				var bp = FortySma(bullPositive, 14);
+				var bt = FortySma(bullTotal, 14);
+				var sp = FortySma(bearPositive, 14);
+				var st = FortySma(bearTotal, 14);
+				var bull = bp.Zip(bt, (a, b) => b is null ? null : b == 0m ? 0m : 100m * a / b).ToArray();
+				var bear = sp.Zip(st, (a, b) => b is null ? null : b == 0m ? 0m : 100m * a / b).ToArray();
+				var stopLow = FortySma(Enumerable.Range(0, n).Select(i => prices[i] - atr[i] * 1.2m).ToArray(), 3);
+				var stopHigh = FortySma(Enumerable.Range(0, n).Select(i => prices[i] + atr[i] * 1.2m).ToArray(), 3);
+				for (var i = 1; i < n; i++)
+				{
+					ready[i] = bull[i - 1] is not null && bear[i - 1] is not null && squeeze.upper[i] is not null && kcAtr[i] is not null && stopLow[i] is not null;
+					if (!ready[i])
+						continue;
+					var off = squeeze.upper[i] > kc[i] + kcAtr[i] * (mode == 0 ? .5m : .8m) || squeeze.lower[i] < kc[i] - kcAtr[i] * (mode == 0 ? .5m : .8m);
+					buy[i] = off && bull[i - 1] <= 30m && bull[i] > 30m;
+					sell[i] = off && bear[i - 1] <= 30m && bear[i] > 30m;
+				}
+
+				exitRule = (i, e, p, a, peak) =>
+				{
+					var stop = p > 0m ? stopLow[e].Value : stopHigh[e].Value;
+					var risk = Math.Abs(a - stop);
+					return p > 0m ? prices[i] <= stop || prices[i] >= a + 1.5m * risk : prices[i] >= stop || prices[i] <= a - 1.5m * risk;
+				};
+				break;
+			}
+
+			case "0574":
+			{
+				config.AddRange([("FastLength", 9), ("SlowLength", 21), ("RiskPercent", mode == 0 ? 1m : .5m), ("RewardMultiplier", 2m), ("TrailingPercent", .5m)]);
+				var fast = BatchEma(prices, 9);
+				var slow = BatchEma(prices, 21);
+				var risk = mode == 0 ? .01m : .005m;
+				for (var i = 21; i < n; i++)
+				{
+					ready[i] = true;
+					buy[i] = fast[i - 1] <= slow[i - 1] && fast[i] > slow[i];
+					exitLong[i] = fast[i - 1] >= slow[i - 1] && fast[i] < slow[i];
+				}
+
+				exitRule = (i, e, p, a, peak) => exitLong[i] || prices[i] <= a * (1m - risk) || prices[i] >= a * (1m + risk * 2m) || prices[i] <= peak * .995m;
+				break;
+			}
+
+			case "0467":
+			{
+				config.AddRange([("BasisLength", 20), ("SignalLength", 8), ("SupertrendPeriod", 10), ("SupertrendMultiplier", 2m), ("BbLength", 20), ("BbWidth", 1.5m), ("AtrLength", 14), ("StopAtrMultiplier", .8m)]);
+				var basis = BatchEma(prices, 20);
+				var signal = BatchEma(prices, 8);
+				var trend = FortySupertrend(bars, 10, _ => 2m);
+				var bb = FinalBands(prices, 20, 1.5m);
+				for (var i = 1; i < n; i++)
+				{
+					ready[i] = basis[i - 1] is not null && trend[i].line is not null && bb.upper[i] is not null && atr[i] is not null;
+					if (!ready[i])
+						continue;
+					buy[i] = signal[i - 1] <= basis[i - 1] && signal[i] > basis[i] && prices[i] > trend[i].line;
+					sell[i] = signal[i - 1] >= basis[i - 1] && signal[i] < basis[i] && prices[i] < trend[i].line;
+				}
+
+				exitRule = (i, e, p, a, peak) => p > 0m ? bars[i].high >= bb.upper[i] || prices[i] <= a - atr[e] * .8m : bars[i].low <= bb.lower[i] || prices[i] >= a + atr[e] * .8m;
+				break;
+			}
+
+			case "0499":
+			{
+				config.AddRange([("EmaShortLength", 8), ("EmaLongLength", 20), ("AdxPeriod", 14), ("AdxHighLevel", 30m), ("AtrLength", 14), ("SupertrendLength", 10), ("SupertrendMultiplier", 1m), ("RegimeEmaLength", 35), ("BullAtrThreshold", .005m), ("BearAtrThreshold", .01m), ("MinimumHoldBars", mode == 0 ? 2 : 5), ("BullStopPercent", .2m), ("BullTakePercent", .4m), ("BearStopPercent", .4m), ("BearTakePercent", .6m)]);
+				var fast = BatchEma(prices, 8);
+				var slow = BatchEma(prices, 20);
+				var regime = BatchEma(prices, 35);
+				var trend = FortySupertrend(bars, 10, _ => 1m);
+				var adx = FortyAdx(bars, 14);
+				for (var i = 1; i < n; i++)
+				{
+					ready[i] = slow[i - 1] is not null && regime[i] is not null && adx[i] is not null && trend[i].line is not null;
+					if (!ready[i])
+						continue;
+					buy[i] = fast[i - 1] <= slow[i - 1] && fast[i] > slow[i] && prices[i] > trend[i].line && atr[i] / prices[i] * 100m > (prices[i] >= regime[i] ? .005m : .01m);
+					exitLong[i] = i > 0 && fast[i - 1] >= slow[i - 1] && fast[i] < slow[i];
+				}
+
+				exitRule = (i, e, p, a, peak) => prices[i] <= a * (1m - (prices[e] >= regime[e] ? .2m : .4m) / 100m) || prices[i] >= a * (1m + (prices[e] >= regime[e] ? .4m : .6m) / 100m) || i - e >= (mode == 0 ? 2 : 5) && (exitLong[i] || adx[i] > 30m);
+				break;
+			}
+
+			case "0519":
+			{
+				config.AddRange([("AlmaLength", 9), ("EmaLength", 20), ("FastEmaLength", 5), ("AtrLength", 14), ("AdxLength", 10), ("AdxLevel", 10m), ("RsiLength", 14), ("BbLength", 20), ("BbMultiplier", 3m), ("MinimumAtr", .0001m), ("StopAtrMultiplier", 1.2m), ("TakeAtrMultiplier", 1.5m), ("ExitBars", mode == 0 ? 0 : 5)]);
+				var alma = FinalAlma(prices, 9, .65m, 6);
+				var ema = BatchEma(prices, 20);
+				var fast = BatchEma(prices, 5);
+				var rsi = BatchRsi(prices, 14);
+				var adx = FortyAdx(bars, 10);
+				var bb = FinalBands(prices, 20, 3m);
+				for (var i = 1; i < n; i++)
+				{
+					ready[i] = ema[i] is not null && alma[i] is not null && rsi[i] is not null && adx[i] is not null && bb.upper[i] is not null;
+					if (!ready[i])
+						continue;
+					var liquid = atr[i] / prices[i] > .0001m;
+					buy[i] = liquid && prices[i] > ema[i] && prices[i] > alma[i] && rsi[i] > 30m && adx[i] > 10m && prices[i] < bb.upper[i];
+					sell[i] = liquid && prices[i - 1] >= fast[i - 1] && prices[i] < fast[i];
+				}
+
+				exitRule = (i, e, p, a, peak) => mode == 1 && i - e >= 5 || (p > 0m ? prices[i] <= a - atr[e] * 1.2m || prices[i] >= a + atr[e] * 1.5m : prices[i] >= a + atr[e] * 1.2m || prices[i] <= a - atr[e] * 1.5m);
+				break;
+			}
+
+			case "0528":
+			{
+				config.AddRange([("BollingerLength", 20), ("BollingerMultiplier", mode == 0 ? 1.5m : .8m), ("StopBufferPercent", 5m), ("RewardRatio", 2m)]);
+				flatEntries = true;
+				var center = BatchEma(prices, 20);
+				var deviations = Enumerable.Range(0, n).Select(i => i < 19 ? 0m : FortyDeviation(prices.Skip(i - 19).Take(20)) * (mode == 0 ? 1.5m : .8m)).ToArray();
+				for (var i = 21; i < n; i++)
+				{
+					ready[i] = true;
+					buy[i] = prices[i - 2] < center[i - 2] - deviations[i - 2] && bars[i].high > bars[i - 2].high;
+					sell[i] = prices[i - 2] > center[i - 2] + deviations[i - 2] && bars[i].low < bars[i - 2].low;
+				}
+
+				exitRule = (i, e, p, a, peak) =>
+				{
+					var range = bars[e].high - bars[e].low;
+					var stop = p > 0m ? bars[e].low - range * .05m : bars[e].high + range * .05m;
+					var risk = Math.Abs(a - stop);
+					return p > 0m ? prices[i] <= stop || prices[i] >= a + 2m * risk : prices[i] >= stop || prices[i] <= a - 2m * risk;
+				};
+				break;
+			}
+
+			case "0549":
+			{
+				var length = mode == 0 ? 5 : 8;
+				config.AddRange([("FastEmaLength", 5), ("SlowEmaLength", 12), ("RsiLength", 7), ("SupportLength", length), ("VolumeLength", 5), ("AdxLength", 7), ("AtrLength", 7), ("StopAtrMultiplier", .8m), ("TakeAtrMultiplier", 1.2m)]);
+				var fast = BatchEma(prices, 5);
+				var slow = BatchEma(prices, 12);
+				var rsi = BatchRsi(prices, 7);
+				var volume = FinalSma(bars.Select(b => b.volume).ToArray(), 5);
+				var adx = FortyAdx(bars, 7);
+				var distance = BatchAtr(bars.Select(b => (b.high, b.low, b.close)).ToArray(), 7);
+				for (var i = length; i < n; i++)
+				{
+					ready[i] = slow[i] is not null && rsi[i] is not null && adx[i] is not null;
+					if (!ready[i])
+						continue;
+					var window = bars.Skip(i - length).Take(length).ToArray();
+					var active = bars[i].volume > volume[i] && adx[i] > 15m;
+					buy[i] = active && bars[i].low <= window.Min(b => b.low) && fast[i] > slow[i] && rsi[i] > 50m;
+					sell[i] = active && bars[i].high >= window.Max(b => b.high) && fast[i] < slow[i] && rsi[i] < 45m;
+				}
+
+				exitRule = (i, e, p, a, peak) => p > 0m ? prices[i] <= a - distance[e] * .8m || prices[i] >= a + distance[e] * 1.2m : prices[i] >= a + distance[e] * .8m || prices[i] <= a - distance[e] * 1.2m;
+				break;
+			}
+
+			case "0570":
+			{
+				var length = mode == 0 ? 20 : 10;
+				config.AddRange([("BarsN", length), ("StopLossPercent", .3m), ("TakeProfitPercent", .5m), ("TrailingPercent", .2m), ("StartHour", mode == 0 ? 0 : 8), ("EndHour", mode == 0 ? 24 : 20)]);
+				for (var i = length; i < n; i++)
+				{
+					ready[i] = true;
+					var window = bars.Skip(i - length).Take(length).ToArray();
+					var allowed = mode == 0 || bars[i].time.Hour >= 8 && bars[i].time.Hour < 20;
+					buy[i] = allowed && prices[i] > window.Max(b => b.high);
+					sell[i] = allowed && prices[i] < window.Min(b => b.low);
+				}
+
+				exitRule = (i, e, p, a, peak) => p > 0m ? prices[i] <= a * .997m || prices[i] >= a * 1.005m || prices[i] <= peak * .998m : prices[i] >= a * 1.003m || prices[i] <= a * .995m || prices[i] >= peak * 1.002m;
+				break;
+			}
+
+			default:
+				throw new InvalidOperationException(key);
+		}
+
+		var cooldown = 0;
+		var cooldownBars = mode == 0 ? 0 : 3;
+		var entryIndex = -1;
+		var peak = 0m;
+		var protectedExits = 0;
+		NextNativeFillReference ledger = null;
+		await VerifyBatchTargets(key, fixture.data, (s, _) =>
+		{
+			s.Volume = mode == 0 ? .007m : .7m;
+			SetParam(s, "CandleType", frame.TimeFrame());
+			if (s.Parameters.ContainsKey("CooldownBars"))
+				SetParam(s, "CooldownBars", cooldownBars);
+			else
+				cooldownBars = 0;
+			foreach (var(name, value)in config)
+				SetParam(s, name, value);
+			ledger = new NextNativeFillReference(s);
+			if (key.StartsWith("0574"))
+				s.Portfolio.CurrentValue = 1000m;
+		}, (s, candle) =>
+		{
+			IsTrue(indexes.TryGetValue(candle.OpenTime, out var i));
+			if (!ready[i])
+				return (false, null);
+			if (cooldown > 0)
+				cooldown--;
+			var position = s.Position;
+			if (position > 0m)
+				peak = Math.Max(peak, prices[i]);
+			else if (position < 0m)
+				peak = Math.Min(peak, prices[i]);
+			var exits = position != 0m && entryIndex >= 0 && exitRule(i, entryIndex, position, ledger.AveragePrice, peak);
+			decimal? target = exits ? 0m : null;
+			if (exits)
+				protectedExits++;
+			if (!flatEntries)
+			{
+				if (position > 0m && sell[i] || position < 0m && buy[i])
+					target = 0m;
+			}
+
+			var quantity = s.Volume;
+			if (key.StartsWith("0574"))
+			{
+				var step = s.Security.VolumeStep ?? 1m;
+				quantity = Math.Floor((1000m + s.PnL) / prices[i] / step) * step;
+				if (s.Security.MaxVolume is decimal maximum)
+					quantity = Math.Min(quantity, Math.Floor(maximum / step) * step);
+			}
+
+			if (cooldown == 0 && (!flatEntries || position == 0m) && quantity >= (s.Security.MinVolume ?? s.Security.VolumeStep ?? 1m))
+			{
+				if (buy[i] && position <= 0m)
+					target = quantity;
+				else if (sell[i] && position >= 0m)
+					target = -quantity;
+			}
+
+			if (target is decimal next && next != position)
+			{
+				cooldown = cooldownBars;
+				if (next != 0m)
+				{
+					entryIndex = i;
+					peak = prices[i];
+				}
+			}
+
+			return (true, target);
+		});
+		IsTrue(protectedExits > 0, "The archive must exercise a protective exit calculated from actual execution prices.");
+	}
+
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0461_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0461_Ema_Macd_Rsi", mode);
+	[TestMethod, TestCategory("Shard02"), DataRow(0), DataRow(1)]
+	public async Task S0466_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0466_MA_BB_Supertrend", mode);
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0470_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0470_Three_Red_Green_Volatility", mode);
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0479_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0479_3x_Supertrend", mode);
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1)]
+	public async Task S0488_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0488_80_20", mode);
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0489_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0489_Beta_Weighted_MA", mode);
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0493_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0493_Adaptive_Rsi", mode);
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0497_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0497_Adjustable_Ma_Alternating_Extremities", mode);
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0509_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0509_Aftershock_Playbook_Stock_Earnings_Drift_Engine", mode);
+	[TestMethod, TestCategory("Shard03"), DataRow(0), DataRow(1)]
+	public async Task S0515_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0515_AI_Volume", mode);
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0517_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0517_Alligator_Ma_Trend_Catcher", mode);
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0527_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0527_Arpeet_Macd", mode);
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1)]
+	public async Task S0536_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0536_State_Aware_MA_Cross", mode);
+	[TestMethod, TestCategory("Shard03"), DataRow(0), DataRow(1)]
+	public async Task S0547_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0547_Bar_Balance", mode);
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1)]
+	public async Task S0552_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0552_BB_RSI", mode);
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0559_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0559_Bedo_Osaimi_Istr", mode);
+	[TestMethod, TestCategory("Shard02"), DataRow(0), DataRow(1)]
+	public async Task S0562_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0562_Berlin_Candles", mode);
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0566_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0566_Bias_Ratio", mode);
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0583_FinalIndependentTechnicalSignalsAndFullHoldings(int mode) => await CheckFinalTechnicalSignals("0583_ZScore_Buy_Sell", mode);
+	private static decimal? [] FinalSma(IReadOnlyList<decimal> values, int length) => FortySma(values.Select(value => (decimal? )value).ToArray(), length);
+	private static decimal? [] FinalSmma(IReadOnlyList<decimal> values, int length)
+	{
+		var result = new decimal? [values.Count];
+		for (var i = length - 1; i < values.Count; i++)
+			result[i] = i == length - 1 ? values.Take(length).Average() : (result[i - 1] * (length - 1) + values[i]) / length;
+		return result;
+	}
+
+	private static decimal? [] FinalShift(decimal? [] values, int shift) => Enumerable.Range(0, values.Length).Select(i => i < shift ? null : values[i - shift]).ToArray();
+	private static (decimal? [] upper, decimal? [] lower) FinalBands(IReadOnlyList<decimal> values, int length, decimal multiplier)
+	{
+		var mean = FinalSma(values, length);
+		var upper = new decimal? [values.Count];
+		var lower = new decimal? [values.Count];
+		for (var i = length - 1; i < values.Count; i++)
+		{
+			var deviation = FortyDeviation(values.Skip(i + 1 - length).Take(length));
+			upper[i] = mean[i] + deviation * multiplier;
+			lower[i] = mean[i] - deviation * multiplier;
+		}
+
+		return (upper, lower);
+	}
+
+	private static (decimal? [] line, decimal? [] signal) FinalMacd(decimal[] prices, int fastLength, int slowLength, int signalLength)
+	{
+		var fast = BatchEma(prices, fastLength);
+		var slow = BatchEma(prices, slowLength);
+		var line = fast.Zip(slow, (a, b) => a - b).ToArray();
+		var signal = new decimal? [prices.Length];
+		var start = Math.Max(fastLength, slowLength) - 1;
+		var formed = BatchEma(line.Skip(start).Select(value => value.Value).ToArray(), signalLength);
+		for (var i = start; i < prices.Length; i++)
+			signal[i] = formed[i - start];
+		return (line, signal);
+	}
+
+	private async Task CheckFinalTechnicalSignals(string key, int mode)
+	{
+		var frame = TimeSpan.FromMinutes(5);
+		var fixture = await CreateFinalArchivedFixture(frame, 7, mode == 1);
+		var bars = fixture.bars;
+		var indexes = bars.Select((bar, index) => (bar.time, index)).ToDictionary(row => row.time, row => row.index);
+		var prices = bars.Select(bar => bar.close).ToArray();
+		var n = bars.Length;
+		var ready = new bool[n];
+		var buy = new bool[n];
+		var sell = new bool[n];
+		var exitLong = new bool[n];
+		var exitShort = new bool[n];
+		var config = new List<(string name, object value)>();
+		var maximumHold = 0;
+		var ignoreOppositeWhileHolding = false;
+		var allSignalCooldown = false;
+		var trailingPercent = 0m;
+		int? separateSideCooldown = null;
+		switch (key[..4])
+		{
+			case "0458":
+			{
+				var length = 20;
+				var width = mode == 0 ? 1.5m : 1m;
+				var swing = 2;
+				config.AddRange([("BbLength", length), ("BbWidth", width), ("SwingLength", swing), ("IsMomentumFilterEnabled", mode == 0), ("MomentumBodyPercent", .5m)]);
+				var bb = FinalBands(prices, length, width);
+				var mean = FinalSma(prices, length);
+				decimal? high = null, low = null, blockLow = null, blockHigh = null;
+				var structure = 0;
+				for (var i = 0; i < n; i++)
+				{
+					if (i >= swing * 2)
+					{
+						var pivot = i - swing;
+						var around = Enumerable.Range(pivot - swing, swing * 2 + 1).Where(j => j != pivot).ToArray();
+						if (around.All(j => bars[pivot].high > bars[j].high))
+							high = bars[pivot].high;
+						if (around.All(j => bars[pivot].low < bars[j].low))
+							low = bars[pivot].low;
+					}
+
+					if (i > 0 && high is not null && prices[i - 1] <= high && prices[i] > high)
+					{
+						structure = 1;
+						var block = bars.Take(i).LastOrDefault(b => b.close < b.open);
+						blockLow = block == default ? null : block.low;
+					}
+					else if (i > 0 && low is not null && prices[i - 1] >= low && prices[i] < low)
+					{
+						structure = -1;
+						var block = bars.Take(i).LastOrDefault(b => b.close > b.open);
+						blockHigh = block == default ? null : block.high;
+					}
+
+					ready[i] = i > 0 && bb.upper[i - 1] is not null;
+					if (!ready[i])
+						continue;
+					var momentum = mode == 1 || bars[i].high > bars[i].low && Math.Abs(prices[i] - bars[i].open) / (bars[i].high - bars[i].low) >= .5m;
+					buy[i] = momentum && structure == 1 && prices[i - 1] <= bb.upper[i - 1] && prices[i] > bb.upper[i];
+					sell[i] = momentum && structure == -1 && prices[i - 1] >= bb.lower[i - 1] && prices[i] < bb.lower[i];
+					exitLong[i] = prices[i] < mean[i] || blockLow is not null && prices[i] < blockLow;
+					exitShort[i] = prices[i] > mean[i] || blockHigh is not null && prices[i] > blockHigh;
+				}
+
+				break;
+			}
+
+			case "0530":
+			{
+				var length = mode == 0 ? 14 : 9;
+				var pivotLength = 3;
+				var wicks = mode == 0;
+				config.AddRange([("LookbackLength", length), ("AtrPercent", 1m), ("PivotLength", pivotLength), ("IsWicksEnabled", wicks)]);
+				var atr = BatchAtr(bars.Select(b => (b.high, b.low, b.close)).ToArray(), length);
+				decimal? resistance = null, support = null;
+				decimal resistanceSlope = 0m, supportSlope = 0m;
+				var resistanceIndex = 0;
+				var supportIndex = 0;
+				var resistanceConfirmed = -1;
+				var supportConfirmed = -1;
+				for (var i = 0; i < n; i++)
+				{
+					var pivot = i - pivotLength;
+					if (pivot >= pivotLength && atr[pivot] is not null)
+					{
+						decimal High(int j) => wicks ? bars[j].high : Math.Max(bars[j].open, prices[j]);
+						decimal Low(int j) => wicks ? bars[j].low : Math.Min(bars[j].open, prices[j]);
+						var around = Enumerable.Range(pivot - pivotLength, pivotLength * 2 + 1).Where(j => j != pivot).ToArray();
+						if (around.All(j => High(pivot) > High(j)))
+						{
+							resistance = High(pivot);
+							resistanceSlope = atr[pivot].Value / length;
+							resistanceIndex = pivot;
+							resistanceConfirmed = i;
+						}
+
+						if (around.All(j => Low(pivot) < Low(j)))
+						{
+							support = Low(pivot);
+							supportSlope = atr[pivot].Value / length;
+							supportIndex = pivot;
+							supportConfirmed = i;
+						}
+					}
+
+					ready[i] = atr[i] is not null;
+					if (i == 0 || !ready[i])
+						continue;
+					buy[i] = resistance is not null && i > resistanceConfirmed && prices[i - 1] <= resistance - resistanceSlope * (i - 1 - resistanceIndex) && prices[i] > resistance - resistanceSlope * (i - resistanceIndex);
+					sell[i] = support is not null && i > supportConfirmed && prices[i - 1] >= support + supportSlope * (i - 1 - supportIndex) && prices[i] < support + supportSlope * (i - supportIndex);
+				}
+
+				break;
+			}
+
+			case "0550":
+			{
+				var length = 20;
+				var deviation = mode == 0 ? 1.5m : .5m;
+				var bayes = 12;
+				config.AddRange([("BbSmaPeriod", length), ("BbStdDevMult", deviation), ("SmaPeriod", 15), ("BayesPeriod", bayes), ("LowerThreshold", 15m), ("IsBwConfirmationEnabled", mode == 1)]);
+				var bb = FinalBands(prices, length, deviation);
+				var basis = FinalSma(prices, length);
+				var sma = FinalSma(prices, 15);
+				var median = bars.Select(b => (b.high + b.low) / 2m).ToArray();
+				var aoFast = FinalSma(median, 5);
+				var aoSlow = FinalSma(median, 34);
+				var ao = aoFast.Zip(aoSlow, (f, s) => f - s).ToArray();
+				var aoMean = FortySma(ao, 5);
+				var ac = ao.Zip(aoMean, (a, m) => a - m).ToArray();
+				var jaw = FinalShift(FinalSmma(median, 13), 8);
+				(decimal up, decimal down, decimal prime)? previous = null;
+				for (var i = length + bayes - 2; i < n; i++)
+				{
+					if (mode == 1 && (ac[i - 1] is null || jaw[i] is null))
+						continue;
+					var above = new decimal[3];
+					var below = new decimal[3];
+					for (var j = i + 1 - bayes; j <= i; j++)
+					{
+						var levels = new[]
+						{
+							bb.upper[j],
+							basis[j],
+							sma[j]
+						};
+						for (var k = 0; k < 3; k++)
+						{
+							if (prices[j] > levels[k])
+								above[k]++;
+							else if (prices[j] < levels[k])
+								below[k]++;
+						}
+					}
+
+					var valid = true;
+					for (var k = 0; k < 3; k++)
+					{
+						var count = above[k] + below[k];
+						if (count == 0m)
+						{
+							valid = false;
+							break;
+						}
+
+						above[k] /= count;
+						below[k] /= count;
+					}
+
+					if (!valid)
+						continue;
+					decimal? Odds(decimal[] values)
+					{
+						var numerator = values.Aggregate(1m, (x, y) => x * y);
+						var denominator = numerator + values.Aggregate(1m, (x, y) => x * (1m - y));
+						return denominator == 0m ? null : numerator / denominator;
+					}
+
+					var up = Odds(above);
+					var down = Odds(below);
+					if (up is null || down is null)
+						continue;
+					var product = up.Value * down.Value;
+					var divisor = product + (1m - up.Value) * (1m - down.Value);
+					var prime = divisor == 0m ? 0m : product / divisor;
+					ready[i] = true;
+					if (previous is not null)
+					{
+						var primeCross = previous.Value.prime <= .15m && prime > .15m;
+						var bull = mode == 0 || ao[i] > ao[i - 1] && ac[i] > ac[i - 1] && prices[i] > jaw[i] && bars[i].open > jaw[i];
+						var bear = mode == 0 || ao[i] < ao[i - 1] && ac[i] < ac[i - 1] && prices[i] < jaw[i] && bars[i].open < jaw[i];
+						buy[i] = bull && (previous.Value.up <= .15m && up > .15m || primeCross && up > down);
+						sell[i] = bear && (previous.Value.down <= .15m && down > .15m || primeCross && down > up);
+					}
+
+					previous = (up.Value, down.Value, prime);
+				}
+
+				break;
+			}
+
+			case "0461":
+			{
+				var fast = BatchEma(prices, 8);
+				var slow = BatchEma(prices, 20);
+				var rsi = BatchRsi(prices, 14);
+				var macd = FinalMacd(prices, 12, 26, 9);
+				config.AddRange([("FastEmaLength", 8), ("SlowEmaLength", 20), ("RsiLength", 14), ("RsiBuyLevel", 40m), ("RsiSellLevel", 60m)]);
+				for (var i = 1; i < n; i++)
+				{
+					ready[i] = fast[i] is not null && slow[i] is not null && rsi[i] is not null && macd.line[i] is not null && macd.signal[i] is not null && macd.line[i - 1] is not null && macd.signal[i - 1] is not null;
+					if (!ready[i])
+						continue;
+					buy[i] = fast[i] > slow[i] && macd.line[i - 1] <= macd.signal[i - 1] && macd.line[i] > macd.signal[i] && rsi[i] > 40m && rsi[i] < 70m;
+					sell[i] = fast[i] < slow[i] && macd.line[i - 1] >= macd.signal[i - 1] && macd.line[i] < macd.signal[i] && rsi[i] < 60m && rsi[i] > 30m;
+				}
+
+				break;
+			}
+
+			case "0466":
+			{
+				var fastLength = mode == 0 ? 8 : 5;
+				var ratio = mode == 0 ? 1.5m : 1.8m;
+				var slowLength = (int)Math.Round(fastLength * ratio, MidpointRounding.AwayFromZero);
+				var fast = FinalSma(prices, fastLength);
+				var slow = FinalSma(prices, slowLength);
+				var bb = FinalBands(prices, 20, 2m);
+				var st = FortySupertrend(bars, 10, _ => 2m);
+				config.AddRange([("FastMaLength", fastLength), ("MaRatio", ratio), ("BbLength", 20), ("BbWidth", 2m), ("SupertrendPeriod", 10), ("SupertrendFactor", 2m)]);
+				for (var i = 1; i < n; i++)
+				{
+					ready[i] = slow[i - 1] is not null && bb.upper[i] is not null && st[i].line is not null;
+					if (!ready[i])
+						continue;
+					buy[i] = fast[i - 1] <= slow[i - 1] && fast[i] > slow[i] && prices[i] > st[i].line;
+					sell[i] = fast[i - 1] >= slow[i - 1] && fast[i] < slow[i] && prices[i] < st[i].line;
+					exitLong[i] = bars[i].high >= bb.upper[i] || !st[i].up;
+					exitShort[i] = bars[i].low <= bb.lower[i] || st[i].up;
+				}
+
+				break;
+			}
+
+			case "0470":
+			{
+				var atrLength = mode == 0 ? 14 : 0;
+				var atr = BatchAtr(bars.Select(b => (b.high, b.low, b.close)).ToArray(), Math.Max(1, atrLength));
+				var average = FortySma(atr, 30);
+				config.AddRange([("AtrPeriod", atrLength), ("MaxTradeDuration", mode == 0 ? 20 : 3), ("IsGreenExitEnabled", mode == 0)]);
+				var red = 0;
+				var green = 0;
+				for (var i = 0; i < n; i++)
+				{
+					red = bars[i].close < bars[i].open ? red + 1 : 0;
+					green = bars[i].close > bars[i].open ? green + 1 : 0;
+					ready[i] = atrLength == 0 || average[i] is not null;
+					if (!ready[i])
+						continue;
+					buy[i] = red >= 3 && (atrLength == 0 || atr[i] > average[i]);
+					exitLong[i] = mode == 0 && green >= 3;
+				}
+
+				maximumHold = mode == 0 ? 20 : 3;
+				break;
+			}
+
+			case "0479":
+			{
+				var p1 = mode == 0 ? 11 : 5;
+				var p2 = mode == 0 ? 12 : 7;
+				var p3 = mode == 0 ? 13 : 9;
+				var st1 = FortySupertrend(bars, p1, _ => 1m);
+				var st2 = FortySupertrend(bars, p2, _ => 2m);
+				var st3 = FortySupertrend(bars, p3, _ => 3m);
+				config.AddRange([("AtrPeriod1", p1), ("AtrPeriod2", p2), ("AtrPeriod3", p3), ("Factor1", 1m), ("Factor2", 2m), ("Factor3", 3m)]);
+				for (var i = 1; i < n; i++)
+				{
+					ready[i] = st1[i - 1].line is not null && st2[i].line is not null && st3[i].line is not null;
+					if (!ready[i])
+						continue;
+					buy[i] = !st1[i - 1].up && st1[i].up && prices[i] > st1[i].line && prices[i] > st2[i].line && prices[i] > st3[i].line;
+					exitLong[i] = prices[i] < st1[i].line && prices[i] < st2[i].line && prices[i] < st3[i].line;
+				}
+
+				break;
+			}
+
+			case "0488":
+			{
+				var fraction = mode == 0 ? .2m : .3m;
+				config.Add(("RangePercent", fraction));
+				for (var i = 0; i < n; i++)
+				{
+					ready[i] = true;
+					var range = bars[i].high - bars[i].low;
+					if (range <= 0m)
+						continue;
+					buy[i] = bars[i].open <= bars[i].low + range * fraction && bars[i].close >= bars[i].high - range * fraction;
+					sell[i] = bars[i].open >= bars[i].high - range * fraction && bars[i].close <= bars[i].low + range * fraction;
+				}
+
+				break;
+			}
+
+			case "0489":
+			{
+				var length = mode == 0 ? 20 : 13;
+				var alpha = mode == 0 ? 3m : .7m;
+				var beta = mode == 0 ? 3m : 2.5m;
+				config.AddRange([("Length", length), ("Alpha", alpha), ("Beta", beta)]);
+				var logs = Enumerable.Range(0, length).Select(j =>
+				{
+					var x = (j + .5d) / length;
+					return ((double)alpha - 1d) * Math.Log(x) + ((double)beta - 1d) * Math.Log(1d - x);
+				}).ToArray();
+				var largest = logs.Max();
+				var weights = logs.Select(v => (decimal)Math.Exp(v - largest)).ToArray();
+				var weightSum = weights.Sum();
+				var ma = new decimal? [n];
+				for (var i = length - 1; i < n; i++)
+					ma[i] = Enumerable.Range(0, length).Sum(j => prices[i - j] * weights[j]) / weightSum;
+				for (var i = length; i < n; i++)
+				{
+					ready[i] = true;
+					buy[i] = prices[i - 1] <= ma[i - 1] && prices[i] > ma[i];
+					sell[i] = prices[i - 1] >= ma[i - 1] && prices[i] < ma[i];
+				}
+
+				break;
+			}
+
+			case "0493":
+			{
+				var length = mode == 0 ? 14 : 9;
+				config.Add(("Length", length));
+				var rsi = BatchRsi(prices, length);
+				var adaptive = new decimal? [n];
+				for (var i = length; i < n; i++)
+				{
+					var coefficient = Math.Abs(rsi[i].Value - 50m) / 50m;
+					adaptive[i] = coefficient * prices[i] + (1m - coefficient) * (i == length ? prices[i] : adaptive[i - 1].Value);
+				}
+
+				for (var i = length + 2; i < n; i++)
+				{
+					ready[i] = true;
+					buy[i] = adaptive[i - 1] <= adaptive[i - 2] && adaptive[i] > adaptive[i - 1];
+					sell[i] = adaptive[i - 1] >= adaptive[i - 2] && adaptive[i] < adaptive[i - 1];
+				}
+
+				break;
+			}
+
+			case "0497":
+			{
+				var length = mode == 0 ? 20 : 14;
+				var mult = mode == 0 ? 2m : 1.5m;
+				config.AddRange([("Length", length), ("Multiplier", mult)]);
+				var bb = FinalBands(prices, length, mult);
+				int? last = null;
+				for (var i = length; i < n; i++)
+				{
+					ready[i] = true;
+					var upper = bars[i - 1].high <= bb.upper[i - 1] && bars[i].high > bb.upper[i];
+					var lower = bars[i - 1].low >= bb.lower[i - 1] && bars[i].low < bb.lower[i];
+					if (upper && last != 1)
+					{
+						buy[i] = true;
+						last = 1;
+					}
+					else if (lower && last != -1)
+					{
+						sell[i] = true;
+						last = -1;
+					}
+				}
+
+				break;
+			}
+
+			case "0509":
+			{
+				var length = 14;
+				var threshold = mode == 0 ? .6m : 1.2m;
+				var adverse = mode == 0 ? .3m : .4m;
+				config.AddRange([("AtrLength", length), ("SurpriseThreshold", threshold), ("AtrMultiplier", adverse)]);
+				var atr = BatchAtr(bars.Select(b => (b.high, b.low, b.close)).ToArray(), length);
+				allSignalCooldown = true;
+				for (var i = length - 1; i < n; i++)
+				{
+					ready[i] = i > 0;
+					var change = prices[i] - prices[i - 1];
+					buy[i] = change > atr[i] * threshold;
+					sell[i] = change < -atr[i] * threshold;
+					exitLong[i] = change < -atr[i] * adverse;
+					exitShort[i] = change > atr[i] * adverse;
+				}
+
+				break;
+			}
+
+			case "0515":
+			{
+				var priceLength = mode == 0 ? 50 : 20;
+				var volumeLength = 20;
+				var multiplier = mode == 0 ? 1.5m : 1.1m;
+				config.AddRange([("PriceEmaLength", priceLength), ("VolumeEmaLength", volumeLength), ("VolumeMultiplier", multiplier), ("ExitBars", 5)]);
+				var trend = BatchEma(prices, priceLength);
+				var volume = BatchEma(bars.Select(b => b.volume).ToArray(), volumeLength);
+				maximumHold = 5;
+				ignoreOppositeWhileHolding = true;
+				for (var i = 0; i < n; i++)
+				{
+					ready[i] = trend[i] is not null && volume[i] is not null;
+					if (!ready[i])
+						continue;
+					var spike = bars[i].volume > volume[i] * multiplier;
+					buy[i] = spike && prices[i] > trend[i] && prices[i] > bars[i].open;
+					sell[i] = spike && prices[i] < trend[i] && prices[i] < bars[i].open;
+				}
+
+				break;
+			}
+
+			case "0517":
+			{
+				config.AddRange([("JawLength", 13), ("TeethLength", 8), ("LipsLength", 5), ("JawShift", 8), ("TeethShift", 5), ("LipsShift", 3), ("TrendlineLength", mode == 0 ? 50 : 35)]);
+				var median = bars.Select(b => (b.high + b.low) / 2m).ToArray();
+				var jaw = FinalShift(FinalSmma(median, 13), 8);
+				var teeth = FinalShift(FinalSmma(median, 8), 5);
+				var lips = FinalShift(FinalSmma(median, 5), 3);
+				var trend = BatchEma(prices, mode == 0 ? 50 : 35);
+				for (var i = 0; i < n; i++)
+				{
+					ready[i] = jaw[i] is not null && teeth[i] is not null && lips[i] is not null && trend[i] is not null;
+					if (!ready[i])
+						continue;
+					var up = lips[i] > teeth[i] && teeth[i] > jaw[i];
+					var down = lips[i] < teeth[i] && teeth[i] < jaw[i];
+					buy[i] = up && prices[i] > trend[i];
+					sell[i] = down && prices[i] < trend[i];
+					exitLong[i] = down;
+					exitShort[i] = up;
+				}
+
+				break;
+			}
+
+			case "0527":
+			{
+				var fast = mode == 0 ? 12 : 8;
+				var slow = mode == 0 ? 26 : 20;
+				var signal = mode == 0 ? 9 : 5;
+				config.AddRange([("FastLength", fast), ("SlowLength", slow), ("SignalLength", signal)]);
+				var macd = FinalMacd(prices, fast, slow, signal);
+				for (var i = 1; i < n; i++)
+				{
+					ready[i] = macd.signal[i - 1] is not null;
+					if (!ready[i])
+						continue;
+					buy[i] = macd.line[i - 1] <= macd.signal[i - 1] && macd.line[i] > macd.signal[i] && macd.line[i] < 0m;
+					sell[i] = macd.line[i - 1] >= macd.signal[i - 1] && macd.line[i] < macd.signal[i] && macd.line[i] > 0m;
+				}
+
+				break;
+			}
+
+			case "0536":
+			{
+				var basisLength = mode == 0 ? 40 : 25;
+				config.AddRange([("BaseLength", basisLength), ("FastLength", 5), ("SlowLength", 12), ("RetraceFastLength", 3), ("RetraceSlowLength", 8), ("CounterFastLength", 7), ("CounterSlowLength", 15), ("BearFastLength", 9), ("BearSlowLength", 20)]);
+				config.Add(("SlopeLookback", 5));
+				var basis = BatchEma(prices, basisLength);
+				var pairs = new[]
+				{
+					(5, 12),
+					(3, 8),
+					(7, 15),
+					(9, 20)
+				}.Select(p => (fast: BatchEma(prices, p.Item1), slow: BatchEma(prices, p.Item2))).ToArray();
+				var regimes = new HashSet<int>();
+				for (var i = 5; i < n; i++)
+				{
+					if (basis[i - 5] is null)
+						continue;
+					var rising = basis[i] > basis[i - 5];
+					var above = prices[i] >= basis[i];
+					var regime = rising ? (above ? 0 : 1) : (above ? 2 : 3);
+					var pair = pairs[regime];
+					ready[i] = pair.fast[i - 1] is not null && pair.slow[i - 1] is not null;
+					if (!ready[i])
+						continue;
+					regimes.Add(regime);
+					buy[i] = pair.fast[i - 1] <= pair.slow[i - 1] && pair.fast[i] > pair.slow[i];
+					exitLong[i] = pair.fast[i - 1] >= pair.slow[i - 1] && pair.fast[i] < pair.slow[i];
+				}
+
+				IsTrue(regimes.Count == 4, "Every configured EMA regime must occur in the archived profile.");
+				break;
+			}
+
+			case "0547":
+			{
+				var length = mode == 0 ? 20 : 8;
+				config.Add(("BalanceLength", length));
+				var balance = bars.Select(b => b.high == b.low ? 0m : (b.close - b.open) / (b.high - b.low)).ToArray();
+				var average = FinalSma(balance, length);
+				for (var i = length - 1; i < n; i++)
+				{
+					ready[i] = true;
+					buy[i] = balance[i] > 0m && average[i] > 0m;
+					sell[i] = balance[i] < 0m && average[i] < 0m;
+				}
+
+				break;
+			}
+
+			case "0552":
+			{
+				var bb = FinalBands(prices, 20, mode == 0 ? 1.5m : 1m);
+				var rsi = BatchRsi(prices, 13);
+				config.AddRange([("BbPeriod", 20), ("BbDeviation", mode == 0 ? 1.5m : 1m), ("RsiPeriod", 13), ("RsiBuyLevel", 48m), ("RsiExitLevel", 52m), ("TrailingStep", mode == 0 ? 2m : .5m)]);
+				trailingPercent = mode == 0 ? 2m : .5m;
+				for (var i = 0; i < n; i++)
+				{
+					ready[i] = bb.lower[i] is not null && rsi[i] is not null;
+					if (!ready[i])
+						continue;
+					buy[i] = prices[i] < bb.lower[i] && rsi[i] < 48m;
+					exitLong[i] = rsi[i] > 52m;
+				}
+
+				break;
+			}
+
+			case "0559":
+			{
+				var length = mode == 0 ? 20 : 12;
+				config.Add(("MaLength", length));
+				var close = FinalSma(prices, length);
+				var open = FinalSma(bars.Select(b => b.open).ToArray(), length);
+				for (var i = length; i < n; i++)
+				{
+					ready[i] = true;
+					buy[i] = close[i - 1] <= open[i - 1] && close[i] > open[i];
+					sell[i] = close[i - 1] >= open[i - 1] && close[i] < open[i];
+				}
+
+				break;
+			}
+
+			case "0562":
+			{
+				var smoothing = mode == 0 ? 1 : 3;
+				var period = mode == 0 ? 26 : 15;
+				config.AddRange([("Smoothing", smoothing), ("BaselinePeriod", period)]);
+				var opens = new decimal[n];
+				var closes = new decimal[n];
+				for (var i = 0; i < n; i++)
+				{
+					opens[i] = i == 0 ? (bars[i].open + prices[i]) / 2m : (opens[i - 1] + closes[i - 1]) / 2m;
+					closes[i] = (bars[i].open + bars[i].high + bars[i].low + prices[i]) / 4m;
+				}
+
+				var berlinOpen = BatchEma(opens, smoothing);
+				var berlinClose = BatchEma(closes, smoothing);
+				for (var i = period - 1; i < n; i++)
+				{
+					ready[i] = berlinOpen[i] is not null && berlinClose[i] is not null;
+					if (!ready[i])
+						continue;
+					var range = bars.Skip(i + 1 - period).Take(period).ToArray();
+					var middle = (range.Max(b => b.high) + range.Min(b => b.low)) / 2m;
+					buy[i] = berlinClose[i] > berlinOpen[i] && berlinClose[i] > middle;
+					sell[i] = berlinClose[i] < berlinOpen[i] && berlinClose[i] < middle;
+				}
+
+				break;
+			}
+
+			case "0566":
+			{
+				var length = mode == 0 ? 20 : 35;
+				var threshold = mode == 0 ? .001m : .002m;
+				config.AddRange([("MaPeriod", length), ("BiasThreshold", threshold)]);
+				var ema = BatchEma(prices, length);
+				var sma = FinalSma(prices, length);
+				for (var i = length - 1; i < n; i++)
+				{
+					ready[i] = true;
+					buy[i] = prices[i] / ema[i] >= 1m + threshold;
+					sell[i] = prices[i] / sma[i] <= 1m - threshold;
+				}
+
+				break;
+			}
+
+			case "0583":
+			{
+				var length = mode == 0 ? 20 : 35;
+				var threshold = mode == 0 ? 1.5m : 1.9m;
+				config.AddRange([("RollingWindow", length), ("ZThreshold", threshold), ("CoolDown", mode == 0 ? 0 : 5)]);
+				separateSideCooldown = mode == 0 ? 0 : 5;
+				var mean = FinalSma(prices, length);
+				for (var i = length - 1; i < n; i++)
+				{
+					ready[i] = true;
+					var deviation = FortyDeviation(prices.Skip(i + 1 - length).Take(length));
+					if (deviation == 0m)
+						continue;
+					var z = (prices[i] - mean[i]) / deviation;
+					buy[i] = z < -threshold;
+					sell[i] = z > threshold;
+				}
+
+				break;
+			}
+
+			default:
+				throw new InvalidOperationException(key);
+		}
+
+		var cooldown = 0;
+		var cooldownBars = mode == 0 ? 0 : 3;
+		var entryIndex = -1;
+		var lastBuy = -100000;
+		var lastSell = -100000;
+		var peak = 0m;
+		var entries = 0;
+		var exits = 0;
+		await VerifyBatchTargets(key, fixture.data, (s, _) =>
+		{
+			s.Volume = mode == 0 ? .007m : .7m;
+			SetParam(s, "CandleType", frame.TimeFrame());
+			if (s.Parameters.ContainsKey("CooldownBars"))
+				SetParam(s, "CooldownBars", cooldownBars);
+			else
+				cooldownBars = 0;
+			foreach (var(name, value)in config)
+				SetParam(s, name, value);
+		}, (s, candle) =>
+		{
+			IsTrue(indexes.TryGetValue(candle.OpenTime, out var i), "The oracle uses the exact archived candle sequence, including gaps.");
+			AreEqual(prices[i], candle.ClosePrice);
+			if (!ready[i])
+				return (false, null);
+			if (cooldown > 0)
+				cooldown--;
+			if (allSignalCooldown && cooldown > 0)
+				return (true, null);
+			var isBuy = buy[i] && (separateSideCooldown is null || i - lastBuy >= separateSideCooldown);
+			var isSell = sell[i] && (separateSideCooldown is null || i - lastSell >= separateSideCooldown);
+			var position = s.Position;
+			if (position > 0m)
+				peak = Math.Max(peak, prices[i]);
+			var expired = maximumHold > 0 && entryIndex >= 0 && i - entryIndex >= maximumHold;
+			var stopLong = trailingPercent > 0m && position > 0m && prices[i] <= peak * (1m - trailingPercent / 100m);
+			decimal? target = null;
+			if (position > 0m && (exitLong[i] || expired || stopLong || !ignoreOppositeWhileHolding && isSell))
+				target = 0m;
+			if (position < 0m && (exitShort[i] || expired || !ignoreOppositeWhileHolding && isBuy))
+				target = 0m;
+			if (cooldown == 0 && (!ignoreOppositeWhileHolding || position == 0m))
+			{
+				if (isBuy && position <= 0m)
+					target = s.Volume;
+				else if (isSell && position >= 0m)
+					target = -s.Volume;
+			}
+
+			if (target is decimal next && next != position)
+			{
+				if (position != 0m)
+					exits++;
+				if (next != 0m)
+				{
+					entries++;
+					entryIndex = i;
+					peak = prices[i];
+					if (next > 0m)
+						lastBuy = i;
+					else
+						lastSell = i;
+				}
+
+				cooldown = cooldownBars;
+			}
+
+			return (true, target);
+		});
+		IsTrue(entries > 0 && exits > 0, "The archived profile must execute entries and full exits or reversals from independently calculated signals.");
+	}
+
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0457_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0457_Averaging_Down", [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("EmaLength", 50), ("AtrLength", 14), ("AtrMultiplier", 2m), ("TpPercent", 2m), ("CooldownBars", 10), ("BaseDeviationPercent", 1m), ("StepScale", 1.5m), ("DcaSizeMultiplier", 2m), ("MaxDcaLevels", 3)]);
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0458_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0458_Smc_Bb_Breakout", [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("BbLength", 34), ("BbWidth", 2m), ("MomentumBodyPercent", 0.5m), ("CooldownBars", 10), ("SwingLength", 2), ("IsMomentumFilterEnabled", true)]);
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0461_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0461_Ema_Macd_Rsi", [("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("FastEmaLength", 50), ("SlowEmaLength", 200), ("RsiLength", 14), ("RsiBuyLevel", 45m), ("RsiSellLevel", 55m), ("CooldownBars", 10)]);
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0465_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0465_200_SMA_Buffer", [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("SmaLength", 200), ("EntryPercent", 5m), ("ExitPercent", 3m), ("CooldownBars", 10)]);
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0466_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0466_MA_BB_Supertrend", [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("FastMaLength", 89), ("BbLength", 30), ("SupertrendPeriod", 20), ("SupertrendFactor", 4m), ("CooldownBars", 10), ("MaRatio", 1.08m), ("BbWidth", 3m)]);
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0467_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0467_2Mars_Okx", [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("BasisLength", 30), ("SignalLength", 20), ("SupertrendPeriod", 20), ("SupertrendMultiplier", 4m), ("BbLength", 30), ("BbWidth", 3m), ("CooldownBars", 10), ("AtrLength", 14), ("StopAtrMultiplier", 1.5m)]);
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0469_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0469_Three_Down_Three_Up", [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("BuyTrigger", 3), ("SellTrigger", 3), ("EmaLength", 200), ("CooldownBars", 12), ("IsEmaFilterEnabled", true)]);
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0470_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0470_Three_Red_Green_Volatility", [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("MaxTradeDuration", 20), ("AtrPeriod", 14), ("CooldownBars", 12), ("IsGreenExitEnabled", true)]);
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0473_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0473_Rsi_30_70", [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("RsiLength", 14), ("RsiOverbought", 70), ("RsiOversold", 30), ("CooldownBars", 10)]);
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0474_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0474_30_Minute_Candle", [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("CloseBefore", TimeSpan.FromMinutes(1))]);
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0479_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0479_3x_Supertrend", [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("AtrPeriod1", 11), ("Factor1", 1m), ("AtrPeriod2", 12), ("Factor2", 2m), ("AtrPeriod3", 13), ("Factor3", 3m), ("CooldownBars", 10)]);
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0488_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0488_80_20", [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("RangePercent", 0.2m), ("CooldownBars", 10)]);
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0489_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0489_Beta_Weighted_MA", [("Length", 50), ("Alpha", 3m), ("Beta", 3m), ("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("CooldownBars", 10)]);
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0493_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0493_Adaptive_Rsi", [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("Length", 14), ("CooldownBars", 15)]);
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0497_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0497_Adjustable_Ma_Alternating_Extremities", [("Length", 50), ("Multiplier", 2m), ("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("CooldownBars", 10)]);
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0499_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0499_Advanced_Ema_Cross", [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("EmaShortLength", 8), ("EmaLongLength", 20), ("AdxPeriod", 14), ("AdxHighLevel", 20m), ("CooldownBars", 10), ("AtrLength", 14), ("SupertrendLength", 10), ("SupertrendMultiplier", 3m), ("RegimeEmaLength", 50), ("BullAtrThreshold", 0.1m), ("BearAtrThreshold", 0.2m), ("MinimumHoldBars", 3), ("BullStopPercent", 1m), ("BullTakePercent", 2m), ("BearStopPercent", 2m), ("BearTakePercent", 3m)]);
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0501_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0501_Advanced_Multi_Seasonality", [("CandleType", TimeSpan.FromDays(1).TimeFrame()), ("Periods", Array.Empty<string>())]);
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0503_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0503_Advanced_Position_Management", [("FastLength", 10), ("SlowLength", 20), ("TakeProfitPercent", 3m), ("StopLossPercent", 2m), ("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("CooldownBars", 10), ("TakeProfit2Percent", 6m), ("TakeProfit3Percent", 9m), ("FirstExitFraction", 0.3333333333333333333333333333m), ("SecondExitFraction", 0.3333333333333333333333333333m), ("TrailingPercent", 0m)]);
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0509_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0509_Aftershock_Playbook_Stock_Earnings_Drift_Engine", [("AtrMultiplier", 1.0m), ("AtrLength", 14), ("SurpriseThreshold", 1.0m), ("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("CooldownBars", 10)]);
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0515_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0515_AI_Volume", [("CandleType", TimeSpan.FromMinutes(1).TimeFrame()), ("PriceEmaLength", 50), ("VolumeEmaLength", 20), ("VolumeMultiplier", 2m), ("ExitBars", 5), ("CooldownBars", 15)]);
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0517_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0517_Alligator_Ma_Trend_Catcher", [("JawLength", 13), ("TeethLength", 8), ("LipsLength", 5), ("TrendlineLength", 200), ("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("CooldownBars", 30), ("JawShift", 8), ("TeethShift", 5), ("LipsShift", 3)]);
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0519_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0519_ALMA_Optimized", [("AlmaLength", 9), ("EmaLength", 72), ("CooldownBars", 7), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("FastEmaLength", 20), ("AtrLength", 14), ("AdxLength", 10), ("RsiLength", 14), ("BbLength", 20), ("BbMultiplier", 3m), ("MinimumAtr", 0.005m), ("AdxLevel", 30m), ("StopAtrMultiplier", 5m), ("TakeAtrMultiplier", 4m), ("ExitBars", 0)]);
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0520_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0520_Altcoin_Index_Correlation", [("FastEmaLength", 47), ("SlowEmaLength", 50), ("IndexFastEmaLength", 47), ("IndexSlowEmaLength", 50), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("IsIndexReferenceSkipped", false), ("IsInverseSignal", false), ("IndexSecurity", (Security)null)]);
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0521_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0521_Anands", [("CooldownBars", 10), ("CandleType", TimeSpan.FromMinutes(15).TimeFrame()), ("IsBreakoutStopEnabled", false)]);
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0524_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0524_Ao_Ac_Trading_Zones", [("EmaLength", 50), ("CooldownBars", 350), ("CandleType", TimeSpan.FromMinutes(1).TimeFrame()), ("TeethLength", 8), ("TeethShift", 5), ("AoFastLength", 5), ("AoSlowLength", 34), ("AcLength", 5), ("FractalLength", 2), ("MaxPyramids", 5)]);
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0527_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0527_Arpeet_Macd", [("CandleType", TimeSpan.FromMinutes(1).TimeFrame()), ("FastLength", 12), ("SlowLength", 26), ("SignalLength", 9), ("CooldownBars", 350)]);
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0528_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0528_Arpit_Bollinger_Band", [("CandleType", TimeSpan.FromMinutes(1).TimeFrame()), ("BollingerLength", 20), ("BollingerMultiplier", 1.5m), ("CooldownBars", 350), ("StopBufferPercent", 5m), ("RewardRatio", 2m)]);
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0530_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0530_ATR_Based_Trendlines", [("CandleType", TimeSpan.FromMinutes(1).TimeFrame()), ("LookbackLength", 30), ("AtrPercent", 1m), ("CooldownBars", 350), ("IsWicksEnabled", true), ("PivotLength", 3)]);
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0535_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0535_Auto_Fibo_Gann_Fan_Retracements", [("CandleType", TimeSpan.FromMinutes(1).TimeFrame()), ("ChannelLength", 20)]);
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0536_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0536_State_Aware_MA_Cross", [("CandleType", TimeSpan.FromMinutes(1).TimeFrame()), ("FastLength", 15), ("SlowLength", 45), ("CooldownBars", 350), ("BaseLength", 100), ("RetraceFastLength", 10), ("RetraceSlowLength", 30), ("CounterFastLength", 20), ("CounterSlowLength", 60), ("BearFastLength", 30), ("BearSlowLength", 90), ("SlopeLookback", 5)]);
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0545_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0545_Backward_Number_of_Bars", [("CandleType", TimeSpan.FromMinutes(1).TimeFrame()), ("BarCount", 50), ("AnchorTime", DateTime.MinValue)]);
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0547_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0547_Bar_Balance", [("CooldownBars", 350), ("CandleType", TimeSpan.FromMinutes(1).TimeFrame()), ("BalanceLength", 20)]);
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0549_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0549_Baseline2", [("FastEmaLength", 9), ("SlowEmaLength", 21), ("RsiLength", 14), ("CooldownBars", 350), ("CandleType", TimeSpan.FromMinutes(1).TimeFrame()), ("SupportLength", 20), ("VolumeLength", 20), ("AdxLength", 14), ("AtrLength", 14), ("StopAtrMultiplier", 1.5m), ("TakeAtrMultiplier", 3m)]);
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0550_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0550_Bayesian_Bbsma_Oscillator", [("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("BbSmaPeriod", 20), ("BbStdDevMult", 2.5m), ("AoFast", 5), ("AoSlow", 34), ("AcFast", 5), ("SmaPeriod", 20), ("BayesPeriod", 20), ("LowerThreshold", 15m), ("JawLength", 13), ("IsBwConfirmationEnabled", false)]);
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0552_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0552_BB_RSI", [("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("BbPeriod", 20), ("BbDeviation", 1.5m), ("RsiPeriod", 13), ("RsiBuyLevel", 48m), ("RsiExitLevel", 52m), ("TrailingStep", 2m)]);
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0553_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0553_BB_Breakout_Momentum_Squeeze", [("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("BbLength", 14), ("BbMultiplier", 1.0m), ("Threshold", 50m), ("SqueezeLength", 20), ("SqueezeBbMultiplier", 2.0m), ("KcMultiplier", 2.0m), ("AtrLength", 30), ("AtrMultiplier", 1.4m), ("RrRatio", 1.5m)]);
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0559_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0559_Bedo_Osaimi_Istr", [("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("MaLength", 20)]);
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0562_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0562_Berlin_Candles", [("Smoothing", 1), ("BaselinePeriod", 26), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())]);
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0564_CalendarDca_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0564_Best_Dollar_Cost_Average", [("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("AmountPerPeriod", 100m), ("Interval", "Weekly"), ("StartDate", new DateTime(2018, 1, 1, 0, 0, 0, DateTimeKind.Utc)), ("EndDate", new DateTime(2020, 1, 28, 0, 0, 0, DateTimeKind.Utc))]);
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0564_ChopReversal_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0564_Btc_Chop_Reversal", [("EmaPeriod", 23), ("AtrLength", 55), ("AtrMultiplier", 4.4m), ("RsiLength", 9), ("RsiOverbought", 68), ("RsiOversold", 28), ("MacdFast", 14), ("MacdSlow", 44), ("MacdSignal", 3), ("TakeProfitPercent", 0.75m), ("StopLossPercent", 0.4m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("VolumeLength", 16), ("SellSpikeMultiplier", 1.5m)]);
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0566_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0566_Bias_Ratio", [("CandleType", TimeSpan.FromMinutes(1).TimeFrame()), ("MaPeriod", 200), ("BiasThreshold", 0.025m)]);
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0570_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0570_Btc_Trading_Robot", [("StopLossPercent", 3m), ("TakeProfitPercent", 5m), ("CandleType", TimeSpan.FromMinutes(1).TimeFrame()), ("BarsN", 20), ("TrailingPercent", 2m), ("StartHour", 0), ("EndHour", 24)]);
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0574_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0574_Bitcoin_Exponential_Profit", [("FastLength", 9), ("SlowLength", 21), ("CandleType", TimeSpan.FromMinutes(1).TimeFrame()), ("RiskPercent", 1m), ("RewardMultiplier", 2m), ("TrailingPercent", 0.5m)]);
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0583_FinalDeclaredDefaultsCloneAndNativeInputs() => await CheckFinalDeclaredContract("0583_ZScore_Buy_Sell", [("CandleType", TimeSpan.FromMinutes(1).TimeFrame()), ("RollingWindow", 80), ("ZThreshold", 2.8m), ("CoolDown", 5)]);
+	private async Task CheckFinalDeclaredContract(string key, (string name, object value)[] expected)
+	{
+		var strategy = await CompileContractStrategy(key);
+		foreach (var(name, value)in expected)
+		{
+			IsTrue(strategy.Parameters.ContainsKey(name), $"{key}: required parameter {name} is absent.");
+			var actual = strategy.Parameters[name].Value;
+			if (value is decimal number)
+				AreEqual(number, Convert.ToDecimal(actual, CultureInfo.InvariantCulture), $"{key}.{name} default");
+			else if (value is Array values)
+				IsTrue(values.Cast<object>().SequenceEqual(((IEnumerable)actual).Cast<object>()), $"{key}.{name} default");
+			else
+				AreEqual(value, actual, $"{key}.{name} default");
+		}
+
+		var primary = new Security
+		{
+			Id = "PRIMARY@BNBFT",
+			PriceStep = .01m,
+			VolumeStep = .001m,
+			MinVolume = .001m,
+			MaxVolume = 1000m
+		};
+		var secondary = new Security
+		{
+			Id = "INDEX@BNBFT",
+			PriceStep = .1m,
+			VolumeStep = .1m,
+			MinVolume = .1m,
+			MaxVolume = 1000000m
+		};
+		strategy.Security = primary;
+		if (key.StartsWith("0520"))
+			SetParam(strategy, "IndexSecurity", secondary);
+		if (key.StartsWith("0501"))
+			SetParam(strategy, "Periods", new[] { "03-01|3|Buy", "09-01|5|Sell" });
+		foreach (var(name, value)in expected)
+			if (value is decimal number)
+			{
+				IsTrue(strategy.Parameters[name].Value is decimal or double, $"{key}.{name} must support fractional settings.");
+				SetParam(strategy, name, number + .125m);
+				AreEqual(number + .125m, Convert.ToDecimal(strategy.Parameters[name].Value, CultureInfo.InvariantCulture));
+			}
+
+		var clone = (Strategy)await strategy.CloneAsync(CancellationToken);
+		clone.Security = primary;
+		foreach (var candidate in new[]
+		{
+			strategy,
+			clone
+		}
+
+		)
+		{
+			foreach (var(name, value)in expected)
+			{
+				var original = strategy.Parameters[name].Value;
+				var copied = candidate.Parameters[name].Value;
+				if (value is decimal)
+					AreEqual(Convert.ToDecimal(original), Convert.ToDecimal(copied), $"{key}.{name} clone");
+				else if (value is Array)
+					IsTrue(((IEnumerable)original).Cast<object>().SequenceEqual(((IEnumerable)copied).Cast<object>()), $"{key}.{name} clone");
+				else if (value is not null && value is not Security)
+					AreEqual(original, copied, $"{key}.{name} clone");
+			}
+
+			var inputs = candidate.GetWorkingSecurities().ToArray();
+			var frame = (DataType)strategy.Parameters["CandleType"].Value;
+			AreEqual(key.StartsWith("0520") || key.StartsWith("0474") ? 2 : 1, inputs.Length, "Native working inputs must enumerate every actual price stream.");
+			AreEqual(inputs.Length, inputs.Select(input => (input.sec.Id, input.dt)).Distinct().Count());
+			IsTrue(inputs.Any(input => input.sec.Id == primary.Id && Equals(input.dt, frame)));
+			if (key.StartsWith("0520"))
+				IsTrue(inputs.Any(input => input.sec.Id == secondary.Id && Equals(input.dt, frame)));
+			else if (key.StartsWith("0474"))
+				IsTrue(inputs.Any(input => input.sec.Id == primary.Id && Equals(input.dt, TimeSpan.FromMinutes(1).TimeFrame())));
+			else
+				IsTrue(inputs.All(input => input.sec.Id == primary.Id && Equals(input.dt, frame)));
+		}
+	}
+
+	private async Task<(ReplayMarketData data, (DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume)[] bars)> CreateFinalArchivedFixture(TimeSpan frame, int days, bool useTon)
+	{
+		var fixture = await CreateNextArchivedFixture(frame, days, useTon);
+		var last = fixture.bars[^1];
+		var boundary = last.time.Add(frame);
+		var replay = fixture.data with
+		{
+			To = boundary.AddMinutes(2)
+		};
+		var quotes = new[]
+		{
+			boundary.AddSeconds(1),
+			boundary.AddMinutes(1)
+		}.Select(time => new Level1ChangeMessage { SecurityId = replay.Primary.ToSecurityId(), ServerTime = time, LocalTime = time, Changes = { [Level1Fields.BestBidPrice] = last.close, [Level1Fields.BestAskPrice] = last.close + .01m, [Level1Fields.BestBidVolume] = 1000m, [Level1Fields.BestAskVolume] = 1000m, }, });
+		// Settlement quotes retain the last archived close and leave every signal candle intact.
+		await SaveContractCandlesWithQuotes(replay, frame, fixture.bars, quotes);
+		return (replay, fixture.bars);
+	}
+
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0465_IndependentFinalLongOnlySignalsFillCompletePositions(int mode) => await CheckFinalLongOnlySignals("0465_200_SMA_Buffer", mode);
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0469_IndependentFinalLongOnlySignalsFillCompletePositions(int mode) => await CheckFinalLongOnlySignals("0469_Three_Down_Three_Up", mode);
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0473_IndependentFinalLongOnlySignalsFillCompletePositions(int mode) => await CheckFinalLongOnlySignals("0473_Rsi_30_70", mode);
+	private async Task CheckFinalLongOnlySignals(string key, int mode)
+	{
+		var frame = TimeSpan.FromMinutes(5);
+		var fixture = await CreateFinalArchivedFixture(frame, 7, mode == 1);
+		var bars = fixture.bars;
+		var indexes = bars.Select((bar, index) => (bar.time, index)).ToDictionary(row => row.time, row => row.index);
+		var prices = bars.Select(b => b.close).ToArray();
+		var length = key.StartsWith("0473") ? mode == 0 ? 14 : 7 : mode == 0 ? 20 : 35;
+		var average = key.StartsWith("0465") ? FortySma(prices.Select(p => (decimal? )p).ToArray(), length) : BatchEma(prices, length);
+		var rsi = BatchRsi(prices, length);
+		var entryPercent = mode == 0 ? .05m : .2m;
+		var exitPercent = mode == 0 ? .05m : .1m;
+		var oversold = mode == 0 ? 35 : 42;
+		var overbought = mode == 0 ? 65 : 58;
+		var down = 0;
+		var up = 0;
+		var entries = 0;
+		var exits = 0;
+		await VerifyBatchTargets(key, fixture.data, (s, _) =>
+		{
+			s.Volume = mode == 0 ? .007m : .7m;
+			SetParam(s, "CandleType", frame.TimeFrame());
+			SetParam(s, "CooldownBars", 0);
+			if (key.StartsWith("0465"))
+			{
+				SetParam(s, "SmaLength", length);
+				SetParam(s, "EntryPercent", entryPercent);
+				SetParam(s, "ExitPercent", exitPercent);
+			}
+			else if (key.StartsWith("0469"))
+			{
+				SetParam(s, "EmaLength", length);
+				SetParam(s, "BuyTrigger", 3);
+				SetParam(s, "SellTrigger", 3);
+			}
+			else
+			{
+				SetParam(s, "RsiLength", length);
+				SetParam(s, "RsiOversold", oversold);
+				SetParam(s, "RsiOverbought", overbought);
+			}
+		}, (s, candle) =>
+		{
+			IsTrue(indexes.TryGetValue(candle.OpenTime, out var i), "Every observed candle must exist in the archived fixture.");
+			AreEqual(bars[i].time, candle.OpenTime);
+			AreEqual(prices[i], candle.ClosePrice);
+			if (i > 0)
+			{
+				down = prices[i] < prices[i - 1] ? down + 1 : 0;
+				up = prices[i] > prices[i - 1] ? up + 1 : 0;
+			}
+
+			var value = key.StartsWith("0473") ? rsi[i] : average[i];
+			if (value is null)
+				return (false, null);
+			var enter = key.StartsWith("0465") ? prices[i] > value * (1m + entryPercent / 100m) : key.StartsWith("0469") ? down >= 3 && prices[i] > value : value < oversold;
+			var exit = key.StartsWith("0465") ? prices[i] < value * (1m - exitPercent / 100m) : key.StartsWith("0469") ? up >= 3 : value > overbought;
+			if (s.Position > 0m && exit)
+			{
+				exits++;
+				return (true, 0m);
+			}
+
+			if (s.Position == 0m && enter)
+			{
+				entries++;
+				return (true, s.Volume);
+			}
+
+			return (true, null);
+		});
+		IsTrue(entries > 0 && exits > 0, "Both the independently signalled long entry and full liquidation must execute.");
+	}
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0390_ZeroResearchExpenditureIsAValidPublishedRankingValue() => await CheckRemainingPortfolio("0390_RDExpenditures", 3);
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0395_ZeroShortInterestIsAValidPublishedRankingValue() => await CheckRemainingPortfolio("0395_Short_Interest_Effect", 3);
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0403_AnObservedCarrySignChangeReversesBeforeTheNextMonth() => await CheckRemainingCurve("0403_Term_Structure_Commodities", 2);
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0375_CalendarTargetsSurviveBoundedNativeOrderExecutions() => await CheckRemainingCalendar("0375_January_Barometer", 2);
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0384_CalendarTargetsSurviveBoundedNativeOrderExecutions() => await CheckRemainingCalendar("0384_Option_Expiration_Week", 2);
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0363_BoundedNativeOrdersReconcileAllPartialAllocations() => await CheckRemainingPortfolio("0363_Currency_Momentum_Factor", 2);
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0381_BoundedNativeOrdersReconcileAllPartialAllocations() => await CheckRemainingPortfolio("0381_Momentum_Style_Rotation", 2);
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0390_BoundedNativeOrdersReconcileAllPartialAllocations() => await CheckRemainingPortfolio("0390_RDExpenditures", 2);
+	[TestMethod, TestCategory("Shard04"), DataRow(0), DataRow(1), DataRow(2), DataRow(3)]
+	public async Task S0364_InvalidFutureAndStalePublicationsCannotManufactureSignals(int mode) => await CheckRemainingPublishedInputGuard("0364_Currency_PPPValue", mode);
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1), DataRow(2), DataRow(3)]
+	public async Task S0367_InvalidFutureAndStalePublicationsCannotManufactureSignals(int mode) => await CheckRemainingPublishedInputGuard("0367_Earnings_Announcement_Premium", mode);
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1), DataRow(2), DataRow(3)]
+	public async Task S0368_InvalidFutureAndStalePublicationsCannotManufactureSignals(int mode) => await CheckRemainingPublishedInputGuard("0368_Earnings_Announcement_Reversal", mode);
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1), DataRow(2), DataRow(3)]
+	public async Task S0369_InvalidFutureAndStalePublicationsCannotManufactureSignals(int mode) => await CheckRemainingPublishedInputGuard("0369_Earnings_Announcements_With_Buybacks", mode);
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1), DataRow(2), DataRow(3)]
+	public async Task S0385_InvalidFutureAndStalePublicationsCannotManufactureSignals(int mode) => await CheckRemainingPublishedInputGuard("0385_Overnight_Sentiment_Anomaly", mode);
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1), DataRow(2), DataRow(3)]
+	public async Task S0390_InvalidFutureAndStalePublicationsCannotManufactureSignals(int mode) => await CheckRemainingPublishedInputGuard("0390_RDExpenditures", mode);
+	[TestMethod, TestCategory("Shard03"), DataRow(0), DataRow(1), DataRow(2), DataRow(3)]
+	public async Task S0395_InvalidFutureAndStalePublicationsCannotManufactureSignals(int mode) => await CheckRemainingPublishedInputGuard("0395_Short_Interest_Effect", mode);
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1), DataRow(2), DataRow(3)]
+	public async Task S0399_InvalidFutureAndStalePublicationsCannotManufactureSignals(int mode) => await CheckRemainingPublishedInputGuard("0399_Small_Cap_Premium", mode);
+	private async Task CheckRemainingPublishedInputGuard(string key, int mode)
+	{
+		var fixture = await CreateRemainingCalendarBasket(50, 0);
+		var data = fixture.data;
+		var strategy = await CompileContractStrategy(key);
+		var earnings = key.StartsWith("0367") || key.StartsWith("0368") || key.StartsWith("0369");
+		var parameter = earnings ? "EarningsCalendarFile" : key.StartsWith("0385") ? "SignalHistoryFile" : key.StartsWith("0364") ? "PppHistoryFile" : "FactorHistoryFile";
+		var fields = key[..4] switch
+		{
+			"0364" => "PppValue",
+			"0390" => "ResearchExpense,MarketCapitalization",
+			"0395" => "SharesShort,AverageDailyVolume",
+			"0399" => "MarketCapitalization",
+			"0385" => "Sentiment",
+			_ => "EventDate,BuybackActive"
+		};
+		var values = earnings ? data.From.AddDays(mode == 3 ? -5 : 10).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ",1" : key.StartsWith("0385") ? ".8" : key.StartsWith("0390") || key.StartsWith("0395") ? "1,100" : "100";
+		var stamp = mode == 2 ? data.To.AddDays(2) : mode == 3 ? data.From.AddYears(-3) : data.From.AddDays(-1);
+		var lines = new List<string>
+		{
+			"PublishedAt,SecurityId," + fields
+		};
+		foreach (var security in new[]
+		{
+			data.Primary,
+			data.Secondary
+		}
+
+		)
+		{
+			var row = FormattableString.Invariant($"{stamp:O},{security.Id},{values}");
+			lines.Add(row);
+			if (mode == 1)
+				lines.Add(row);
+		}
+
+		var file = mode == 0 ? Path.Combine(AppContext.BaseDirectory, "ContractHistory", Guid.NewGuid().ToString("N") + ".csv") : WritePortfolioCsv(lines);
+		var orders = 0;
+		async Task Run() => await AsmInit.RunScenario(strategy, CancellationToken, data, (s, _) =>
+		{
+			SetParam(s, "CandleType", TimeSpan.FromDays(1).TimeFrame());
+			SetParam(s, parameter, file);
+			if (s.Parameters.ContainsKey("Universe"))
+				SetParam(s, "Universe", new[] { data.Primary.Id, data.Secondary.Id });
+			s.OrderRegistering += _ => orders++;
+		}, null, null, false, TimeSpan.FromSeconds(30));
+		if (mode is 0 or 1)
+		{
+			var error = await ThrowsAsync<InvalidOperationException>(Run);
+			IsTrue(error.Message.Contains(parameter, StringComparison.Ordinal), error.Message);
+		}
+		else
+			await Run();
+		AreEqual(0, orders, "An absent, duplicate, future-only or stale external input must never be replaced by a candle proxy.");
+	}
+
+	[TestMethod, TestCategory("Shard06"), DataRow(false), DataRow(true)]
+	public async Task S0446_NativePercentProtectionValidatesActualFillPricesAndFullExits(bool stops)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(5), 7);
+		var bars = fixture.bars;
+		var prices = bars.Select(b => b.close).ToArray();
+		var ema = BatchEma(prices, 20);
+		var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		await VerifyBatchTargets("0446_Strat_Base", fixture.data, (s, _) =>
+		{
+			SetParam(s, "CandleType", TimeSpan.FromMinutes(5).TimeFrame());
+			SetParam(s, "CooldownBars", 0);
+			SetParam(s, "TakeProfitPercent", stops ? 0m : .1m);
+			SetParam(s, "StopLossPercent", stops ? .1m : 0m);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (i < 20)
+				return (true, null);
+			if (prices[i] > ema[i] && prices[i - 1] <= ema[i - 1])
+				return (true, s.Volume);
+			if (prices[i] < ema[i] && prices[i - 1] >= ema[i - 1])
+				return (true, -s.Volume);
+			return (true, null);
+		}, stops ? .1m : 0m, stops ? 0m : .1m);
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0447_OptionalNativeTakeProfitUsesFullActualPositionAndExecutableQuotes()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(5), 7);
+		var bars = fixture.bars;
+		var prices = bars.Select(b => b.close).ToArray();
+		var ema = BatchEma(prices, 20);
+		var trend = FortySupertrend(bars, 10, _ => 3m);
+		var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		await VerifyBatchTargets("0447_Supertrend_Ema_Rebound", fixture.data, (s, _) =>
+		{
+			SetParam(s, "CandleType", TimeSpan.FromMinutes(5).TimeFrame());
+			SetParam(s, "CooldownBars", 0);
+			SetParam(s, "TakeProfitPercent", .1m);
+			SetParam(s, "IsShortEnabled", true);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (i < 20 || trend[i - 1].line is null)
+				return (true, null);
+			var up = trend[i].up && !trend[i - 1].up;
+			var down = !trend[i].up && trend[i - 1].up;
+			if (s.Position > 0m && down || s.Position < 0m && up)
+				return (true, 0m);
+			if (s.Position != 0m)
+				return (true, null);
+			if (up || trend[i].up && prices[i - 1] < ema[i - 1] && prices[i] > ema[i])
+				return (true, s.Volume);
+			if (down || !trend[i].up && prices[i - 1] > ema[i - 1] && prices[i] < ema[i])
+				return (true, -s.Volume);
+			return (true, null);
+		}, 0m, .1m);
+	}
+
+	[TestMethod, TestCategory("Shard03"), DataRow(0), DataRow(1)]
+	public async Task S0363_IndependentCalendarRanksRebalanceEveryNativeHolding(int mode) => await CheckRemainingPortfolio("0363_Currency_Momentum_Factor", mode);
+	[TestMethod, TestCategory("Shard04"), DataRow(0), DataRow(1)]
+	public async Task S0364_IndependentCalendarRanksRebalanceEveryNativeHolding(int mode) => await CheckRemainingPortfolio("0364_Currency_PPPValue", mode);
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0381_IndependentCalendarRanksRebalanceEveryNativeHolding(int mode) => await CheckRemainingPortfolio("0381_Momentum_Style_Rotation", mode);
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0382_IndependentCalendarRanksRebalanceEveryNativeHolding(int mode) => await CheckRemainingPortfolio("0382_Month12Cycle", mode);
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0383_IndependentCalendarRanksRebalanceEveryNativeHolding(int mode) => await CheckRemainingPortfolio("0383_Mutual_Fund_Momentum", mode);
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0390_IndependentCalendarRanksRebalanceEveryNativeHolding(int mode) => await CheckRemainingPortfolio("0390_RDExpenditures", mode);
+	[TestMethod, TestCategory("Shard02"), DataRow(0), DataRow(1)]
+	public async Task S0394_IndependentCalendarRanksRebalanceEveryNativeHolding(int mode) => await CheckRemainingPortfolio("0394_Sector_Momentum_Rotation", mode);
+	[TestMethod, TestCategory("Shard03"), DataRow(0), DataRow(1)]
+	public async Task S0395_IndependentCalendarRanksRebalanceEveryNativeHolding(int mode) => await CheckRemainingPortfolio("0395_Short_Interest_Effect", mode);
+	[TestMethod, TestCategory("Shard04"), DataRow(0), DataRow(1)]
+	public async Task S0396_IndependentCalendarRanksRebalanceEveryNativeHolding(int mode) => await CheckRemainingPortfolio("0396_Short_Term_Reversal_Futures", mode);
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0397_IndependentCalendarRanksRebalanceEveryNativeHolding(int mode) => await CheckRemainingPortfolio("0397_Short_Term_Reversal_Stocks", mode);
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0398_IndependentCalendarRanksRebalanceEveryNativeHolding(int mode) => await CheckRemainingPortfolio("0398_Skewness_Commodity", mode);
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0399_IndependentCalendarRanksRebalanceEveryNativeHolding(int mode) => await CheckRemainingPortfolio("0399_Small_Cap_Premium", mode);
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1)]
+	public async Task S0400_IndependentCalendarRanksRebalanceEveryNativeHolding(int mode) => await CheckRemainingPortfolio("0400_Smart_Factors_Momentum_Market", mode);
+	[TestMethod, TestCategory("Shard04"), DataRow(0), DataRow(1)]
+	public async Task S0404_IndependentCalendarRanksRebalanceEveryNativeHolding(int mode) => await CheckRemainingPortfolio("0404_Time_Series_Momentum", mode);
+	[TestMethod, TestCategory("Shard03"), DataRow(0), DataRow(1)]
+	public async Task S0411_IndependentCalendarRanksRebalanceEveryNativeHolding(int mode) => await CheckRemainingPortfolio("0411_Asset_Class_Momentum_Rotational", mode);
+	private async Task<(ReplayMarketData data, (DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume)[] first, (DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume)[] second)> CreateRemainingCalendarBasket(int days, int shift)
+	{
+		var from = new DateTime(2023, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+		var first = await CreateNextCalendarFixture(from, days);
+		var data = first.data;
+		var archive = await AsmInit.CreateArchiveMarketData(CancellationToken);
+		var source = new List<ICandleMessage>();
+		await foreach (var c in archive.Storage.GetCandleMessageStorage(archive.Secondary.Id.ToSecurityId(), TimeSpan.FromMinutes(1).TimeFrame()).LoadAsync(archive.From).WithCancellation(CancellationToken))
+			source.Add(c);
+		var ordered = source.OrderBy(c => c.ClosePrice).ToArray();
+		// Complete packaged TON candles receive explicit calendar dates, with an opposing phase. This fixture measures mechanics, not investment performance.
+		var second = Enumerable.Range(0, days).Select(i =>
+		{
+			var phase = i + 60 + shift;
+			var index = phase / 120 % 2 == 0 ? phase % 120 : 119 - phase % 120;
+			var c = ordered[index * (ordered.Length - 1) / 119];
+			return (time: from.AddDays(i), open: c.OpenPrice, high: c.HighPrice, low: c.LowPrice, close: c.ClosePrice, volume: c.TotalVolume);
+		}).ToArray();
+		data.Secondary.VolumeStep = .1m;
+		data.Secondary.MinVolume = .1m;
+		data.Secondary.MaxVolume = 1000000m;
+		data.Secondary.PriceStep = .0001m;
+		data.Secondary.Decimals = 4;
+		await SaveContractCandles(data with { Primary = data.Secondary, Secondary = data.Primary }, TimeSpan.FromDays(1), second);
+		return (data, first.bars, second);
+	}
+
+	private async Task CheckRemainingPortfolio(string key, int mode)
+	{
+		var fixture = await CreateRemainingCalendarBasket(key.StartsWith("0382") ? 650 : 470, mode * 60);
+		var data = fixture.data;
+		if (key.StartsWith("0396") && mode == 1)
+		{
+			data.Primary.Multiplier = 2m;
+			data.Secondary.Multiplier = 5m;
+		}
+		if (mode == 2)
+		{
+			data.Primary.MaxVolume = .03m;
+			data.Secondary.MaxVolume = 1000m;
+		}
+
+		var all = new Dictionary<string, (DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume)[]>
+		{
+			[data.Primary.Id] = fixture.first,
+			[data.Secondary.Id] = fixture.second
+		};
+		var securities = new[]
+		{
+			data.Primary,
+			data.Secondary
+		};
+		var strategy = await CompileContractStrategy(key);
+		var latest = new Dictionary<string, ICandleMessage>();
+		var targets = new Dictionary<string, decimal>();
+		var intended = new HashSet<string>();
+		var holdings = new Dictionary<string, decimal>();
+		var orders = new List<Order>();
+		var periods = new HashSet<int>();
+		var decisions = 0;
+		var ignored = 0;
+		var lastPeriod = 0;
+		var factors = new List<(DateTime published, string id, decimal[] values)>();
+		var header = key[..4] switch
+		{
+			"0364" => "PublishedAt,SecurityId,PppValue",
+			"0390" => "PublishedAt,SecurityId,ResearchExpense,MarketCapitalization",
+			"0395" => "PublishedAt,SecurityId,SharesShort,AverageDailyVolume",
+			"0399" => "PublishedAt,SecurityId,MarketCapitalization",
+			_ => null,
+		};
+		var lines = new List<string>();
+		if (header is not null)
+		{
+			lines.Add(header);
+			foreach (var security in securities)
+				foreach (var reversal in new[]
+				{
+					false,
+					true
+				}
+
+				)
+				{
+					var favored = (security == data.Primary) != (mode == 1) != reversal;
+					var published = data.From.AddDays(reversal ? 200 : 0).AddHours(12);
+					decimal[] values = key[..4] switch
+					{
+						"0364" => [security == data.Primary ? (favored ? 100000m : 1000m) : favored ? 100m : .1m],
+						"0390" => [favored ? 100m : mode == 3 ? 0m : 1m, 1000m],
+						"0395" => [favored ? (mode == 3 ? 0m : 1m) : 100m, 10m],
+						_ => [favored ? 100m : 10000m],
+					};
+					factors.Add((published, security.Id, values));
+					lines.Add(FormattableString.Invariant($"{published:O},{security.Id},") + string.Join(",", values.Select(v => v.ToString(CultureInfo.InvariantCulture))));
+				}
+
+			// A future publication must never affect an earlier allocation.
+			lines.Add(FormattableString.Invariant($"{data.To.AddYears(1):O},{data.Primary.Id},") + (key.StartsWith("0390") || key.StartsWith("0395") ? "999999,1" : "999999"));
+		}
+
+		await AsmInit.RunScenario(strategy, CancellationToken, data, (s, _) =>
+		{
+			if (key.StartsWith("0400"))
+				SetParam(s, "FactorUniverse", new[] { data.Secondary.Id });
+			else
+				SetParam(s, "Universe", securities.Select(x => x.Id).ToArray());
+			SetParam(s, "CandleType", TimeSpan.FromDays(1).TimeFrame());
+			SetParam(s, "Capital", 10000m);
+			if (s.Parameters.ContainsKey("Quantiles"))
+				SetParam(s, "Quantiles", 2);
+			if (header is not null)
+				SetParam(s, key.StartsWith("0364") ? "PppHistoryFile" : "FactorHistoryFile", WritePortfolioCsv(lines));
+			decimal Notional(Security security) => latest[security.Id].ClosePrice * (security.Multiplier ?? 1m);
+
+			void ExpectTargets()
+			{
+				if (!s.IsOnline || orders.Any(order => order.State is not (OrderStates.Done or OrderStates.Failed)))
+					return;
+				foreach (var (id, target) in targets)
+				{
+					var security = id == data.Primary.Id ? data.Primary : data.Secondary;
+					var delta = target - holdings.GetValueOrDefault(id);
+					if (delta != 0m && Math.Abs(delta) >= security.MinVolume.Value && (target == 0m || Math.Abs(delta) * Notional(security) >= 200m))
+						intended.Add(id);
+				}
+			}
+
+			s.CandleReceived += (_, c) =>
+			{
+				if (c.State != CandleStates.Finished)
+					return;
+				latest[c.SecurityId.ToStringId()] = c;
+				if (latest.Count != 2 || latest.Values.Any(v => v.OpenTime != c.OpenTime))
+					return;
+				var date = c.OpenTime.Date;
+				var index = (date - data.From.Date).Days;
+				var period = key.StartsWith("0396") || key.StartsWith("0397") || key.StartsWith("0400") ? date.Year * 1000 + date.DayOfYear : key.StartsWith("0383") ? date.Year * 10 + (date.Month - 1) / 3 + 1 : date.Year * 100 + date.Month;
+				if (period == lastPeriod)
+				{
+					ignored++;
+					return;
+				}
+
+				var scores = new List<(Security security, decimal score)>();
+				var weights = new Dictionary<string, decimal>();
+				var formed = true;
+				foreach (var security in securities)
+				{
+					var closes = all[security.Id].Where(b => b.time.Date < date).Select(b => b.close).ToArray();
+					decimal score = 0m;
+					switch (key[..4])
+					{
+						case "0363":
+						case "0381":
+						case "0383":
+						case "0396":
+						case "0397":
+						case "0394":
+						case "0411":
+							{
+								var length = key[..4] switch
+								{
+									"0363" => 40,
+									"0383" => 32,
+									"0396" or "0397" => 5,
+									"0411" => 14,
+									_ => 24
+								};
+								var required = key.StartsWith("0394") ? 64 : key.StartsWith("0411") ? 30 : length + 1;
+								if (closes.Length < required)
+								{
+									formed = false;
+									break;
+								}
+
+								score = closes[^1] / closes[^(length + 1)] - 1m;
+								if (key.StartsWith("0396") || key.StartsWith("0397"))
+									score = -score;
+								if (key.StartsWith("0394"))
+									score = (score + closes[^1] / closes[^64] - 1m) / 2m;
+								if (key.StartsWith("0411") && closes[^1] <= closes.TakeLast(30).Average())
+									score = 0m;
+								break;
+							}
+
+						case "0382":
+							{
+								var month = new DateTime(date.Year, date.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddYears(-1);
+								var previous = month.AddMonths(-1);
+								var a = all[security.Id].Where(b => b.time.Year == month.Year && b.time.Month == month.Month).ToArray();
+								var b = all[security.Id].Where(b => b.time.Year == previous.Year && b.time.Month == previous.Month).ToArray();
+								if (a.Length == 0 || b.Length == 0)
+								{
+									formed = false;
+									break;
+								}
+
+								score = a[^1].close / b[^1].close - 1m;
+								break;
+							}
+
+						case "0398":
+							{
+								if (closes.Length < 21)
+								{
+									formed = false;
+									break;
+								}
+
+								var sample = closes.TakeLast(21).ToArray();
+								var returns = sample.Skip(1).Select((v, j) => v / sample[j] - 1m).ToArray();
+								var mean = returns.Average();
+								var sd = FortyDeviation(returns);
+								score = sd == 0m ? 0m : returns.Average(v => (v - mean) * (v - mean) * (v - mean)) / (sd * sd * sd);
+								break;
+							}
+
+						case "0404":
+							{
+								if (closes.Length < 21)
+								{
+									formed = false;
+									break;
+								}
+
+								score = Math.Sign(closes[^1] - closes[^21]);
+								var sample = closes.TakeLast(15).ToArray();
+								var returns = sample.Skip(1).Select((v, j) => v / sample[j] - 1m).ToArray();
+								var annual = FortyDeviation(returns) * (decimal)Math.Sqrt(252d);
+								weights[security.Id] = annual == 0m ? 0m : Math.Min(1m, .1m / annual);
+								break;
+							}
+
+						case "0400":
+							{
+								if (closes.Length < 25)
+								{
+									formed = false;
+									break;
+								}
+
+								var length = security == data.Primary ? 24 : 8;
+								score = closes[^1] / closes[^(length + 1)] - 1m;
+								break;
+							}
+
+						default:
+							{
+								var report = factors.Where(r => r.id == security.Id && r.published <= c.CloseTime && c.CloseTime - r.published <= TimeSpan.FromDays(key.StartsWith("0364") ? 365 : 120)).OrderByDescending(r => r.published).FirstOrDefault();
+								if (report.values is null)
+								{
+									formed = false;
+									break;
+								}
+
+								score = key[..4] switch
+								{
+									"0364" => report.values[0] / latest[security.Id].ClosePrice - 1m,
+									"0390" => report.values[0] / report.values[1],
+									"0395" => -report.values[0] / report.values[1],
+									_ => -report.values[0]
+								};
+								break;
+							}
+					}
+
+					scores.Add((security, score));
+				}
+
+				if (!formed)
+				{
+					if (header is not null)
+						foreach (var security in securities)
+							targets[security.Id] = 0m;
+					ignored++;
+					return;
+				}
+
+				lastPeriod = period;
+				decisions++;
+				periods.Add(period);
+				foreach (var security in securities)
+					targets[security.Id] = 0m;
+				var ranked = scores.OrderByDescending(r => r.score).ThenBy(r => r.security.Id, StringComparer.Ordinal).ToArray();
+				decimal Units(Security sec, decimal budget) => Math.Floor(budget / Notional(sec) / sec.VolumeStep.Value) * sec.VolumeStep.Value;
+				if (key.StartsWith("0400"))
+					targets[data.Primary.Id] = scores.All(r => r.score > 0m) ? Units(data.Primary, 10000m) : 0m;
+				else if (key.StartsWith("0404"))
+					foreach (var row in scores)
+						targets[row.security.Id] = Math.Sign(row.score) * Units(row.security, 5000m * weights[row.security.Id]);
+				else if (key.StartsWith("0381") || key.StartsWith("0383") || key.StartsWith("0394") || key.StartsWith("0411"))
+				{
+					if (!key.StartsWith("0411") || ranked[0].score > 0m)
+						targets[ranked[0].security.Id] = Units(ranked[0].security, 10000m);
+				}
+				else if (ranked[0].score != ranked[^1].score)
+				{
+					targets[ranked[0].security.Id] = Units(ranked[0].security, 5000m);
+					targets[ranked[^1].security.Id] = -Units(ranked[^1].security, 5000m);
+				}
+
+				ExpectTargets();
+			};
+			s.OrderRegistering += order =>
+			{
+				var delta = targets.GetValueOrDefault(order.Security.Id) - holdings.GetValueOrDefault(order.Security.Id);
+				AreEqual(holdings.GetValueOrDefault(order.Security.Id), s.GetPositionValue(order.Security, s.Portfolio).GetValueOrDefault(), "The independent fill ledger must agree before every reentrant submission.");
+				intended.Remove(order.Security.Id);
+				IsTrue(delta != 0m, $"{key}: unexpected or duplicate order.");
+				AreEqual(delta > 0m ? Sides.Buy : Sides.Sell, order.Side);
+				var capped = Math.Floor(Math.Min(Math.Abs(delta), order.Security.MaxVolume.Value) / order.Security.VolumeStep.Value) * order.Security.VolumeStep.Value;
+				AreEqual(capped, order.Volume, "Each bounded order advances the frozen independent target from actual fills without duplicating an earlier chunk.");
+				AreEqual(OrderTypes.Market, order.Type);
+				IsTrue(order.Volume % order.Security.VolumeStep.Value == 0m && order.Volume >= order.Security.MinVolume);
+				orders.Add(order);
+			};
+			s.Trades.TradeAdded += t =>
+			{
+				var id = t.Order.Security.Id;
+				holdings[id] = holdings.GetValueOrDefault(id) + (t.Order.Side == Sides.Buy ? t.Trade.Volume : -t.Trade.Volume);
+				AreEqual(holdings[id], s.GetPositionValue(t.Order.Security, s.Portfolio).GetValueOrDefault());
+			};
+		}, null, null, true, TimeSpan.FromSeconds(90));
+		AreEqual(0, intended.Count, "The final eligible target must register its required order.");
+		IsTrue(decisions > 2 && periods.Count > 2 && orders.Count > 2 && ignored > 0, $"{key}: decisions={decisions}, periods={periods.Count}, orders={orders.Count}, ignored={ignored}");
+		foreach (var order in orders)
+		{
+			AreEqual(OrderStates.Done, order.State);
+			AreEqual(0m, order.Balance);
+		}
+
+		foreach (var security in securities)
+		{
+			var target = targets.GetValueOrDefault(security.Id);
+			var actual = holdings.GetValueOrDefault(security.Id);
+			IsTrue(Math.Abs(target - actual) * all[security.Id][^1].close * (security.Multiplier ?? 1m) < 200m || target == actual);
+		}
+	}
+
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0367_IndependentScheduledInputsControlActualOrdersAndLiquidation(int mode) => await CheckRemainingEarnings("0367_Earnings_Announcement_Premium", mode);
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1)]
+	public async Task S0368_IndependentScheduledInputsControlActualOrdersAndLiquidation(int mode) => await CheckRemainingEarnings("0368_Earnings_Announcement_Reversal", mode);
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0369_IndependentScheduledInputsControlActualOrdersAndLiquidation(int mode) => await CheckRemainingEarnings("0369_Earnings_Announcements_With_Buybacks", mode);
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0375_IndependentScheduledInputsControlActualOrdersAndLiquidation(int mode) => await CheckRemainingCalendar("0375_January_Barometer", mode);
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1)]
+	public async Task S0384_IndependentScheduledInputsControlActualOrdersAndLiquidation(int mode) => await CheckRemainingCalendar("0384_Option_Expiration_Week", mode);
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0385_IndependentScheduledInputsControlActualOrdersAndLiquidation(int mode) => await CheckRemainingOvernight("0385_Overnight_Sentiment_Anomaly", mode);
+	[TestMethod, TestCategory("Shard03"), DataRow(0), DataRow(1)]
+	public async Task S0387_IndependentScheduledInputsControlActualOrdersAndLiquidation(int mode) => await CheckRemainingPair("0387_Pairs_Trading_Country_ETFs", mode);
+	[TestMethod, TestCategory("Shard04"), DataRow(0), DataRow(1)]
+	public async Task S0388_IndependentScheduledInputsControlActualOrdersAndLiquidation(int mode) => await CheckRemainingPair("0388_Pairs_Trading_Stocks", mode);
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0389_IndependentScheduledInputsControlActualOrdersAndLiquidation(int mode) => await CheckRemainingCalendar("0389_Payday_Anomaly", mode);
+	[TestMethod, TestCategory("Shard03"), DataRow(0), DataRow(1)]
+	public async Task S0403_IndependentScheduledInputsControlActualOrdersAndLiquidation(int mode) => await CheckRemainingCurve("0403_Term_Structure_Commodities", mode);
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0406_IndependentScheduledInputsControlActualOrdersAndLiquidation(int mode) => await CheckRemainingCalendar("0406_Turn_Of_Month", mode);
+	private static DateTime RemainingBusinessDay(DateTime date, int offset)
+	{
+		while (offset != 0)
+		{
+			date = date.AddDays(Math.Sign(offset));
+			if (date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+				offset -= Math.Sign(offset);
+		}
+
+		return date;
+	}
+
+	private async Task CheckRemainingEarnings(string key, int mode)
+	{
+		var fixture = await CreateNextCalendarFixture(new DateTime(2024, 1, 2, 0, 0, 0, DateTimeKind.Utc), 250);
+		var bars = fixture.bars;
+		var dates = new[]
+		{
+			fixture.data.From.AddDays(60),
+			fixture.data.From.AddDays(180)
+		}.Select(d => d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? RemainingBusinessDay(d, 1) : d).ToArray();
+		var publications = dates.Select(d => d.AddDays(-20).AddHours(12)).ToArray();
+		var rows = new List<string>
+		{
+			"PublishedAt,SecurityId,EventDate,BuybackActive"
+		};
+		for (var j = 0; j < dates.Length; j++)
+			rows.Add(FormattableString.Invariant($"{publications[j]:O},{fixture.data.Primary.Id},{dates[j]:yyyy-MM-dd},{(mode == 1 && j == 0 ? 0 : 1)}"));
+		rows.Add(FormattableString.Invariant($"{fixture.data.To.AddYears(1):O},{fixture.data.Primary.Id},{fixture.data.From.AddDays(30):yyyy-MM-dd},1"));
+		var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		DateTime? heldEvent = null, due = null;
+		var observed = new HashSet<DateTime>();
+		var blocked = 0;
+		await VerifyBatchTargets(key, fixture.data, (s, _) =>
+		{
+			SetParam(s, "CandleType", TimeSpan.FromDays(1).TimeFrame());
+			SetParam(s, "EarningsCalendarFile", WritePortfolioCsv(rows));
+			if (key.StartsWith("0368"))
+				SetParam(s, "ReversalThreshold", .1m);
+		}, (s, c) =>
+		{
+			var date = c.OpenTime.Date;
+			if (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+				return (true, null);
+			if (s.Position != 0m && due is DateTime exit && date >= exit)
+			{
+				due = null;
+				heldEvent = null;
+				return (true, 0m);
+			}
+
+			if (s.Position != 0m)
+				return (true, null);
+			for (var j = 0; j < dates.Length; j++)
+			{
+				var eventDate = dates[j];
+				if (observed.Contains(eventDate) || c.CloseTime < publications[j])
+					continue;
+				if (key.StartsWith("0368"))
+				{
+					if (date != eventDate)
+						continue;
+					var history = bars.Where(b => b.time.Date < date && b.time.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)).ToArray();
+					if (history.Length < 6)
+						return (true, null);
+					var change = (history[^1].close / history[^6].close - 1m) * 100m;
+					if (Math.Abs(change) < .1m)
+					{
+						blocked++;
+						return (true, null);
+					}
+
+					observed.Add(eventDate);
+					due = RemainingBusinessDay(date, 3);
+					return (true, change > 0m ? -s.Volume : s.Volume);
+				}
+
+				if (date < RemainingBusinessDay(eventDate, -5) || date > eventDate)
+					continue;
+				if (key.StartsWith("0369") && mode == 1 && j == 0)
+				{
+					blocked++;
+					continue;
+				}
+
+				observed.Add(eventDate);
+				heldEvent = eventDate;
+				due = RemainingBusinessDay(eventDate, 1);
+				return (true, s.Volume);
+			}
+
+			return (true, null);
+		});
+		IsTrue(observed.Count >= (key.StartsWith("0369") && mode == 1 ? 1 : 2), "Published earnings dates must actually drive entries and exits.");
+		if (key.StartsWith("0369") && mode == 1)
+			IsTrue(blocked > 0, "OHLC must not manufacture an active buyback.");
+	}
+
+	private async Task CheckRemainingCalendar(string key, int mode)
+	{
+		var fixture = await CreateRemainingCalendarBasket(470, 0);
+		var data = fixture.data;
+		if (mode == 2)
+		{
+			data.Primary.MaxVolume = .03m;
+			data.Secondary.MaxVolume = 1000m;
+		}
+
+		if (mode == 1)
+		{
+			var values = fixture.first.OrderByDescending(b => b.close).ToArray();
+			var reversed = fixture.first.Select((bar, i) =>
+			{
+				var index = Math.Min((bar.time.DayOfYear - 1) * 2, values.Length - 1);
+				var other = values[bar.time.Year == data.From.Year ? index : values.Length - 1 - index];
+				return (bar.time, other.open, other.high, other.low, other.close, other.volume);
+			}).ToArray();
+			var original = data;
+			data = CreateContractMarket(data.From, data.To, false) with
+			{
+				Primary = original.Primary,
+				Secondary = original.Secondary
+			};
+			await SaveContractCandles(data, TimeSpan.FromDays(1), reversed);
+			await SaveContractCandles(data with { Primary = data.Secondary, Secondary = data.Primary }, TimeSpan.FromDays(1), fixture.second);
+			fixture.first = reversed;
+		}
+
+		var strategy = await CompileContractStrategy(key);
+		var latest = new Dictionary<string, ICandleMessage>();
+		var targets = new Dictionary<string, decimal>();
+		var intended = new HashSet<string>();
+		var holdings = new Dictionary<string, decimal>();
+		var orders = new List<Order>();
+		var days = new HashSet<DateTime>();
+		var capital = mode == 0 ? 10000m : 15000m;
+		var annual = key.StartsWith("0375");
+		if (annual)
+		{
+			var january = fixture.first.Where(b => b.time.Year == data.From.Year && b.time.Month == 1 && b.time.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)).ToArray();
+			IsTrue(mode == 1 ? january[^1].close < january[0].open : january[^1].close > january[0].open, "The dated fixture must exercise the declared positive or negative January outcome.");
+			if (mode == 1)
+			{
+				var nextJanuary = fixture.first.Where(b => b.time.Year == data.From.Year + 1 && b.time.Month == 1 && b.time.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)).ToArray();
+				IsTrue(nextJanuary[^1].close > nextJanuary[0].open, "The following January must switch the allocation from cash to equities.");
+			}
+		}
+
+		var frozenYear = 0;
+		var selectedId = data.Secondary.Id;
+		var inWindow = false;
+		await AsmInit.RunScenario(strategy, CancellationToken, data, (s, _) =>
+		{
+			SetParam(s, "CandleType", TimeSpan.FromDays(1).TimeFrame());
+			SetParam(s, "Capital", capital);
+			if (annual)
+				SetParam(s, "CashSecurityId", data.Secondary.Id);
+			void ExpectTargets()
+			{
+				if (!s.IsOnline || orders.Any(order => order.State is not (OrderStates.Done or OrderStates.Failed)))
+					return;
+				foreach (var (id, target) in targets)
+				{
+					var security = id == data.Primary.Id ? data.Primary : data.Secondary;
+					var delta = target - holdings.GetValueOrDefault(id);
+					if (delta != 0m && Math.Abs(delta) >= security.MinVolume.Value && (target == 0m || Math.Abs(delta) * latest[id].ClosePrice >= 200m))
+						intended.Add(id);
+				}
+			}
+
+			s.CandleReceived += (_, c) =>
+			{
+				if (c.State != CandleStates.Finished)
+					return;
+				latest[c.SecurityId.ToStringId()] = c;
+				if (annual && (latest.Count != 2 || latest.Values.Any(v => v.OpenTime != c.OpenTime)))
+					return;
+				if (!annual && c.SecurityId != data.Primary.ToSecurityId())
+					return;
+				if (!orders.Any(order => order.State is not (OrderStates.Done or OrderStates.Failed)))
+					AreEqual(0, intended.Count, "Every eligible prior target must register an order: " + string.Join(", ", intended));
+				var date = c.OpenTime.Date;
+				if (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+					return;
+				decimal Units(Security sec) => Math.Floor(capital / latest[sec.Id].ClosePrice / sec.VolumeStep.Value) * sec.VolumeStep.Value;
+				if (annual)
+				{
+					if (frozenYear != date.Year)
+					{
+						frozenYear = date.Year;
+						selectedId = data.Secondary.Id;
+						inWindow = false;
+					}
+
+					if (!inWindow && date.Month >= 2)
+					{
+						var january = fixture.first.Where(b => b.time.Year == date.Year && b.time.Month == 1 && b.time.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)).ToArray();
+						selectedId = january.Length > 0 && january[^1].close > january[0].open ? data.Primary.Id : data.Secondary.Id;
+						inWindow = true;
+					}
+
+					if (date.Month == 12 && RemainingBusinessDay(date, 1).Year != date.Year)
+						selectedId = data.Secondary.Id;
+					foreach (var sec in new[]
+					{
+						data.Primary,
+						data.Secondary
+					}
+
+					)
+						targets[sec.Id] = sec.Id == selectedId ? targets.GetValueOrDefault(sec.Id) > 0m ? targets[sec.Id] : Units(sec) : 0m;
+				}
+				else
+				{
+					bool active;
+					if (key.StartsWith("0384"))
+					{
+						var friday = new DateTime(date.Year, date.Month, 1);
+						while (friday.DayOfWeek != DayOfWeek.Friday)
+							friday = friday.AddDays(1);
+						friday = friday.AddDays(14);
+						active = date >= friday.AddDays(-4) && date < friday;
+					}
+					else
+					{
+						var first = new DateTime(date.Year, date.Month, 1);
+						var end = first.AddMonths(1);
+						var ordinal = Enumerable.Range(0, date.Day).Select(i => first.AddDays(i)).Count(d => d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday));
+						var remaining = Enumerable.Range(0, (end - date).Days).Select(i => date.AddDays(i)).Count(d => d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday));
+						active = remaining <= 2 || ordinal <= (key.StartsWith("0389") ? 3 : 4);
+					}
+
+					targets[data.Primary.Id] = active ? targets.GetValueOrDefault(data.Primary.Id) > 0m ? targets[data.Primary.Id] : Units(data.Primary) : 0m;
+				}
+
+				ExpectTargets();
+			};
+			s.OrderRegistering += order =>
+			{
+				var delta = targets.GetValueOrDefault(order.Security.Id) - holdings.GetValueOrDefault(order.Security.Id);
+				AreEqual(holdings.GetValueOrDefault(order.Security.Id), s.GetPositionValue(order.Security, s.Portfolio).GetValueOrDefault(), "The independent fill ledger must agree before every reentrant submission.");
+				intended.Remove(order.Security.Id);
+				IsTrue(delta != 0m, $"{key}: no calendar signal permits this order.");
+				AreEqual(delta > 0m ? Sides.Buy : Sides.Sell, order.Side);
+				var capped = Math.Floor(Math.Min(Math.Abs(delta), order.Security.MaxVolume.Value) / order.Security.VolumeStep.Value) * order.Security.VolumeStep.Value;
+				AreEqual(capped, order.Volume, "Calendar entries keep their original target across bounded executions; exits liquidate the full holding.");
+				AreEqual(OrderTypes.Market, order.Type);
+				IsTrue(latest[order.Security.Id].OpenTime.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday));
+				orders.Add(order);
+				days.Add(latest[order.Security.Id].OpenTime.Date);
+			};
+			s.Trades.TradeAdded += t =>
+			{
+				var id = t.Order.Security.Id;
+				holdings[id] = holdings.GetValueOrDefault(id) + (t.Order.Side == Sides.Buy ? t.Trade.Volume : -t.Trade.Volume);
+				AreEqual(holdings[id], s.GetPositionValue(t.Order.Security, s.Portfolio).GetValueOrDefault());
+				IsTrue(holdings[id] >= 0m);
+			};
+		}, null, null, true, TimeSpan.FromSeconds(90));
+		AreEqual(0, intended.Count, "The final eligible target must register its required order.");
+		IsTrue(orders.Count >= (annual ? 3 : 10) && days.Count >= (annual ? 2 : 10), $"{key}: expected complete calendar entries and exits, got {orders.Count} orders on {days.Count} dates.");
+		if (annual)
+			AreEqual(2, orders.Select(o => o.Security.Id).Distinct().Count(), "Both the positive-January equity allocation and the cash allocation must execute.");
+		if (key.StartsWith("0384"))
+			IsTrue(orders.Where(o => o.Side == Sides.Sell).All(o => latest.ContainsKey(o.Security.Id)), "Each expiration week must end with a full liquidation.");
+		foreach (var o in orders)
+		{
+			AreEqual(OrderStates.Done, o.State);
+			AreEqual(0m, o.Balance);
+		}
+	}
+
+	private async Task CheckRemainingOvernight(string key, int mode)
+	{
+		var from = new DateTime(2024, 3, 4, 0, 0, 0, DateTimeKind.Utc);
+		var dates = Enumerable.Range(0, 10).SelectMany(i => new[] { from.AddDays(i).AddHours(9), from.AddDays(i).AddHours(15) }).ToArray();
+		var data = await CreateFactorDatedFixture(dates, TimeSpan.FromHours(1), TimeSpan.FromHours(1));
+		var lines = new List<string>
+		{
+			"PublishedAt,SecurityId,Sentiment"
+		};
+		var reports = Enumerable.Range(0, 10).SelectMany(i => new[] { (time: from.AddDays(i).AddHours(15).AddMinutes(30), value: mode == 1 && i % 2 == 0 ? -.8m : .8m), (time: from.AddDays(i).AddHours(18), value: -.9m), }).ToArray();
+		foreach (var r in reports)
+			lines.Add(FormattableString.Invariant($"{r.time:O},{data.Primary.Id},{r.value}"));
+		DateTime? entryDate = null;
+		var lastEntry = DateTime.MinValue;
+		var entries = 0;
+		var exits = 0;
+		var blocked = 0;
+		await VerifyBatchTargets(key, data, (s, _) =>
+		{
+			SetParam(s, "CandleType", TimeSpan.FromHours(1).TimeFrame());
+			SetParam(s, "SignalHistoryFile", WritePortfolioCsv(lines));
+		}, (s, c) =>
+		{
+			var time = c.CloseTime.AddTicks(1);
+			if (time.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+				return (true, null);
+			if (s.Position > 0m && entryDate < time.Date && time.TimeOfDay >= TimeSpan.FromHours(9))
+			{
+				exits++;
+				entryDate = null;
+				return (true, 0m);
+			}
+
+			if (s.Position != 0m || time.TimeOfDay < TimeSpan.FromHours(16) || time.TimeOfDay >= TimeSpan.FromHours(17) || lastEntry == time.Date)
+				return (true, null);
+			lastEntry = time.Date;
+			var report = reports.Where(r => r.time <= c.CloseTime).OrderByDescending(r => r.time).FirstOrDefault();
+			if (report.time == default || c.CloseTime - report.time > TimeSpan.FromDays(1) || report.value <= .4m)
+			{
+				blocked++;
+				return (true, null);
+			}
+
+			entryDate = time.Date;
+			entries++;
+			return (true, s.Volume);
+		});
+		IsTrue(entries > 1 && exits > 1);
+		if (mode == 1)
+			IsTrue(blocked > 0, "A quote-derived proxy must not substitute for the supplied negative sentiment.");
+	}
+
+	private async Task CheckRemainingPair(string key, int mode)
+	{
+		var fixture = await CreateRemainingCalendarBasket(250, mode * 60);
+		var data = fixture.data;
+		var strategy = await CompileContractStrategy(key);
+		var latest = new Dictionary<string, ICandleMessage>();
+		var holdings = new Dictionary<string, decimal>();
+		var targets = new Dictionary<string, decimal>();
+		var entries = new Dictionary<string, decimal>();
+		var ratios = new List<decimal>();
+		var orders = new List<Order>();
+		var wait = 0;
+		var stopCount = 0;
+		var exitCount = 0;
+		var entryCount = 0;
+		var window = key.StartsWith("0387") ? 24 : 20;
+		var threshold = key.StartsWith("0387") ? 1.4m : 1.2m;
+		var exit = key.StartsWith("0387") ? .35m : .3m;
+		await AsmInit.RunScenario(strategy, CancellationToken, data, (s, _) =>
+		{
+			SetParam(s, "Security2Id", data.Secondary.Id);
+			SetParam(s, "CandleType", TimeSpan.FromDays(1).TimeFrame());
+			SetParam(s, "Capital", 10000m);
+			SetParam(s, "CooldownBars", 3);
+			SetParam(s, "StopLoss", mode == 0 ? 3m : .5m);
+			if (key.StartsWith("0388") && mode == 1)
+				SetParam(s, "Pairs", new[] { data.Primary.Id + "|" + data.Secondary.Id });
+			s.CandleReceived += (_, c) =>
+			{
+				if (c.State != CandleStates.Finished)
+					return;
+				latest[c.SecurityId.ToStringId()] = c;
+				if (latest.Count != 2 || latest.Values.Any(v => v.OpenTime != c.OpenTime))
+					return;
+				ratios.Add(latest[data.Primary.Id].ClosePrice / latest[data.Secondary.Id].ClosePrice);
+				if (ratios.Count < window)
+					return;
+				var sample = ratios.TakeLast(window).ToArray();
+				var sd = FortyDeviation(sample);
+				if (sd == 0m)
+					return;
+				var z = (sample[^1] - sample.Average()) / sd;
+				var cooling = wait > 0;
+				if (cooling)
+					wait--;
+				var position = holdings.GetValueOrDefault(data.Primary.Id);
+				if (position != 0m)
+				{
+					var pnl = holdings.Sum(p => (latest[p.Key].ClosePrice - entries[p.Key]) * p.Value);
+					var gross = holdings.Sum(p => Math.Abs(p.Value) * entries[p.Key]);
+					var stopped = pnl <= -gross * (mode == 0 ? .03m : .005m);
+					if (stopped || (position > 0m ? z >= -exit : z <= exit))
+					{
+						foreach (var security in new[]
+						{
+							data.Primary,
+							data.Secondary
+						}
+
+						)
+							targets[security.Id] = 0m;
+						wait = 3;
+						exitCount++;
+						if (stopped)
+							stopCount++;
+					}
+				}
+				else if (!cooling && Math.Abs(z) >= threshold)
+				{
+					var sign = z < 0m ? 1m : -1m;
+					foreach (var security in new[]
+					{
+						data.Primary,
+						data.Secondary
+					}
+
+					)
+					{
+						var units = Math.Floor(5000m / latest[security.Id].ClosePrice / security.VolumeStep.Value) * security.VolumeStep.Value;
+						targets[security.Id] = (security == data.Primary ? sign : -sign) * units;
+					}
+
+					wait = 3;
+					entryCount++;
+				}
+			};
+			s.OrderRegistering += order =>
+			{
+				var delta = targets.GetValueOrDefault(order.Security.Id) - holdings.GetValueOrDefault(order.Security.Id);
+				IsTrue(delta != 0m, "Only a synchronized ratio signal or a verified basket loss may trade a leg.");
+				AreEqual(delta > 0m ? Sides.Buy : Sides.Sell, order.Side);
+				AreEqual(Math.Abs(delta), order.Volume);
+				AreEqual(OrderTypes.Market, order.Type);
+				IsTrue(order.Volume % order.Security.VolumeStep.Value == 0m);
+				orders.Add(order);
+			};
+			s.OwnTradeReceived += (_, t) =>
+			{
+				var id = t.Order.Security.Id;
+				var old = holdings.GetValueOrDefault(id);
+				var signed = t.Order.Side == Sides.Buy ? t.Trade.Volume : -t.Trade.Volume;
+				if (old == 0m)
+					entries[id] = t.Trade.Price;
+				else if (Math.Sign(old) == Math.Sign(signed))
+					entries[id] = (entries[id] * Math.Abs(old) + t.Trade.Price * Math.Abs(signed)) / (Math.Abs(old) + Math.Abs(signed));
+				holdings[id] = old + signed;
+				AreEqual(holdings[id], s.GetPositionValue(t.Order.Security, s.Portfolio).GetValueOrDefault());
+			};
+		}, null, null, true, TimeSpan.FromSeconds(90));
+		IsTrue(entryCount > 0 && exitCount > 0 && orders.Select(o => o.Security.Id).Distinct().Count() == 2);
+		if (mode == 1)
+			IsTrue(stopCount > 0, "A protected pair must actually exercise the basket stop.");
+		foreach (var o in orders)
+		{
+			AreEqual(OrderStates.Done, o.State);
+			AreEqual(0m, o.Balance);
+		}
+	}
+
+	private async Task CheckRemainingCurve(string key, int mode)
+	{
+		var fixture = await CreateRemainingCalendarBasket(250, 0);
+		var data = fixture.data;
+		if (mode == 2)
+		{
+			// Both maturity roles use whole archived BTC candles, preserving OHLC while exercising both signs of the curve.
+			var original = fixture.first;
+			var deferredBars = original.Select((bar, i) =>
+			{
+				var other = original[original.Length - 1 - i];
+				return (bar.time, other.open, other.high, other.low, other.close, other.volume);
+			}).ToArray();
+			data.Secondary.VolumeStep = .001m;
+			data.Secondary.MinVolume = .001m;
+			data.Secondary.PriceStep = .01m;
+			data.Secondary.Decimals = 2;
+			var originalData = data;
+			data = CreateContractMarket(data.From, data.To, false) with
+			{
+				Primary = originalData.Primary,
+				Secondary = originalData.Secondary
+			};
+			await SaveContractCandles(data, TimeSpan.FromDays(1), fixture.first);
+			await SaveContractCandles(data with { Primary = data.Secondary, Secondary = data.Primary }, TimeSpan.FromDays(1), deferredBars);
+		}
+
+		var front = mode == 1 ? data.Secondary : data.Primary;
+		var deferred = mode == 1 ? data.Primary : data.Secondary;
+		front.ExpiryDate = data.From.AddDays(200);
+		deferred.ExpiryDate = data.From.AddDays(400);
+		var strategy = await CompileContractStrategy(key);
+		var latest = new Dictionary<string, ICandleMessage>();
+		var target = 0m;
+		var actual = 0m;
+		var month = 0;
+		var orders = new List<Order>();
+		var liquidated = false;
+		var signChanges = 0;
+		var waiting = false;
+		Order pending = null;
+		await AsmInit.RunScenario(strategy, CancellationToken, data, (s, _) =>
+		{
+			SetParam(s, "Curves", new[] { front.Id + "|" + deferred.Id });
+			SetParam(s, "CandleType", TimeSpan.FromDays(1).TimeFrame());
+			void Expect()
+			{
+				if (!s.IsOnline || pending is not null && pending.State is not (OrderStates.Done or OrderStates.Failed))
+					return;
+				var delta = target - actual;
+				if (delta != 0m && Math.Abs(delta) >= front.MinVolume.Value && (target == 0m || Math.Abs(delta) * latest[front.Id].ClosePrice >= 200m))
+					waiting = true;
+			}
+
+			s.CandleReceived += (_, c) =>
+			{
+				if (c.State != CandleStates.Finished)
+					return;
+				latest[c.SecurityId.ToStringId()] = c;
+				if (latest.Count != 2 || latest.Values.Any(v => v.OpenTime != c.OpenTime))
+					return;
+				IsFalse(waiting, "Every prior carry or expiry signal must register its order.");
+				if (c.OpenTime.Date >= front.ExpiryDate.Value.Date.AddDays(-5))
+				{
+					target = 0m;
+					Expect();
+					return;
+				}
+
+				var carry = Math.Log((double)(latest[front.Id].ClosePrice / latest[deferred.Id].ClosePrice)) / (deferred.ExpiryDate.Value - front.ExpiryDate.Value).TotalDays * 365d;
+				if (mode == 2 && target != 0m && Math.Sign(target) != Math.Sign(carry))
+				{
+					month = 0;
+					signChanges++;
+				}
+
+				var period = c.OpenTime.Year * 100 + c.OpenTime.Month;
+				if (month == period)
+				{
+					Expect();
+					return;
+				}
+
+				month = period;
+				var units = Math.Floor(5000m / latest[front.Id].ClosePrice / front.VolumeStep.Value) * front.VolumeStep.Value;
+				target = Math.Sign(carry) * units;
+				Expect();
+			};
+			s.OrderRegistering += o =>
+			{
+				IsTrue(waiting, "A carry order requires an independent curve or expiry signal.");
+				waiting = false;
+				pending = o;
+				AreEqual(front.Id, o.Security.Id, "Deferred prices measure carry; only the eligible front is traded.");
+				var delta = target - actual;
+				AreEqual(delta > 0m ? Sides.Buy : Sides.Sell, o.Side);
+				AreEqual(Math.Abs(delta), o.Volume);
+				AreEqual(OrderTypes.Market, o.Type);
+				orders.Add(o);
+				if (target == 0m)
+				{
+					liquidated = true;
+					IsTrue(latest[front.Id].OpenTime.Date >= front.ExpiryDate.Value.Date.AddDays(-5));
+				}
+			};
+			s.Trades.TradeAdded += t =>
+			{
+				actual += t.Order.Side == Sides.Buy ? t.Trade.Volume : -t.Trade.Volume;
+				AreEqual(actual, s.GetPositionValue(front, s.Portfolio).GetValueOrDefault());
+			};
+		}, null, null, true, TimeSpan.FromSeconds(90));
+		IsFalse(waiting);
+		IsTrue(orders.Count >= 2 && liquidated);
+		AreEqual(0m, actual);
+		if (mode == 2)
+			IsTrue(signChanges > 0, "The fixture must exercise actual changes of carry sign inside a month.");
+		foreach (var o in orders)
+		{
+			AreEqual(OrderStates.Done, o.State);
+			AreEqual(0m, o.Balance);
+		}
+	}
+
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0405_IndependentCandleFormulasVerifyEveryEntryExitAndFullPosition(int mode) => await CheckRemainingTechnical("0405_Trend_Following_Stocks", mode);
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0409_IndependentCandleFormulasVerifyEveryEntryExitAndFullPosition(int mode) => await CheckRemainingTechnical("0409_Weeks52High", mode);
+	[TestMethod, TestCategory("Shard04"), DataRow(0), DataRow(1)]
+	public async Task S0412_IndependentCandleFormulasVerifyEveryEntryExitAndFullPosition(int mode) => await CheckRemainingTechnical("0412_Bollinger_Aroon", mode);
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0414_IndependentCandleFormulasVerifyEveryEntryExitAndFullPosition(int mode) => await CheckRemainingTechnical("0414_Bollinger_Winner_Lite", mode);
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0422_IndependentCandleFormulasVerifyEveryEntryExitAndFullPosition(int mode) => await CheckRemainingTechnical("0422_Exceeded_Candle", mode);
+	[TestMethod, TestCategory("Shard02"), DataRow(0), DataRow(1)]
+	public async Task S0426_IndependentCandleFormulasVerifyEveryEntryExitAndFullPosition(int mode) => await CheckRemainingTechnical("0426_Ha_Universal", mode);
+	[TestMethod, TestCategory("Shard04"), DataRow(0), DataRow(1)]
+	public async Task S0428_IndependentCandleFormulasVerifyEveryEntryExitAndFullPosition(int mode) => await CheckRemainingTechnical("0428_Improvisando", mode);
+	[TestMethod, TestCategory("Shard02"), DataRow(0), DataRow(1)]
+	public async Task S0442_IndependentCandleFormulasVerifyEveryEntryExitAndFullPosition(int mode) => await CheckRemainingTechnical("0442_Rsi_Ema", mode);
+	[TestMethod, TestCategory("Shard04"), DataRow(0), DataRow(1)]
+	public async Task S0444_IndependentCandleFormulasVerifyEveryEntryExitAndFullPosition(int mode) => await CheckRemainingTechnical("0444_Stoch_Rsi_Supertrend", mode);
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0445_IndependentCandleFormulasVerifyEveryEntryExitAndFullPosition(int mode) => await CheckRemainingTechnical("0445_ADX_Tester", mode);
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0446_IndependentCandleFormulasVerifyEveryEntryExitAndFullPosition(int mode) => await CheckRemainingTechnical("0446_Strat_Base", mode);
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0447_IndependentCandleFormulasVerifyEveryEntryExitAndFullPosition(int mode) => await CheckRemainingTechnical("0447_Supertrend_Ema_Rebound", mode);
+	[TestMethod, TestCategory("Shard02"), DataRow(0), DataRow(1)]
+	public async Task S0450_IndependentCandleFormulasVerifyEveryEntryExitAndFullPosition(int mode) => await CheckRemainingTechnical("0450_Tendency_Ema_Rsi", mode);
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1)]
+	public async Task S0456_IndependentCandleFormulasVerifyEveryEntryExitAndFullPosition(int mode) => await CheckRemainingTechnical("0456_Squeeze_Pro_Overlays", mode);
+	private async Task CheckRemainingTechnical(string key, int mode)
+	{
+		var frame = TimeSpan.FromMinutes(5);
+		var fixture = await CreateNextArchivedFixture(frame, 7, mode == 1);
+		if (mode == 1)
+		{
+			fixture.data.Primary.PriceStep = .0001m;
+			fixture.data.Primary.Decimals = 4;
+			await SaveContractCandles(fixture.data, frame, fixture.bars);
+		}
+
+		var bars = fixture.bars;
+		var prices = bars.Select(b => b.close).ToArray();
+		var n = bars.Length;
+		var buy = new bool[n];
+		var sell = new bool[n];
+		var exitLong = new bool[n];
+		var exitShort = new bool[n];
+		var ready = new bool[n];
+		var config = new List<(string name, object value)>
+		{
+			("CandleType", frame.TimeFrame())
+		};
+		var cooldown = 0;
+		var reverse = false;
+		var exitFirst = true;
+		var profitBars = 0;
+		decimal[] trail = null;
+		switch (key[..4])
+		{
+			case "0405":
+				{
+					var atr = BatchAtr(bars.Select(b => (b.high, b.low, b.close)).ToArray(), 14);
+					var ma = FortySma(prices.Select(p => (decimal?)p).ToArray(), 40);
+					trail = atr.Select(v => (v ?? 0m) * (mode == 0 ? 2.5m : .5m)).ToArray();
+					config.Add(("AtrMultiplier", mode == 0 ? 2.5m : .5m));
+					cooldown = mode == 0 ? 10 : 3;
+					config.Add(("CooldownBars", cooldown));
+					var week = DateTime.MinValue;
+					for (var i = 39; i < n; i++)
+					{
+						ready[i] = atr[i] is not null;
+						exitLong[i] = prices[i] < ma[i];
+						exitShort[i] = prices[i] > ma[i];
+						var monday = bars[i].time.Date.AddDays(-((int)bars[i].time.DayOfWeek + 6) % 7);
+						if (monday == week)
+							continue;
+						week = monday;
+						buy[i] = prices[i] > ma[i];
+						sell[i] = prices[i] < ma[i];
+					}
+
+					break;
+				}
+
+			case "0409":
+				{
+					var length = mode == 0 ? 50 : 10;
+					config.Add(("HighPeriod", length));
+					config.Add(("ExitRatio", mode == 0 ? .92m : .999m));
+					cooldown = mode == 0 ? 15 : 3;
+					config.Add(("CooldownBars", cooldown));
+					for (var i = length; i < n; i++)
+					{
+						ready[i] = true;
+						buy[i] = prices[i] > bars.Skip(i - length).Take(length).Max(b => b.high);
+						exitLong[i] = prices[i] < bars.Skip(i - length).Take(length).Min(b => b.low);
+					}
+
+					break;
+				}
+
+			case "0412":
+			case "0414":
+			case "0422":
+				{
+					var length = 20;
+					var multiplier = mode == 0 ? 2m : 1.25m;
+					config.Add(("BBMultiplier", multiplier));
+					var means = FortySma(prices.Select(p => (decimal?)p).ToArray(), length);
+					var aroonLength = mode == 0 ? 36 : 20;
+					if (key.StartsWith("0412"))
+					{
+						config.Add(("AroonLength", aroonLength));
+						config.Add(("AroonConfirmation", 60m));
+						config.Add(("AroonStop", 30m));
+					}
+					else
+					{
+						cooldown = mode == 0 ? 10 : 3;
+						config.Add(("CooldownBars", cooldown));
+						if (key.StartsWith("0414"))
+						{
+							config.Add(("ShowShort", mode == 1));
+							config.Add(("CandlePercent", mode == 0 ? 30m : 60m));
+						}
+					}
+
+					for (var i = length - 1; i < n; i++)
+					{
+						var mean = means[i].Value;
+						var deviation = FortyDeviation(prices.Skip(i + 1 - length).Take(length));
+						var lower = mean - multiplier * deviation;
+						var upper = mean + multiplier * deviation;
+						ready[i] = true;
+						if (key.StartsWith("0412"))
+						{
+							if (i + 1 < aroonLength)
+							{
+								ready[i] = false;
+								continue;
+							}
+
+							var highIndex = Enumerable.Range(i + 1 - aroonLength, aroonLength).OrderByDescending(j => bars[j].high).ThenByDescending(j => j).First();
+							var up = 100m * (aroonLength - (i - highIndex)) / aroonLength;
+							buy[i] = prices[i] < lower && up > 60m;
+							exitLong[i] = prices[i] >= upper || up < 30m;
+						}
+						else if (key.StartsWith("0414"))
+						{
+							var body = bars[i].high == bars[i].low ? 0m : Math.Abs(prices[i] - bars[i].open) * 100m / (bars[i].high - bars[i].low);
+							buy[i] = prices[i] < lower && body > (mode == 0 ? 30m : 60m);
+							sell[i] = mode == 1 && prices[i] > upper && body > 60m;
+							exitLong[i] = prices[i] >= mean;
+							exitShort[i] = prices[i] <= mean;
+						}
+						else
+						{
+							var threeRed = Enumerable.Range(i - 3, 3).All(j => bars[j].close < bars[j].open);
+							buy[i] = bars[i - 1].close < bars[i - 1].open && prices[i] > bars[i].open && prices[i] > bars[i - 1].open && prices[i] < mean && !threeRed;
+							exitLong[i] = prices[i] > upper;
+						}
+					}
+
+					break;
+				}
+
+			case "0426":
+				{
+					cooldown = mode == 0 ? 15 : 3;
+					config.Add(("CooldownBars", cooldown));
+					reverse = true;
+					exitFirst = false;
+					var open = (bars[0].open + bars[0].close) / 2m;
+					var close = (bars[0].open + bars[0].high + bars[0].low + bars[0].close) / 4m;
+					for (var i = 0; i < n; i++)
+					{
+						if (i > 0)
+							open = (open + close) / 2m;
+						close = (bars[i].open + bars[i].high + bars[i].low + bars[i].close) / 4m;
+						ready[i] = true;
+						buy[i] = close > open;
+						sell[i] = close < open;
+						exitLong[i] = sell[i];
+						exitShort[i] = buy[i];
+					}
+
+					break;
+				}
+
+			case "0428":
+			case "0442":
+			case "0446":
+			case "0450":
+				{
+					var rsi = BatchRsi(prices, 14);
+					cooldown = mode == 0 ? 10 : 3;
+					if (key.StartsWith("0428"))
+						cooldown = mode == 0 ? 15 : 3;
+					config.Add(("CooldownBars", cooldown));
+					var e1 = BatchEma(prices, key.StartsWith("0442") || key.StartsWith("0446") ? 20 : 10);
+					var e2 = BatchEma(prices, key.StartsWith("0442") ? 50 : 20);
+					var e3 = BatchEma(prices, 100);
+					if (key.StartsWith("0442") && mode == 1)
+					{
+						config.Add(("RsiOversold", 45));
+						config.Add(("RsiOverbought", 55));
+					}
+
+					if (key.StartsWith("0428") || key.StartsWith("0446"))
+					{
+						config.Add(("IsLongEnabled", true));
+						config.Add(("IsShortEnabled", mode == 0));
+						reverse = true;
+						exitFirst = false;
+					}
+
+					if (key.StartsWith("0450"))
+					{
+						config.Add(("IsShortEnabled", mode == 1));
+						profitBars = mode == 0 ? 0 : 5;
+						config.Add(("ProfitBars", profitBars));
+					}
+
+					for (var i = 1; i < n; i++)
+					{
+						if (key.StartsWith("0428"))
+						{
+							ready[i] = e1[i] is not null && rsi[i] is not null && rsi[i - 1] is not null;
+							buy[i] = ready[i] && prices[i] > e1[i] && rsi[i] > 50m && rsi[i - 1] <= 50m;
+							sell[i] = ready[i] && mode == 0 && prices[i] < e1[i] && rsi[i] < 50m && rsi[i - 1] >= 50m;
+							exitLong[i] = prices[i] < e1[i] && rsi[i] < 50m && rsi[i - 1] >= 50m;
+							exitShort[i] = prices[i] > e1[i] && rsi[i] > 50m && rsi[i - 1] <= 50m;
+						}
+						else if (key.StartsWith("0442"))
+						{
+							ready[i] = e2[i] is not null && rsi[i] is not null;
+							buy[i] = rsi[i] < (mode == 0 ? 30m : 45m) && e1[i] > e2[i];
+							sell[i] = rsi[i] > (mode == 0 ? 70m : 55m) && e1[i] > e2[i];
+							exitLong[i] = rsi[i] > (mode == 0 ? 70m : 55m);
+							exitShort[i] = rsi[i] < (mode == 0 ? 30m : 45m);
+						}
+						else if (key.StartsWith("0446"))
+						{
+							ready[i] = e1[i] is not null && e1[i - 1] is not null;
+							buy[i] = prices[i] > e1[i] && prices[i - 1] <= e1[i - 1];
+							sell[i] = mode == 0 && prices[i] < e1[i] && prices[i - 1] >= e1[i - 1];
+							exitLong[i] = prices[i] < e1[i] && prices[i - 1] >= e1[i - 1];
+							exitShort[i] = prices[i] > e1[i] && prices[i - 1] <= e1[i - 1];
+						}
+						else
+						{
+							ready[i] = e3[i] is not null && e2[i - 1] is not null && rsi[i] is not null;
+							buy[i] = e1[i] > e2[i] && e1[i - 1] <= e2[i - 1] && e1[i] > e3[i] && e2[i] > e3[i] && prices[i] > bars[i].open;
+							sell[i] = mode == 1 && e1[i] < e2[i] && e1[i - 1] >= e2[i - 1] && e1[i] < e3[i] && e2[i] < e3[i] && prices[i] < bars[i].open;
+							exitLong[i] = rsi[i] > 70m;
+							exitShort[i] = rsi[i] < 30m;
+						}
+					}
+
+					break;
+				}
+
+			case "0444":
+			case "0447":
+				{
+					var stochastic = key.StartsWith("0444");
+					var length = stochastic ? (mode == 0 ? 11 : 5) : 10;
+					var multiplier = stochastic ? (mode == 0 ? 2m : .5m) : 3m;
+					var ema = BatchEma(prices, stochastic ? (mode == 0 ? 50 : 10) : 20);
+					var trend = FortySupertrend(bars, length, _ => multiplier);
+					config.Add(("IsShortEnabled", mode == 1));
+					cooldown = mode == 0 ? 10 : 3;
+					config.Add(("CooldownBars", cooldown));
+					decimal?[] kval = null, dval = null;
+					if (stochastic)
+					{
+						config.Add(("SupertrendLength", length));
+						config.Add(("SupertrendMultiplier", multiplier));
+						config.Add(("EmaLength", mode == 0 ? 50 : 10));
+						var rsi = BatchRsi(prices, 14);
+						var raw = new decimal?[n];
+						for (var i = 27; i < n; i++)
+						{
+							var window = rsi.Skip(i - 13).Take(14).Select(v => v.Value).ToArray();
+							raw[i] = window.Max() == window.Min() ? 50m : (rsi[i] - window.Min()) * 100m / (window.Max() - window.Min());
+						}
+
+						kval = FortySma(raw, 3);
+						dval = FortySma(kval, 3);
+					}
+
+					for (var i = 1; i < n; i++)
+					{
+						ready[i] = trend[i].line is not null && ema[i] is not null;
+						if (stochastic)
+						{
+							ready[i] &= dval[i] is not null && dval[i - 1] is not null;
+							buy[i] = ready[i] && prices[i] > ema[i] && trend[i].up && kval[i] < 20m && kval[i] > dval[i] && kval[i - 1] <= dval[i - 1];
+							sell[i] = ready[i] && mode == 1 && prices[i] < ema[i] && !trend[i].up && kval[i] > 80m && kval[i] < dval[i] && kval[i - 1] >= dval[i - 1];
+							exitLong[i] = ready[i] && kval[i] > 80m && kval[i] < dval[i] && kval[i - 1] >= dval[i - 1];
+							exitShort[i] = ready[i] && kval[i] < 20m && kval[i] > dval[i] && kval[i - 1] <= dval[i - 1];
+						}
+						else
+						{
+							ready[i] &= trend[i - 1].line is not null && ema[i - 1] is not null;
+							buy[i] = trend[i].up && (!trend[i - 1].up || prices[i - 1] < ema[i - 1] && prices[i] > ema[i]);
+							sell[i] = mode == 1 && !trend[i].up && (trend[i - 1].up || prices[i - 1] > ema[i - 1] && prices[i] < ema[i]);
+							exitLong[i] = !trend[i].up && trend[i - 1].up;
+							exitShort[i] = trend[i].up && !trend[i - 1].up;
+						}
+					}
+
+					break;
+				}
+
+			case "0445":
+				{
+					var adx = FortyAdx(bars, 14);
+					var slope = new decimal?[n];
+					for (var i = 19; i < n; i++)
+						slope[i] = FortySlope(prices.Skip(i - 19).Take(20));
+					cooldown = mode == 0 ? 10 : 3;
+					config.Add(("CooldownBars", cooldown));
+					config.Add(("IsMomentumExitEnabled", mode == 0));
+					for (var i = 2; i < n; i++)
+					{
+						ready[i] = adx[i - 2] is not null && slope[i - 2] is not null;
+						var momentumPeak = slope[i - 1] > slope[i - 2] && slope[i - 1] > slope[i];
+						var adxPeak = adx[i - 1] > adx[i - 2] && adx[i - 1] > adx[i];
+						buy[i] = adx[i] > 20m && (momentumPeak && adx[i] < adx[i - 1] || adxPeak && slope[i - 1] < 0m && slope[i] > slope[i - 1]);
+						exitLong[i] = mode == 0 && momentumPeak || adx[i] < 20m;
+					}
+
+					break;
+				}
+
+			case "0456":
+				{
+					var ma = FortySma(prices.Select(p => (decimal?)p).ToArray(), 20);
+					var ema = BatchEma(prices, 20);
+					var atr = BatchAtr(bars.Select(b => (b.high, b.low, b.close)).ToArray(), 20);
+					var wasSqueezed = false;
+					cooldown = mode == 0 ? 10 : 3;
+					reverse = true;
+					exitFirst = false;
+					config.Add(("CooldownBars", cooldown));
+					config.Add(("KeltnerWide", mode == 0 ? 2m : 1.5m));
+					if (mode == 1)
+						config.Add(("KeltnerMedium", 1.25m));
+					for (var i = 19; i < n; i++)
+					{
+						ready[i] = true;
+						var width = 2m * FortyDeviation(prices.Skip(i - 19).Take(20));
+						var kwidth = atr[i].Value * (mode == 0 ? 2m : 1.5m);
+						var squeezed = ma[i] + width < ema[i] + kwidth && ma[i] - width > ema[i] - kwidth;
+						var slope = FortySlope(prices.Skip(i - 19).Take(20));
+						buy[i] = wasSqueezed && !squeezed && slope > 0m;
+						sell[i] = wasSqueezed && !squeezed && slope < 0m;
+						exitLong[i] = sell[i];
+						exitShort[i] = buy[i];
+						wasSqueezed = squeezed;
+					}
+
+					break;
+				}
+
+			default:
+				throw new ArgumentOutOfRangeException(nameof(key));
+		}
+
+		var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(x => x.time, x => x.i);
+		var wait = 0;
+		var best = 0m;
+		var previousPosition = 0m;
+		var held = 0;
+		var entry = new NextNativeFillReference[1];
+		var decisions = 0;
+		await VerifyBatchTargets(key, fixture.data, (s, _) =>
+		{
+			foreach (var (name, value) in config)
+				SetParam(s, name, value);
+			entry[0] = new(s);
+			SubscribeReplayQuotes(s);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (!ready[i])
+				return (true, null);
+			var cooling = wait > 0;
+			if (cooling)
+				wait--;
+			var side = Math.Sign(s.Position);
+			if (side != Math.Sign(previousPosition))
+			{
+				held = 0;
+				best = i > 0 ? prices[i - 1] : prices[i];
+			}
+
+			previousPosition = s.Position;
+			if (side != 0)
+			{
+				held++;
+				best = side > 0 ? Math.Max(best, prices[i]) : Math.Min(best, prices[i]);
+			}
+
+			var risk = side != 0 && (trail is not null && (side > 0 ? prices[i] <= best - trail[i] : prices[i] >= best + trail[i]) || key.StartsWith("0409") && prices[i] <= best * (mode == 0 ? .92m : .999m) || profitBars > 0 && held >= profitBars && (prices[i] - entry[0].AveragePrice) * side > 0m);
+			var exiting = side > 0 ? exitLong[i] : side < 0 && exitShort[i];
+			decimal? target = null;
+			if (side != 0 && (risk || exitFirst && exiting))
+				target = 0m;
+			else if (!cooling && (reverse || side == 0) && (buy[i] || sell[i]))
+				target = buy[i] ? s.Volume : -s.Volume;
+			else if (side != 0 && exiting)
+				target = 0m;
+			if (target is decimal value && value != s.Position)
+			{
+				wait = cooldown;
+				decisions++;
+			}
+
+			return (true, target);
+		});
+		IsTrue(decisions > 0, "The archive profile must exercise executable independent decisions.");
+	}
+
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0363_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0363_Currency_Momentum_Factor");
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0364_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0364_Currency_PPPValue");
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0367_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0367_Earnings_Announcement_Premium");
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0368_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0368_Earnings_Announcement_Reversal");
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0369_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0369_Earnings_Announcements_With_Buybacks");
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0375_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0375_January_Barometer");
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0381_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0381_Momentum_Style_Rotation");
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0382_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0382_Month12Cycle");
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0383_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0383_Mutual_Fund_Momentum");
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0384_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0384_Option_Expiration_Week");
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0385_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0385_Overnight_Sentiment_Anomaly");
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0387_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0387_Pairs_Trading_Country_ETFs");
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0388_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0388_Pairs_Trading_Stocks");
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0389_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0389_Payday_Anomaly");
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0390_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0390_RDExpenditures");
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0394_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0394_Sector_Momentum_Rotation");
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0395_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0395_Short_Interest_Effect");
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0396_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0396_Short_Term_Reversal_Futures");
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0397_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0397_Short_Term_Reversal_Stocks");
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0398_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0398_Skewness_Commodity");
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0399_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0399_Small_Cap_Premium");
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0400_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0400_Smart_Factors_Momentum_Market");
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0403_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0403_Term_Structure_Commodities");
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0404_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0404_Time_Series_Momentum");
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0405_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0405_Trend_Following_Stocks");
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0406_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0406_Turn_Of_Month");
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0409_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0409_Weeks52High");
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0411_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0411_Asset_Class_Momentum_Rotational");
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0412_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0412_Bollinger_Aroon");
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0414_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0414_Bollinger_Winner_Lite");
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0422_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0422_Exceeded_Candle");
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0426_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0426_Ha_Universal");
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0428_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0428_Improvisando");
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0442_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0442_Rsi_Ema");
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0444_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0444_Stoch_Rsi_Supertrend");
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0445_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0445_ADX_Tester");
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0446_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0446_Strat_Base");
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0447_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0447_Supertrend_Ema_Rebound");
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0450_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0450_Tendency_Ema_Rsi");
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0456_DeclaredParametersNativeInputsAndCloneRemainConsistent() => await CheckRemainingStrategyContract("0456_Squeeze_Pro_Overlays");
+	private async Task CheckRemainingStrategyContract(string key)
+	{
+		var strategy = await CompileContractStrategy(key);
+		(string name, object expected)[] values = key[..4] switch
+		{
+			"0363" => [("Lookback", 40), ("CandleType", TimeSpan.FromHours(4).TimeFrame()), ("Universe", Array.Empty<string>()), ("K", 1), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0364" => [("CandleType", TimeSpan.FromHours(4).TimeFrame()), ("Universe", Array.Empty<string>()), ("K", 1), ("PppHistoryFile", (string)null), ("MaxAge", TimeSpan.FromDays(365)), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0367" => [("DaysBefore", 5), ("DaysAfter", 1), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("EarningsCalendarFile", (string)null)],
+			"0368" => [("LookbackDays", 5), ("HoldingDays", 3), ("ReversalThreshold", 1.2m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("EarningsCalendarFile", (string)null)],
+			"0369" => [("DaysBefore", 5), ("DaysAfter", 1), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("EarningsCalendarFile", (string)null)],
+			"0375" => [("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("CashSecurityId", (string)null), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0381" => [("LookbackPeriod", 24), ("CandleType", TimeSpan.FromHours(4).TimeFrame()), ("Universe", Array.Empty<string>()), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0382" => [("CandleType", TimeSpan.FromHours(4).TimeFrame()), ("Universe", Array.Empty<string>()), ("Quantiles", 10), ("Leverage", 1m), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0383" => [("MomentumPeriod", 32), ("CandleType", TimeSpan.FromHours(4).TimeFrame()), ("Universe", Array.Empty<string>()), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0384" => [("CandleType", TimeSpan.FromDays(1).TimeFrame()), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0385" => [("EntryThreshold", 0.4m), ("CandleType", TimeSpan.FromHours(4).TimeFrame()), ("SignalHistoryFile", (string)null), ("MaxAge", TimeSpan.FromDays(1)), ("SessionOpen", TimeSpan.FromHours(9)), ("SessionClose", TimeSpan.FromHours(16))],
+			"0387" => [("Security2Id", Paths.HistoryDefaultSecurity2), ("WindowLength", 24), ("EntryThreshold", 1.4m), ("ExitThreshold", 0.35m), ("CooldownBars", 8), ("StopLoss", 3m), ("CandleType", TimeSpan.FromHours(4).TimeFrame()), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0388" => [("Security2Id", Paths.HistoryDefaultSecurity2), ("WindowLength", 20), ("EntryThreshold", 1.2m), ("ExitThreshold", 0.3m), ("CooldownBars", 6), ("StopLoss", 3m), ("CandleType", TimeSpan.FromHours(4).TimeFrame()), ("Pairs", Array.Empty<string>()), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0389" => [("CandleType", TimeSpan.FromDays(1).TimeFrame()), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0390" => [("CandleType", TimeSpan.FromHours(4).TimeFrame()), ("Universe", Array.Empty<string>()), ("K", 1), ("FactorHistoryFile", (string)null), ("MaxAge", TimeSpan.FromDays(120)), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0394" => [("LookbackPeriod", 24), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("Universe", Array.Empty<string>()), ("LongLookbackPeriod", 63), ("TopN", 1), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0395" => [("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("Universe", Array.Empty<string>()), ("K", 1), ("FactorHistoryFile", (string)null), ("MaxAge", TimeSpan.FromDays(120)), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0396" => [("LookbackPeriod", 5), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("Universe", Array.Empty<string>()), ("K", 1), ("Capital", 10000m), ("MinTradeUsd", 200m), ("StopMultiplier", 0m)],
+			"0397" => [("LookbackPeriod", 5), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("Universe", Array.Empty<string>()), ("K", 1), ("Capital", 10000m), ("MinTradeUsd", 200m), ("StopMultiplier", 0m)],
+			"0398" => [("WindowLength", 20), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("Universe", Array.Empty<string>()), ("K", 1), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0399" => [("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("Universe", Array.Empty<string>()), ("K", 1), ("FactorHistoryFile", (string)null), ("MaxAge", TimeSpan.FromDays(120)), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0400" => [("FastPeriod", 8), ("SlowPeriod", 24), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("FactorUniverse", Array.Empty<string>()), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0403" => [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("Curves", Array.Empty<string>()), ("K", 1), ("RollDays", 5), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0404" => [("MomentumPeriod", 20), ("VolPeriod", 14), ("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("Universe", Array.Empty<string>()), ("TargetVolatility", 0.1m), ("MaxLeverage", 1m), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0405" => [("AtrLen", 14), ("AtrMultiplier", 2.5m), ("CooldownBars", 10), ("CandleType", TimeSpan.FromMinutes(15).TimeFrame()), ("MaLength", 40)],
+			"0406" => [("DaysPrior", 2), ("DaysAfter", 4), ("CooldownBars", 10), ("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0409" => [("HighPeriod", 50), ("ExitRatio", 0.92m), ("CooldownBars", 15), ("CandleType", TimeSpan.FromMinutes(15).TimeFrame())],
+			"0411" => [("RocLength", 14), ("SmaPeriod", 30), ("CandleType", TimeSpan.FromMinutes(15).TimeFrame()), ("Universe", Array.Empty<string>()), ("TopN", 1), ("Capital", 10000m), ("MinTradeUsd", 200m)],
+			"0412" => [("CandleType", TimeSpan.FromMinutes(15).TimeFrame()), ("BBLength", 20), ("BBMultiplier", 2.0m), ("AroonLength", 288), ("AroonConfirmation", 90m), ("AroonStop", 70m)],
+			"0414" => [("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("BBLength", 20), ("BBMultiplier", 2m), ("CandlePercent", 30m), ("ShowShort", false), ("CooldownBars", 10)],
+			"0422" => [("CandleType", TimeSpan.FromMinutes(15).TimeFrame()), ("BBLength", 20), ("BBMultiplier", 2m), ("CooldownBars", 10)],
+			"0426" => [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("CooldownBars", 15)],
+			"0428" => [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("EmaLength", 10), ("RsiLength", 14), ("CooldownBars", 15), ("IsLongEnabled", true), ("IsShortEnabled", true)],
+			"0442" => [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("RsiLength", 14), ("RsiOverbought", 70), ("RsiOversold", 30), ("Ma1Length", 20), ("Ma2Length", 50), ("CooldownBars", 10)],
+			"0444" => [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("RsiLength", 14), ("EmaLength", 50), ("SupertrendLength", 11), ("SupertrendMultiplier", 2.0m), ("CooldownBars", 10), ("StochLength", 14), ("KLength", 3), ("DLength", 3), ("IsLongEnabled", true), ("IsShortEnabled", false)],
+			"0445" => [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("AdxLength", 14), ("AdxKeyLevel", 20), ("CooldownBars", 10), ("MomentumLength", 20), ("IsMomentumExitEnabled", true)],
+			"0446" => [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("EmaLength", 20), ("CooldownBars", 10), ("IsLongEnabled", true), ("IsShortEnabled", true), ("TakeProfitPercent", 0m), ("StopLossPercent", 0m)],
+			"0447" => [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("AtrPeriod", 10), ("AtrFactor", 3.0m), ("EmaLength", 20), ("CooldownBars", 10), ("IsLongEnabled", true), ("IsShortEnabled", false), ("TakeProfitPercent", 0m)],
+			"0450" => [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("RsiLength", 14), ("EmaALength", 10), ("EmaBLength", 20), ("EmaCLength", 100), ("CooldownBars", 10), ("IsLongEnabled", true), ("IsShortEnabled", false), ("ProfitBars", 0)],
+			"0456" => [("CandleType", TimeSpan.FromMinutes(30).TimeFrame()), ("SqueezeLength", 20), ("CooldownBars", 10), ("BbMultiplier", 2m), ("KeltnerNarrow", 1m), ("KeltnerMedium", 1.5m), ("KeltnerWide", 2m)],
+			_ => throw new ArgumentOutOfRangeException(nameof(key)),
+		};
+		foreach (var (name, expected) in values)
+		{
+			IsTrue(strategy.Parameters.ContainsKey(name), $"{key}: required parameter {name} is absent.");
+			var actual = strategy.Parameters[name].Value;
+			if (expected is decimal number)
+				AreEqual(number, Convert.ToDecimal(actual, CultureInfo.InvariantCulture), $"{key}.{name} default");
+			else if (expected is Array items)
+				IsTrue(items.Cast<object>().SequenceEqual(((IEnumerable)actual).Cast<object>()), $"{key}.{name} default");
+			else
+				AreEqual(expected, actual, $"{key}.{name} default");
+		}
+
+		var primary = new Security
+		{
+			Id = "PRIMARY@BNBFT"
+		};
+		const string secondary = "SECONDARY@BNBFT";
+		strategy.Security = primary;
+		if (strategy.Parameters.ContainsKey("Universe"))
+			SetParam(strategy, "Universe", new[] { primary.Id, secondary });
+		if (strategy.Parameters.ContainsKey("FactorUniverse"))
+			SetParam(strategy, "FactorUniverse", new[] { secondary });
+		if (strategy.Parameters.ContainsKey("Security2Id"))
+			SetParam(strategy, "Security2Id", secondary);
+		if (strategy.Parameters.ContainsKey("Curves"))
+			SetParam(strategy, "Curves", new[] { primary.Id + "|" + secondary });
+		if (strategy.Parameters.ContainsKey("CashSecurityId"))
+			SetParam(strategy, "CashSecurityId", secondary);
+		if (strategy.Parameters.ContainsKey("Pairs"))
+			SetParam(strategy, "Pairs", new[] { primary.Id + "|" + secondary });
+		var paired = strategy.Parameters.ContainsKey("Universe") || strategy.Parameters.ContainsKey("Security2Id") || strategy.Parameters.ContainsKey("FactorUniverse") || strategy.Parameters.ContainsKey("Curves") || strategy.Parameters.ContainsKey("CashSecurityId");
+		foreach (var (name, expected) in values)
+			if (expected is decimal number)
+			{
+				IsTrue(strategy.Parameters[name].Value is decimal or double, $"{key}.{name} must support fractional settings.");
+				SetParam(strategy, name, number + .125m);
+				AreEqual(number + .125m, Convert.ToDecimal(strategy.Parameters[name].Value, CultureInfo.InvariantCulture));
+			}
+
+		var clone = (Strategy)await strategy.CloneAsync(CancellationToken);
+		clone.Security = primary;
+		foreach (var candidate in new[]
+		{
+			strategy,
+			clone
+		}
+
+		)
+		{
+			var inputs = candidate.GetWorkingSecurities().ToArray();
+			AreEqual(paired ? 2 : 1, inputs.Length, "The native working-input contract must enumerate all and only required price streams.");
+			AreEqual(inputs.Length, inputs.Select(x => x.sec.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+			IsTrue(inputs.All(x => Equals(x.dt, strategy.Parameters["CandleType"].Value)));
+			foreach (var (name, expected) in values)
+				if (expected is decimal)
+					AreEqual(Convert.ToDecimal(strategy.Parameters[name].Value), Convert.ToDecimal(candidate.Parameters[name].Value), $"{key}.{name} clone");
+		}
+	}
+
+	[TestMethod, TestCategory("Shard04"), DataRow(false), DataRow(true)]
+	public async Task S0356_UtcHoursControlRoundedFullPositionsEveryWeekday(bool shifted)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromHours(1), 8);
+		// Finish in the flat noon interval, with every tested entry followed by executable archived quotes.
+		var replay = fixture.data with { To = fixture.data.From.AddDays(7).AddHours(12) };
+		var hours = shifted ? new[] { 7, 8 } : new[] { 0, 1, 2, 3 };
+		var entries = 0;
+		var liquidations = 0;
+		var weekdays = new HashSet<DayOfWeek>();
+		await VerifyBatchTargets("0356_Bitcoin_Intraday_Seasonality", replay, (s, _) =>
+		{
+			SetParam(s, "HoursLong", hours);
+		}, (s, c) =>
+		{
+			var inSeason = hours.Contains(c.OpenTime.AddHours(1).Hour);
+			var step = s.Security.VolumeStep.Value;
+			var target = inSeason ? Math.Floor(Math.Max(0m, s.Portfolio.CurrentValue ?? 0m) / c.ClosePrice / step) * step : 0m;
+			var difference = target - s.Position;
+			if (target != 0m && (Math.Abs(difference) * c.ClosePrice < 200m || Math.Abs(difference) < s.Security.MinVolume.Value))
+				return (true, null);
+			if (target != s.Position && s.IsOnline)
+			{
+				if (target == 0m)
+					liquidations++;
+				else
+				{
+					entries++;
+					weekdays.Add(c.OpenTime.DayOfWeek);
+				}
+			}
+			return (true, target);
+		});
+		IsTrue(entries > 2 && liquidations > 2 && weekdays.Count > 2, "All configured UTC hours apply across the week; there is no unpublished first-Monday filter.");
+	}
+
+	[TestMethod, TestCategory("Shard03"), DataRow(1), DataRow(-1)]
+	public async Task S0323_OnlyPriorSeasonalMonthsFilterTrueDonchianBreakouts(int direction)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(5), 7, true);
+		fixture.data.Primary.PriceStep = .0001m;
+		fixture.data.Primary.Decimals = 4;
+		await SaveContractCandles(fixture.data, TimeSpan.FromMinutes(5), fixture.bars);
+		var bars = fixture.bars;
+		var samples = bars.Where(b => direction * (b.close - b.open) > 0m).Take(2).ToArray();
+		var contrary = bars.First(b => direction * (b.close - b.open) < 0m);
+		var lines = new List<string> { "SecurityId,Month,Open,Close" };
+		void Row(int year, (DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume) b)
+			=> lines.Add(FormattableString.Invariant($"{fixture.data.Primary.Id},{year}-03,{b.open},{b.close}"));
+		Row(2022, samples[0]);
+		Row(2023, samples[1]);
+		Row(2024, contrary);
+		Row(2027, contrary);
+		var path = WritePortfolioCsv(lines);
+		var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(p => p.time, p => p.i);
+		var wait = 0;
+		var entries = 0;
+		await VerifyBatchTargets("0323_Donchian_Seasonal_Filter", fixture.data, (s, _) =>
+		{
+			SetParam(s, "SeasonalityHistoryFile", path);
+			SetParam(s, "CandleType", TimeSpan.FromMinutes(5).TimeFrame());
+			SetParam(s, "DonchianPeriod", 10);
+			SetParam(s, "SeasonalThreshold", .001m);
+			SetParam(s, "SignalCooldownBars", 3);
+			SubscribeReplayQuotes(s);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (i < 10)
+				return (true, null);
+			var high = bars.Skip(i - 10).Take(10).Max(b => b.high);
+			var low = bars.Skip(i - 10).Take(10).Min(b => b.low);
+			var cooling = wait > 0;
+			if (cooling)
+				wait--;
+			if (s.Position != 0m)
+			{
+				if (s.Position > 0m ? c.ClosePrice < (high + low) / 2m : c.ClosePrice > (high + low) / 2m)
+				{
+					wait = 3;
+					return (true, 0m);
+				}
+				return (true, null);
+			}
+			if (!cooling && (direction > 0 ? c.ClosePrice > high : c.ClosePrice < low))
+			{
+				entries++;
+				wait = 3;
+				return (true, direction * s.Volume);
+			}
+			return (true, null);
+		}, 2m, 2m);
+		IsTrue(entries > 0);
+	}
+
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1), DataRow(2)]
+	public async Task S0360_PublishedCapeRanksAllocateEqualWeightWithoutSyntheticEarnings(int mode)
+	{
+		var dates = new[] { new DateTime(2024, 3, 1, 9, 0, 0, DateTimeKind.Utc), new DateTime(2024, 3, 15, 9, 0, 0, DateTimeKind.Utc),
+			new DateTime(2024, 4, 1, 9, 0, 0, DateTimeKind.Utc), new DateTime(2024, 4, 15, 9, 0, 0, DateTimeKind.Utc),
+			new DateTime(2024, 5, 1, 9, 0, 0, DateTimeKind.Utc), new DateTime(2024, 5, 15, 9, 0, 0, DateTimeKind.Utc) };
+		var data = await CreateFactorDatedFixture(dates, TimeSpan.FromDays(1), TimeSpan.FromHours(7));
+		var reports = new List<string> { "PublishedAt,SecurityId,Cape" };
+		foreach (var security in new[] { data.Primary, data.Secondary })
+		{
+			var cheap = (security == data.Primary) != (mode == 1);
+			reports.Add(FormattableString.Invariant($"{dates[0].AddHours(-1):O},{security.Id},{(cheap ? 10m : 30m)}"));
+			reports.Add(FormattableString.Invariant($"{dates[2].AddHours(9):O},{security.Id},{(cheap ? 30m : 10m)}"));
+			reports.Add(FormattableString.Invariant($"{dates[^1].AddYears(3):O},{security.Id},1"));
+		}
+		var strategy = await CompileContractStrategy("0360_Country_Value_Factor");
+		var latest = new Dictionary<string, ICandleMessage>();
+		var holdings = new Dictionary<string, decimal>();
+		var orders = new List<Order>();
+		var entries = new Dictionary<Order, decimal>();
+		var months = new HashSet<int>();
+		var frozenTargets = new Dictionary<string, decimal>();
+		var targetMonth = 0;
+		await AsmInit.RunScenario(strategy, CancellationToken, data, (s, _) =>
+		{
+			SetParam(s, "Universe", new[] { data.Primary.Id, data.Secondary.Id });
+			SetParam(s, "CapeHistoryFile", WritePortfolioCsv(reports));
+			SetParam(s, "SelectionCount", mode == 2 ? 2 : 1);
+			s.CandleReceived += (_, c) =>
+			{
+				if (c.State != CandleStates.Finished)
+					return;
+				latest[c.SecurityId.ToStringId()] = c;
+				if (latest.Count != 2 || latest.Values.Any(v => v.OpenTime != c.OpenTime) || targetMonth == c.OpenTime.Month)
+					return;
+				targetMonth = c.OpenTime.Month;
+				var budget = (s.Portfolio.CurrentValue ?? 0m) / (mode == 2 ? 2m : 1m);
+				foreach (var security in new[] { data.Primary, data.Secondary })
+				{
+					var cheap = (security == data.Primary) != (mode == 1);
+					var selected = mode == 2 || (targetMonth < 5 ? cheap : !cheap);
+					frozenTargets[security.Id] = selected ? Math.Floor(budget / latest[security.Id].ClosePrice / security.VolumeStep.Value) * security.VolumeStep.Value : 0m;
+				}
+			};
+			s.OrderRegistering += order =>
+			{
+				var candle = latest[order.Security.Id];
+				IsTrue(candle.OpenTime.Day == 1, "Intramonth publications cannot trigger an extra rebalance.");
+				var month = candle.OpenTime.Month;
+				var initiallyCheap = (order.Security == data.Primary) != (mode == 1);
+				var chosen = mode == 2 || (month < 5 ? initiallyCheap : !initiallyCheap);
+				var position = holdings.GetValueOrDefault(order.Security.Id);
+				if (order.Side == Sides.Sell)
+				{
+					IsFalse(chosen);
+					AreEqual(position, order.Volume, "Leaving the selected CAPE basket liquidates the actual filled holding.");
+				}
+				else
+				{
+					IsTrue(chosen);
+					AreEqual(frozenTargets[order.Security.Id] - position, order.Volume,
+						"Selected countries receive equal shares of equity frozen at the synchronized monthly decision.");
+				}
+				AreEqual(OrderTypes.Market, order.Type);
+				IsTrue(order.Volume > 0m && order.Volume % order.Security.VolumeStep.Value == 0m);
+				orders.Add(order);
+				months.Add(month);
+				entries[order] = position;
+			};
+			s.OwnTradeReceived += (_, t) =>
+			{
+				var id = t.Order.Security.Id;
+				holdings[id] = holdings.GetValueOrDefault(id) + (t.Order.Side == Sides.Buy ? t.Trade.Volume : -t.Trade.Volume);
+				AreEqual(holdings[id], s.GetPositionValue(t.Order.Security, s.Portfolio).GetValueOrDefault());
+				IsTrue(holdings[id] >= 0m, "Country value is a long-only allocation.");
+			};
+		}, null, null, true, TimeSpan.FromSeconds(90));
+		AreEqual(mode == 2 ? 2 : 3, orders.Count);
+		IsTrue(months.Contains(3));
+		if (mode != 2)
+		{
+			IsTrue(months.Contains(5));
+			AreEqual(1, holdings.Count(p => p.Value > 0m));
+		}
+	}
+
+	[TestMethod, TestCategory("Shard01"), DataRow(20), DataRow(40)]
+	public async Task S0361_FormedOilMomentumRotatesMonthlyBetweenEquityAndCash(int lookback)
+	{
+		var from = new DateTime(2023, 10, 1, 0, 0, 0, DateTimeKind.Utc);
+		var fixture = await CreateNextCalendarFixture(from, 400);
+		var data = fixture.data;
+		var archive = await AsmInit.CreateArchiveMarketData(CancellationToken);
+		var source = new List<ICandleMessage>();
+		await foreach (var c in archive.Storage.GetCandleMessageStorage(archive.Secondary.Id.ToSecurityId(), TimeSpan.FromMinutes(1).TimeFrame()).LoadAsync(archive.From).WithCancellation(CancellationToken))
+			source.Add(c);
+		var ordered = source.OrderBy(c => c.ClosePrice).ToArray();
+		// Whole packaged TON candles are dated explicitly to exercise positive and negative oil-role momentum; this is not oil-return evidence.
+		var oilBars = Enumerable.Range(0, fixture.bars.Length).Select(i =>
+		{
+			var offset = i / 120 % 2 == 0 ? i % 120 : 119 - i % 120;
+			var c = ordered[offset * (ordered.Length - 1) / 119];
+			return (time: from.AddDays(i), open: c.OpenPrice, high: c.HighPrice, low: c.LowPrice, close: c.ClosePrice, volume: c.TotalVolume);
+		}).ToArray();
+		var secondary = new ReplayMarketData(data.Storage, data.Cache, data.Secondary, data.Primary, data.From, data.To);
+		data.Secondary.VolumeStep = .1m;
+		data.Secondary.MinVolume = .1m;
+		data.Secondary.MaxVolume = 1000000m;
+		data.Secondary.PriceStep = .0001m;
+		data.Secondary.Decimals = 4;
+		await SaveContractCandles(secondary, TimeSpan.FromDays(1), oilBars);
+		var strategy = await CompileContractStrategy("0361_Crude_Oil_Predicts_Equity");
+		var latest = new Dictionary<string, ICandleMessage>();
+		var holdings = new Dictionary<string, decimal>();
+		var buys = new HashSet<string>();
+		var months = new HashSet<int>();
+		var previousMonth = 0;
+		var desiredId = (string)null;
+		var frozenTargets = new Dictionary<string, decimal>();
+		var orders = new List<Order>();
+		await AsmInit.RunScenario(strategy, CancellationToken, data, (s, _) =>
+		{
+			SetParam(s, "OilSecurityId", data.Secondary.Id);
+			SetParam(s, "CashEtfSecurityId", data.Secondary.Id);
+			SetParam(s, "Lookback", lookback);
+			s.CandleReceived += (_, c) =>
+			{
+				if (c.State != CandleStates.Finished)
+					return;
+				latest[c.SecurityId.ToStringId()] = c;
+				if (latest.Count != 2 || latest.Values.Any(v => v.OpenTime != c.OpenTime))
+					return;
+				var index = (c.OpenTime.Date - from).Days;
+				var month = c.OpenTime.Year * 100 + c.OpenTime.Month;
+				if (index < lookback || month == previousMonth)
+					return;
+				previousMonth = month;
+				desiredId = oilBars[index].close > oilBars[index - lookback].close ? data.Primary.Id : data.Secondary.Id;
+				foreach (var security in new[] { data.Primary, data.Secondary })
+					frozenTargets[security.Id] = security.Id == desiredId
+						? Math.Floor((s.Portfolio.CurrentValue ?? 0m) / latest[security.Id].ClosePrice / security.VolumeStep.Value) * security.VolumeStep.Value : 0m;
+			};
+			s.OrderRegistering += order =>
+			{
+				var bar = latest[order.Security.Id];
+				var index = (bar.OpenTime.Date - from).Days;
+				IsTrue(index >= lookback);
+				var month = bar.OpenTime.Year * 100 + bar.OpenTime.Month;
+				IsTrue(bar.OpenTime.Day == 1 || index == lookback, "Oil momentum is a monthly rotation, not a per-bar trend crossover.");
+				if (order.Side == Sides.Buy)
+				{
+					AreEqual(desiredId, order.Security.Id);
+					buys.Add(order.Security.Id);
+				}
+				var delta = frozenTargets[order.Security.Id] - holdings.GetValueOrDefault(order.Security.Id);
+				AreEqual(delta > 0m ? Sides.Buy : Sides.Sell, order.Side);
+				AreEqual(Math.Abs(delta), order.Volume, "Monthly adjustments use the frozen target minus actual fills, including reductions of the retained asset.");
+				IsTrue(order.Volume > 0m && order.Volume % order.Security.VolumeStep.Value == 0m);
+				AreEqual(OrderTypes.Market, order.Type);
+				orders.Add(order);
+				months.Add(month);
+			};
+			s.OwnTradeReceived += (_, t) =>
+			{
+				var id = t.Order.Security.Id;
+				holdings[id] = holdings.GetValueOrDefault(id) + (t.Order.Side == Sides.Buy ? t.Trade.Volume : -t.Trade.Volume);
+				IsTrue(holdings[id] >= 0m);
+				AreEqual(holdings[id], s.GetPositionValue(t.Order.Security, s.Portfolio).GetValueOrDefault());
+			};
+		}, null, null, true, TimeSpan.FromSeconds(90));
+		IsTrue(orders.Count > 4 && buys.Count == 2 && months.Count > 4, "Both completed-history regimes must make and fill real allocation decisions.");
+	}
 
 	[TestMethod, TestCategory("Shard03"), DataRow(0), DataRow(1)]
 	public async Task S0339_PublishedInputsDriveIndependentSignals(int mode)
 		=> await CheckCompositeExternalTargets("0339_MACD_Sentiment_Filter", mode);
 
+	[TestMethod, TestCategory("Shard04"), DataRow(0), DataRow(1)]
+	public async Task S0340_PublishedInputsDriveIndependentSignals(int mode)
+		=> await CheckCompositeExternalTargets("0340_Ichimoku_Implied_Volatility", mode);
+
 	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
 	public async Task S0342_PublishedInputsDriveIndependentSignals(int mode)
 		=> await CheckCompositeExternalTargets("0342_Donchian_Sentiment_Spike", mode);
+
+	[TestMethod, TestCategory("Shard02"), DataRow(0), DataRow(1)]
+	public async Task S0346_PublishedInputsDriveIndependentSignals(int mode)
+		=> await CheckCompositeExternalTargets("0346_Parabolic_SAR_Sentiment_Divergence", mode);
 
 	[TestMethod, TestCategory("Shard03"), DataRow(0), DataRow(1)]
 	public async Task S0347_PublishedInputsDriveIndependentSignals(int mode)
@@ -64,10 +4255,80 @@ public abstract partial class StrategyTests
 	public async Task S0349_PublishedInputsDriveIndependentSignals(int mode)
 		=> await CheckCompositeExternalTargets("0349_ADX_Sentiment_Momentum", mode);
 
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0350_PublishedInputsDriveIndependentSignals(int mode)
+		=> await CheckCompositeExternalTargets("0350_CCI_Put_Call_Ratio_Divergence", mode);
+
+	[TestMethod, TestCategory("Shard03")]
+	[DataRow("0339_MACD_Sentiment_Filter", 0)]
+	[DataRow("0339_MACD_Sentiment_Filter", 1)]
+	[DataRow("0339_MACD_Sentiment_Filter", 2)]
+	[DataRow("0339_MACD_Sentiment_Filter", 3)]
+	[DataRow("0340_Ichimoku_Implied_Volatility", 0)]
+	[DataRow("0340_Ichimoku_Implied_Volatility", 1)]
+	[DataRow("0340_Ichimoku_Implied_Volatility", 2)]
+	[DataRow("0340_Ichimoku_Implied_Volatility", 3)]
+	[DataRow("0342_Donchian_Sentiment_Spike", 0)]
+	[DataRow("0342_Donchian_Sentiment_Spike", 1)]
+	[DataRow("0342_Donchian_Sentiment_Spike", 2)]
+	[DataRow("0342_Donchian_Sentiment_Spike", 3)]
+	[DataRow("0346_Parabolic_SAR_Sentiment_Divergence", 0)]
+	[DataRow("0346_Parabolic_SAR_Sentiment_Divergence", 1)]
+	[DataRow("0346_Parabolic_SAR_Sentiment_Divergence", 2)]
+	[DataRow("0346_Parabolic_SAR_Sentiment_Divergence", 3)]
+	[DataRow("0347_RSI_Option_Open_Interest", 0)]
+	[DataRow("0347_RSI_Option_Open_Interest", 1)]
+	[DataRow("0347_RSI_Option_Open_Interest", 2)]
+	[DataRow("0347_RSI_Option_Open_Interest", 3)]
+	[DataRow("0348_Stochastic_Implied_Volatility_Skew", 0)]
+	[DataRow("0348_Stochastic_Implied_Volatility_Skew", 1)]
+	[DataRow("0348_Stochastic_Implied_Volatility_Skew", 2)]
+	[DataRow("0348_Stochastic_Implied_Volatility_Skew", 3)]
+	[DataRow("0349_ADX_Sentiment_Momentum", 0)]
+	[DataRow("0349_ADX_Sentiment_Momentum", 1)]
+	[DataRow("0349_ADX_Sentiment_Momentum", 2)]
+	[DataRow("0349_ADX_Sentiment_Momentum", 3)]
+	[DataRow("0350_CCI_Put_Call_Ratio_Divergence", 0)]
+	[DataRow("0350_CCI_Put_Call_Ratio_Divergence", 1)]
+	[DataRow("0350_CCI_Put_Call_Ratio_Divergence", 2)]
+	[DataRow("0350_CCI_Put_Call_Ratio_Divergence", 3)]
+	public async Task S0323_RequiredExternalInputsFailClosed(string key, int mode)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(5), 1, true);
+		var strategy = await CompileContractStrategy(key);
+		var names = CompositeSignalColumns(key[..4]);
+		IsTrue(strategy.Parameters.ContainsKey("SignalHistoryFile"), "The external source must be an explicit strategy parameter.");
+		var file = Path.Combine(AppContext.BaseDirectory, "ContractHistory", Guid.NewGuid().ToString("N") + ".csv");
+		var header = "PublishedAt,SecurityId," + string.Join(",", names);
+		var stamp = mode == 1 ? fixture.bars[^1].time.AddDays(2) : fixture.bars[0].time.AddDays(-3);
+		var values = string.Join(",", names.Select(_ => ".5"));
+		var row = $"{stamp:O},{fixture.data.Primary.Id},{values}";
+		if (mode != 0)
+			await File.WriteAllLinesAsync(file, mode == 3 ? [header, row, row] : [header, row], CancellationToken);
+		var orders = 0;
+		async Task Run() => await AsmInit.RunScenario(strategy, CancellationToken, fixture.data, (s, _) =>
+		{
+			SetParam(s, "SignalHistoryFile", file);
+			SetParam(s, "SignalMaxAge", TimeSpan.FromHours(1));
+			SetParam(s, "CandleType", TimeSpan.FromMinutes(5).TimeFrame());
+			s.OrderRegistering += _ => orders++;
+		}, null, null, false, TimeSpan.FromSeconds(30));
+		if (mode is 0 or 3)
+		{
+			var error = await ThrowsAsync<InvalidOperationException>(Run);
+			IsTrue(error.Message.Contains("SignalHistoryFile", StringComparison.Ordinal), error.Message);
+		}
+		else
+			await Run();
+		AreEqual(0, orders, "Missing, duplicate, future-only or stale observations cannot be replaced with simulated factors.");
+	}
+
 	private static string[] CompositeSignalColumns(string id) => id switch
 	{
+		"0340" => ["ImpliedVolatility"],
 		"0347" => ["CallOpenInterest", "PutOpenInterest"],
 		"0348" => ["CallIv", "PutIv"],
+		"0350" => ["PutCallRatio"],
 		_ => ["Sentiment"],
 	};
 
@@ -84,22 +4345,26 @@ public abstract partial class StrategyTests
 		var prices = bars.Select(b => b.close).ToArray();
 		var raw = bars.Select(b => (b.high, b.low, b.close)).ToArray();
 		var rsi = BatchRsi(prices, 14);
+		var atr = BatchAtr(raw, 14);
 		var columns = CompositeSignalColumns(id);
 		// Declared exogenous mechanics observations; the price/volume archive is never fabricated.
 		var observations = Enumerable.Range(0, n).Select(i => new[]
 		{
+			id == "0340" ? .1m + (i % 17) / 100m :
 			id == "0347" ? 100m + (i % 11 == 0 ? 1000m : 0m) :
 			id == "0348" ? .2m :
+			id == "0350" ? .5m + (i % 8) / 4m :
 			(i / (mode == 0 ? 13 : 9)) % 2 == 0 ? .9m : -.9m,
 			id == "0347" ? 100m + (i % 7 == 0 ? 1000m : 0m) : .2m + (i % 13) / 100m,
 		}).ToArray();
+		var file = Path.Combine(AppContext.BaseDirectory, "ContractHistory", Guid.NewGuid().ToString("N") + ".csv");
 		var csv = new List<string> { "PublishedAt,SecurityId," + string.Join(",", columns) };
 		for (var i = 0; i < n; i++)
 			csv.Add($"{bars[i].time:O},{data.Primary.Id}," + string.Join(",", observations[i].Take(columns.Length).Select(v => v.ToString(CultureInfo.InvariantCulture))));
 		// An unrelated security and a future publication must never replace the eligible input.
 		csv.Add($"{bars[0].time:O},OTHER@BNBFT," + string.Join(",", columns.Select(_ => ".75")));
 		csv.Add($"{bars[^1].time.AddDays(2):O},{data.Primary.Id}," + string.Join(",", columns.Select(_ => ".75")));
-		var file = WritePortfolioCsv(csv);
+		await File.WriteAllLinesAsync(file, csv, CancellationToken);
 		var config = new List<(string name, object value)> { ("SignalHistoryFile", file), ("SignalMaxAge", TimeSpan.FromDays(1)), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()) };
 		var ready = new bool[n];
 		var buy = new bool[n];
@@ -108,7 +4373,7 @@ public abstract partial class StrategyTests
 		var closeSell = new bool[n];
 		var cooldown = 3;
 		var reverse = true;
-		var stop = .5m;
+		decimal? stop = id is "0340" or "0346" or "0350" ? null : .5m;
 		if (id is "0347" or "0348" or "0349")
 			stop = 1m;
 		var period = mode == 0 ? 20 : 10;
@@ -119,7 +4384,7 @@ public abstract partial class StrategyTests
 		switch (id)
 		{
 			case "0339":
-				config.AddRange([("Threshold", .5m), ("CooldownBars", cooldown), ("StopLoss", stop)]);
+				config.AddRange([("Threshold", .5m), ("CooldownBars", cooldown), ("StopLoss", stop.Value)]);
 				var macd = BatchEma(prices, 12).Zip(BatchEma(prices, 26), (a, b) => a - b).ToArray();
 				var histogram = macd.Zip(SelectedEma(macd, 9), (a, b) => a - b).ToArray();
 				for (var i = 1; i < n; i++)
@@ -133,8 +4398,31 @@ public abstract partial class StrategyTests
 					closeSell[i] = value >= 0m || signal[i] > 0m;
 				}
 				break;
+			case "0340":
+				config.AddRange([("IVPeriod", period), ("CooldownBars", cooldown)]);
+				var ivMean = FortySma(signal, period);
+				var priorBull = false;
+				var priorBear = false;
+				for (var i = 76; i < n; i++)
+				{
+					decimal Mid(int length, int end) => (bars.Skip(end - length + 1).Take(length).Max(b => b.high) + bars.Skip(end - length + 1).Take(length).Min(b => b.low)) / 2m;
+					var tenkan = Mid(9, i);
+					var kijun = Mid(26, i);
+					var a = (Mid(9, i - 26) + Mid(26, i - 26)) / 2m;
+					var b = Mid(52, Math.Max(51, i - 26));
+					var bull = prices[i] > Math.Max(a, b) && tenkan > kijun && signal[i] > ivMean[i];
+					var bear = prices[i] < Math.Min(a, b) && tenkan < kijun && signal[i] > ivMean[i];
+					ready[i] = true;
+					buy[i] = bull && !priorBull;
+					sell[i] = bear && !priorBear;
+					closeBuy[i] = prices[i] <= Math.Max(a, b) || prices[i] < kijun;
+					closeSell[i] = prices[i] >= Math.Min(a, b) || prices[i] > kijun;
+					priorBull = bull;
+					priorBear = bear;
+				}
+				break;
 			case "0342":
-				config.AddRange([("SentimentPeriod", period), ("SentimentMultiplier", multiplier), ("DonchianPeriod", period), ("StopLoss", stop)]);
+				config.AddRange([("SentimentPeriod", period), ("SentimentMultiplier", multiplier), ("DonchianPeriod", period), ("StopLoss", stop.Value)]);
 				cooldown = 0;
 				var mean = FortySma(signal, period);
 				for (var i = period; i < n; i++)
@@ -149,8 +4437,24 @@ public abstract partial class StrategyTests
 					closeSell[i] = prices[i] > (high + low) / 2m || signal[i] > 0m;
 				}
 				break;
+			case "0346":
+				config.AddRange([("CooldownBars", cooldown), ("DivergenceLookback", 5)]);
+				var divergence = CompositeWindowDivergence(bars, signal, 5);
+				var sar = new ParabolicSar { Acceleration = .02m, AccelerationStep = .02m, AccelerationMax = .2m };
+				for (var i = 0; i < n; i++)
+				{
+					var output = sar.Process(TwentyCandle(data.Primary, bars[i]));
+					if (i < 10 || !sar.IsFormed || output.IsEmpty)
+						continue;
+					ready[i] = true;
+					buy[i] = divergence[i] > 0 && prices[i] > output.ToDecimal();
+					sell[i] = divergence[i] < 0 && prices[i] < output.ToDecimal();
+					closeBuy[i] = prices[i] < output.ToDecimal();
+					closeSell[i] = prices[i] > output.ToDecimal();
+				}
+				break;
 			case "0347":
-				config.AddRange([("OiPeriod", period), ("OiDeviationFactor", multiplier), ("CooldownBars", cooldown), ("StopLoss", stop)]);
+				config.AddRange([("OiPeriod", period), ("OiDeviationFactor", multiplier), ("CooldownBars", cooldown), ("StopLoss", stop.Value)]);
 				var calls = observations.Select(row => (decimal?)row[0]).ToArray();
 				var puts = observations.Select(row => (decimal?)row[1]).ToArray();
 				var callMean = FortySma(calls, period);
@@ -175,7 +4479,7 @@ public abstract partial class StrategyTests
 				}
 				break;
 			case "0348":
-				config.AddRange([("IvPeriod", period), ("CooldownBars", cooldown), ("StopLoss", stop)]);
+				config.AddRange([("IvPeriod", period), ("CooldownBars", cooldown), ("StopLoss", stop.Value)]);
 				var skew = observations.Select(row => (decimal?)(row[1] - row[0])).ToArray();
 				var skewMean = FortySma(skew, period);
 				var k = SelectedStochastic(raw, 14, 3);
@@ -193,7 +4497,7 @@ public abstract partial class StrategyTests
 				}
 				break;
 			case "0349":
-				config.AddRange([("SentimentPeriod", 5), ("AdxPeriod", 14), ("AdxThreshold", 15m), ("CooldownBars", cooldown), ("StopLoss", stop)]);
+				config.AddRange([("SentimentPeriod", 5), ("AdxPeriod", 14), ("AdxThreshold", 15m), ("CooldownBars", cooldown), ("StopLoss", stop.Value)]);
 				var adx = new AverageDirectionalIndex { Length = 14 };
 				decimal? previousPlus = null, previousMinus = null;
 				for (var i = 0; i < n; i++)
@@ -211,33 +4515,50 @@ public abstract partial class StrategyTests
 					previousMinus = minus;
 				}
 				break;
+			case "0350":
+				config.AddRange([("CciPeriod", period), ("AtrMultiplier", mode == 0 ? 2m : 3m), ("CooldownBars", cooldown)]);
+				var cci = TwentyCci(raw, period);
+				for (var i = 1; i < n; i++)
+				{
+					if (cci[i] is not decimal strength || cci[i - 1] is not decimal prior || atr[i] is null)
+						continue;
+					ready[i] = true;
+					buy[i] = prices[i] < prices[i - 1] && signal[i] > signal[i - 1] && prior >= -100m && strength < -100m;
+					sell[i] = prices[i] > prices[i - 1] && signal[i] < signal[i - 1] && prior <= 100m && strength > 100m;
+					closeBuy[i] = strength >= 20m;
+					closeSell[i] = strength <= -20m;
+				}
+				break;
 		}
 		var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(p => p.time, p => p.i);
 		var wait = 0;
 		var entries = 0;
 		var fills = 0;
+		var riskExits = 0;
 		var pending = (Order)null;
 		var expected = (decimal?)null;
 		var orders = new List<Order>();
 		var strategy = await CompileContractStrategy(key);
+		var entry = 0m;
+		var best = 0m;
+		var latestAtr = 0m;
+		var distance = 0m;
 		NextNativeFillReference native = null;
 		await AsmInit.RunScenario(strategy, CancellationToken, data, (s, _) =>
 		{
 			s.Volume = 4m;
 			foreach (var (name, value) in config)
 				SetParam(s, name, value);
-			native = new NextNativeFillReference(s);
-			s.ProcessStateChanged += changed =>
-			{
-				if (ReferenceEquals(changed, s) && s.ProcessState == ProcessStates.Started)
-					s.Subscribe(new Subscription(DataType.Level1, s.Security));
-			};
+			if (stop is not null)
+				native = new NextNativeFillReference(s);
+			SubscribeReplayQuotes(s);
 			s.CandleReceived += (_, c) =>
 			{
 				if (c.State != CandleStates.Finished)
 					return;
 				IsNull(expected);
 				var i = indices[c.OpenTime];
+				latestAtr = atr[i] ?? 0m;
 				if (!ready[i])
 					return;
 				var cooling = wait > 0;
@@ -249,7 +4570,13 @@ public abstract partial class StrategyTests
 					target = side * s.Volume;
 				else if (s.Position != 0m)
 				{
-					if (s.Position > 0m ? closeBuy[i] : closeSell[i])
+					if (id == "0346")
+						best = s.Position > 0m ? Math.Max(best, c.ClosePrice) : Math.Min(best, c.ClosePrice);
+					var stopped = id == "0350" && distance > 0m && (s.Position > 0m ? c.ClosePrice <= entry - distance : c.ClosePrice >= entry + distance);
+					var trailed = id == "0346" && (s.Position > 0m ? c.ClosePrice <= best * .98m || c.ClosePrice >= entry * 1.02m : c.ClosePrice >= best * 1.02m || c.ClosePrice <= entry * .98m);
+					if (stopped || trailed)
+						riskExits++;
+					if (stopped || trailed || (s.Position > 0m ? closeBuy[i] : closeSell[i]))
 						target = 0m;
 				}
 				else if (!cooling && side != 0)
@@ -263,7 +4590,7 @@ public abstract partial class StrategyTests
 			};
 			s.OrderRegistering += order =>
 			{
-				if (expected is not decimal delta)
+				if (expected is not decimal delta && native is not null)
 					native.RecordExit(order);
 				else
 				{
@@ -281,28 +4608,4961 @@ public abstract partial class StrategyTests
 			{
 				IsTrue(orders.Contains(trade.Order));
 				fills++;
+				if (s.Position != 0m)
+				{
+					entry = best = trade.Trade.Price;
+					distance = latestAtr * (mode == 0 ? 2m : 3m);
+				}
 			};
 		}, null, null, true, TimeSpan.FromSeconds(90));
 		IsNull(expected);
 		IsTrue(entries > 0 && fills == orders.Count);
-		IsTrue(native.ExitCount > 0);
-		var errors = native.Violations(stop, 2m, true);
-		AreEqual(0, errors.Length, string.Join(Environment.NewLine, errors));
+		if (native is not null)
+		{
+			IsTrue(native.ExitCount > 0);
+			var errors = native.Violations(stop.Value, 2m, true);
+			AreEqual(0, errors.Length, string.Join(Environment.NewLine, errors));
+		}
 		foreach (var order in orders)
 		{
 			AreEqual(OrderStates.Done, order.State);
 			AreEqual(0m, order.Balance);
 		}
-		TestContext.WriteLine($"Published inputs {key}, mode={mode}, entries={entries}, fills={fills}.");
+		TestContext.WriteLine($"Published inputs {key}, mode={mode}, entries={entries}, fills={fills}, risk exits={riskExits}.");
+	}
+
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0319_CompositeModelsMatchIndependentCalculations(int mode)
+		=> await CheckCompositeModelTargets("0319_Bollinger_K-Means_Cluster", mode);
+
+	[TestMethod, TestCategory("Shard02"), DataRow(0), DataRow(1)]
+	public async Task S0322_CompositeModelsMatchIndependentCalculations(int mode)
+		=> await CheckCompositeModelTargets("0322_Supertrend_RSI_Divergence", mode);
+
+	[TestMethod, TestCategory("Shard04"), DataRow(0), DataRow(1)]
+	public async Task S0324_CompositeModelsMatchIndependentCalculations(int mode)
+		=> await CheckCompositeModelTargets("0324_Keltner_Kalman_Filter", mode);
+
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0325_CompositeModelsMatchIndependentCalculations(int mode)
+		=> await CheckCompositeModelTargets("0325_Hull_MA_Volatility_Contraction", mode);
+
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0326_CompositeModelsMatchIndependentCalculations(int mode)
+		=> await CheckCompositeModelTargets("0326_VWAP_Stochastic_Divergence", mode);
+
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0327_CompositeModelsMatchIndependentCalculations(int mode)
+		=> await CheckCompositeModelTargets("0327_Parabolic_SAR_Hurst_Filter", mode);
+
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1)]
+	public async Task S0328_CompositeModelsMatchIndependentCalculations(int mode)
+		=> await CheckCompositeModelTargets("0328_Bollinger_Kalman_Filter", mode);
+
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0329_CompositeModelsMatchIndependentCalculations(int mode)
+		=> await CheckCompositeModelTargets("0329_MACD_Volume_Cluster", mode);
+
+	[TestMethod, TestCategory("Shard02"), DataRow(0), DataRow(1)]
+	public async Task S0330_CompositeModelsMatchIndependentCalculations(int mode)
+		=> await CheckCompositeModelTargets("0330_Ichimoku_Volatility_Contraction", mode);
+
+	[TestMethod, TestCategory("Shard04"), DataRow(0), DataRow(1)]
+	public async Task S0332_CompositeModelsMatchIndependentCalculations(int mode)
+		=> await CheckCompositeModelTargets("0332_Donchian_Hurst_Exponent", mode);
+
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0334_CompositeModelsMatchIndependentCalculations(int mode)
+		=> await CheckCompositeModelTargets("0334_Hull_MA_K-Means_Cluster", mode);
+
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0335_CompositeModelsMatchIndependentCalculations(int mode)
+		=> await CheckCompositeModelTargets("0335_VWAP_Hidden_Markov_Model", mode);
+
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1)]
+	public async Task S0336_CompositeModelsMatchIndependentCalculations(int mode)
+		=> await CheckCompositeModelTargets("0336_Parabolic_SAR_RSI_Divergence", mode);
+
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0337_CompositeModelsMatchIndependentCalculations(int mode)
+		=> await CheckCompositeModelTargets("0337_Adaptive_RSI_Volume_Filter", mode);
+
+	[TestMethod, TestCategory("Shard02"), DataRow(0), DataRow(1)]
+	public async Task S0338_CompositeModelsMatchIndependentCalculations(int mode)
+		=> await CheckCompositeModelTargets("0338_Adaptive_Bollinger_Breakout", mode);
+
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0345_CompositeModelsMatchIndependentCalculations(int mode)
+		=> await CheckCompositeModelTargets("0345_VWAP_Behavioral_Bias_Filter", mode);
+
+	private async Task CheckCompositeModelTargets(string key, int mode)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(5), 7, true);
+		var data = fixture.data;
+		data.Primary.PriceStep = .0001m;
+		data.Primary.Decimals = 4;
+		await SaveContractCandles(data, TimeSpan.FromMinutes(5), fixture.bars);
+		var bars = fixture.bars;
+		var prices = bars.Select(b => b.close).ToArray();
+		var raw = bars.Select(b => (b.high, b.low, b.close)).ToArray();
+		var size = bars.Length;
+		var id = key[..4];
+		var length = mode == 0 ? 20 : 12;
+		var oscillatorLength = mode == 0 ? 14 : 7;
+		var coefficient = mode == 0 ? 1m : .5m;
+		var ready = new bool[size];
+		var buy = new bool[size];
+		var sell = new bool[size];
+		var closeBuy = new bool[size];
+		var closeSell = new bool[size];
+		var configure = new List<(string name, object value)> { ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()) };
+		var cooldown = 0;
+		var reverse = true;
+		decimal? stop = id == "0334" ? null : 1m;
+		var take = id is "0319" or "0322" or "0324" or "0325" or "0326" or "0327" or "0328" or "0329" or "0330" or "0336" or "0337" or "0338" ? 2m : 0m;
+		if (id is "0319" or "0324" or "0325" or "0326")
+			stop = 2m;
+		var atr = BatchAtr(raw, oscillatorLength);
+		var rsi = BatchRsi(prices, oscillatorLength);
+		var volumes = bars.Select(b => (decimal?)b.volume).ToArray();
+		var meanVolume = FortySma(volumes, length);
+		var sdVolume = volumes.Select((_, i) => i < length - 1 ? (decimal?)null : FortyDeviation(volumes.Skip(i - length + 1).Take(length).Select(v => v.Value))).ToArray();
+		decimal?[] Hull(int n)
+		{
+			var values = prices.Select(p => (decimal?)p).ToArray();
+			return FortyWma(FortyWma(values, n / 2).Zip(FortyWma(values, n), (a, b) => 2m * a - b).ToArray(), (int)Math.Sqrt(n));
+		}
+		var weighted = 0m;
+		var volume = 0m;
+		var vwap = new decimal[size];
+		for (var i = 0; i < size; i++)
+		{
+			weighted += (bars[i].high + bars[i].low + bars[i].close) / 3m * bars[i].volume;
+			volume += bars[i].volume;
+			vwap[i] = volume > 0m ? weighted / volume : prices[i];
+		}
+		var bands = SelectedBands(prices, length);
+		var atrMean = FortySma(atr, oscillatorLength);
+		var atrSd = atr.Select((_, i) => i < oscillatorLength - 1 || atr.Skip(i - oscillatorLength + 1).Take(oscillatorLength).Any(v => v is null)
+			? (decimal?)null : FortyDeviation(atr.Skip(i - oscillatorLength + 1).Take(oscillatorLength).Select(v => v.Value))).ToArray();
+		switch (id)
+		{
+			case "0319":
+				configure.AddRange([("BollingerLength", length), ("BollingerDeviation", coefficient), ("KMeansHistoryLength", length)]);
+				var fixedRsi = BatchRsi(prices, 14);
+				var fixedAtr = BatchAtr(raw, 14);
+				for (var i = 14 + length - 1; i < size; i++)
+				{
+					var rows = Enumerable.Range(i - length + 1, length).Select(j => new[] { prices[j], fixedRsi[j].Value / 100m, bars[j].volume }).ToArray();
+					var cluster = CompositeClusterReference(rows);
+					var buffer = Math.Max(fixedAtr[i].Value * .1m, .0001m);
+					ready[i] = true;
+					buy[i] = prices[i] < bands[i].mean - coefficient * bands[i].sd - buffer && cluster == -1;
+					sell[i] = prices[i] > bands[i].mean + coefficient * bands[i].sd + buffer && cluster == 1;
+					closeBuy[i] = prices[i] > bands[i].mean;
+					closeSell[i] = prices[i] < bands[i].mean;
+				}
+				break;
+			case "0322":
+			case "0336":
+				configure.AddRange([("RsiPeriod", oscillatorLength), ("DivergenceLookback", 5)]);
+				decimal?[] trend;
+				if (id == "0322")
+				{
+					configure.AddRange([("SupertrendPeriod", 10), ("SupertrendMultiplier", 3m)]);
+					trend = FortySupertrend(bars, 10, _ => 3m).Select(t => t.line).ToArray();
+				}
+				else
+				{
+					configure.AddRange([("RsiOversold", 45m), ("RsiOverbought", 55m), ("CooldownBars", 3)]);
+					cooldown = 3;
+					var sar = new ParabolicSar { Acceleration = .02m, AccelerationStep = .02m, AccelerationMax = .2m };
+					trend = bars.Select(b => sar.Process(TwentyCandle(data.Primary, b))).Select(v => v.IsEmpty || !v.IsFinal ? (decimal?)null : v.ToDecimal()).ToArray();
+				}
+				var divergence = CompositeWindowDivergence(bars, rsi, 5);
+				for (var i = oscillatorLength + 10; i < size; i++)
+				{
+					if (trend[i] is not decimal line)
+						continue;
+					ready[i] = true;
+					buy[i] = divergence[i] > 0 && prices[i] > line && rsi[i] < (id == "0322" ? 60m : 55m);
+					sell[i] = divergence[i] < 0 && prices[i] < line && rsi[i] > (id == "0322" ? 40m : 45m);
+					closeBuy[i] = prices[i] < line || rsi[i] >= (id == "0322" ? 60m : 55m);
+					closeSell[i] = prices[i] > line || rsi[i] <= (id == "0322" ? 40m : 45m);
+				}
+				break;
+			case "0324":
+				configure.AddRange([("EmaPeriod", length), ("AtrPeriod", oscillatorLength), ("AtrMultiplier", coefficient)]);
+				var ema = BatchEma(prices, length);
+				var kalman = CompositeKalmanReference(prices, .01m, .1m);
+				reverse = false;
+				for (var i = Math.Max(length - 1, 9); i < size; i++)
+				{
+					if (ema[i] is not decimal mean || atr[i] is not decimal a)
+						continue;
+					var slope = FortySlope(kalman.Skip(i - 9).Take(10).ToArray());
+					ready[i] = true;
+					buy[i] = prices[i] > mean + coefficient * a && slope > 0m;
+					sell[i] = prices[i] < mean - coefficient * a && slope < 0m;
+					closeBuy[i] = prices[i] <= mean || slope <= 0m;
+					closeSell[i] = prices[i] >= mean || slope >= 0m;
+				}
+				break;
+			case "0325":
+				configure.AddRange([("HmaPeriod", 9), ("AtrPeriod", oscillatorLength), ("VolatilityContractionFactor", coefficient)]);
+				var hull = Hull(9);
+				for (var i = 1; i < size; i++)
+				{
+					if (hull[i] is not decimal current || hull[i - 1] is not decimal prior || atrMean[i] is not decimal mean || atrSd[i] is not decimal sd)
+						continue;
+					ready[i] = true;
+					buy[i] = current > prior && atr[i] < mean - coefficient * sd;
+					sell[i] = current < prior && atr[i] < mean - coefficient * sd;
+					closeBuy[i] = current < prior;
+					closeSell[i] = current > prior;
+				}
+				break;
+			case "0326":
+				configure.AddRange([("AdxPeriod", oscillatorLength), ("AdxThreshold", 15m), ("AdxExitThreshold", 10m), ("StochPeriod", oscillatorLength), ("KPeriod", 3), ("DPeriod", 3), ("DivergenceLookback", 5), ("SignalCooldownBars", 3)]);
+				cooldown = 3;
+				var k = SelectedStochastic(raw, oscillatorLength, 3);
+				var d = FortySma(k, 3);
+				var stochDivergence = CompositeWindowDivergence(bars, k, 5);
+				var adx = new AverageDirectionalIndex { Length = oscillatorLength };
+				for (var i = 0; i < size; i++)
+				{
+					var output = (AverageDirectionalIndexValue)adx.Process(TwentyCandle(data.Primary, bars[i]));
+					if (!adx.IsFormed || d[i] is null || i < oscillatorLength + 11 || output.MovingAverage is not decimal strength || output.Dx.Plus is not decimal plus || output.Dx.Minus is not decimal minus)
+						continue;
+					ready[i] = true;
+					buy[i] = strength >= 15m && stochDivergence[i] > 0 && prices[i] < vwap[i];
+					sell[i] = strength >= 15m && stochDivergence[i] < 0 && prices[i] > vwap[i];
+					closeBuy[i] = prices[i] >= vwap[i] || strength < 10m || k[i] >= 80m;
+					closeSell[i] = prices[i] <= vwap[i] || strength < 10m || k[i] <= 20m;
+				}
+				break;
+			case "0327":
+				var hurstLength = mode == 0 ? 20 : 32;
+				configure.AddRange([("HurstPeriod", hurstLength), ("SignalCooldownBars", 3)]);
+				cooldown = 3;
+				var sarHurst = new ParabolicSar { Acceleration = .02m, AccelerationStep = .02m, AccelerationMax = .2m };
+				bool? priorAbove = null;
+				for (var i = 0; i < size; i++)
+				{
+					var output = sarHurst.Process(TwentyCandle(data.Primary, bars[i]));
+					if (i < hurstLength - 1 || output.IsEmpty || !sarHurst.IsFormed)
+						continue;
+					var path = prices.Skip(i - hurstLength + 1).Take(hurstLength).ToArray();
+					var mean = path.Average();
+					var cumulative = new decimal[path.Length];
+					for (var j = 0; j < path.Length; j++)
+						cumulative[j] = (j == 0 ? 0m : cumulative[j - 1]) + path[j] - mean;
+					var deviation = FortyDeviation(path);
+					if (deviation == 0m)
+						continue;
+					var h = (decimal)(Math.Log((double)((cumulative.Max() - cumulative.Min()) / deviation)) / Math.Log(hurstLength));
+					var above = prices[i] > output.ToDecimal();
+					ready[i] = priorAbove is not null;
+					buy[i] = h > .55m && priorAbove == false && above;
+					sell[i] = h > .55m && priorAbove == true && !above;
+					closeBuy[i] = closeSell[i] = h <= .55m;
+					priorAbove = above;
+				}
+				break;
+			case "0328":
+				configure.AddRange([("BollingerLength", length), ("BollingerDeviation", coefficient), ("SignalCooldownBars", 3)]);
+				cooldown = 3;
+				var kalmanBand = CompositeKalmanReference(prices, .01m, .1m);
+				for (var i = Math.Max(length - 1, 10); i < size; i++)
+				{
+					ready[i] = true;
+					buy[i] = bars[i].low <= bands[i].mean - coefficient * bands[i].sd && kalmanBand[i] > kalmanBand[i - 1];
+					sell[i] = bars[i].high >= bands[i].mean + coefficient * bands[i].sd && kalmanBand[i] < kalmanBand[i - 1];
+					closeBuy[i] = prices[i] >= bands[i].mean;
+					closeSell[i] = prices[i] <= bands[i].mean;
+				}
+				break;
+			case "0329":
+				configure.AddRange([("VolumePeriod", length), ("VolumeDeviationFactor", coefficient)]);
+				var macd = BatchEma(prices, 12).Zip(BatchEma(prices, 26), (a, b) => a - b).ToArray();
+				var histogram = macd.Zip(SelectedEma(macd, 9), (a, b) => a - b).ToArray();
+				for (var i = 0; i < size; i++)
+				{
+					if (histogram[i] is not decimal value || meanVolume[i] is not decimal mean || sdVolume[i] is not decimal sd)
+						continue;
+					ready[i] = true;
+					buy[i] = value > 0m && bars[i].volume > mean + coefficient * sd;
+					sell[i] = value < 0m && bars[i].volume > mean + coefficient * sd;
+					closeBuy[i] = value < 0m;
+					closeSell[i] = value > 0m;
+				}
+				break;
+			case "0330":
+				configure.AddRange([("AtrPeriod", oscillatorLength), ("DeviationFactor", coefficient)]);
+				for (var i = 76; i < size; i++)
+				{
+					if (atrMean[i] is not decimal mean || atrSd[i] is not decimal sd)
+						continue;
+					decimal Mid(int n, int end) => (bars.Skip(end - n + 1).Take(n).Max(b => b.high) + bars.Skip(end - n + 1).Take(n).Min(b => b.low)) / 2m;
+					var tenkan = Mid(9, i);
+					var kijun = Mid(26, i);
+					var a = (Mid(9, i - 26) + Mid(26, i - 26)) / 2m;
+					var b = Mid(52, i - 26);
+					var contracted = atr[i] <= mean - coefficient * sd;
+					ready[i] = true;
+					buy[i] = contracted && prices[i] > Math.Max(a, b) && tenkan > kijun;
+					sell[i] = contracted && prices[i] < Math.Min(a, b) && tenkan < kijun;
+					closeBuy[i] = prices[i] < Math.Min(a, b) || prices[i] < kijun;
+					closeSell[i] = prices[i] > Math.Max(a, b) || prices[i] > kijun;
+				}
+				break;
+			case "0332":
+				configure.AddRange([("DonchianPeriod", length), ("HurstPeriod", length), ("HurstThreshold", .35m), ("StopLossPercent", 1m)]);
+				for (var i = length; i < size; i++)
+				{
+					var path = prices.Skip(i - length + 1).Take(length).ToArray();
+					var variation = path.Zip(path.Skip(1), (a, b) => Math.Abs(b - a)).Sum();
+					var range = path.Max() - path.Min();
+					var dimension = range <= 0m || variation <= 0m ? 1.5m : Math.Clamp(1m + (decimal)(Math.Log((double)(variation / range)) / Math.Log(2 * (length - 1))), 1m, 2m);
+					var priorBars = bars.Skip(i - length).Take(length).ToArray();
+					var high = priorBars.Max(b => b.high);
+					var low = priorBars.Min(b => b.low);
+					ready[i] = true;
+					buy[i] = 2m - dimension > .35m && prices[i] > high;
+					sell[i] = 2m - dimension > .35m && prices[i] < low;
+					closeBuy[i] = prices[i] < (high + low) / 2m;
+					closeSell[i] = prices[i] > (high + low) / 2m;
+				}
+				break;
+			case "0334":
+				configure.AddRange([("HullPeriod", 9), ("RsiPeriod", oscillatorLength), ("ClusterDataLength", length), ("AtrPeriod", oscillatorLength), ("AtrMultiplier", 2m)]);
+				var clusteredHull = Hull(9);
+				for (var i = oscillatorLength + length - 1; i < size; i++)
+				{
+					var rows = Enumerable.Range(i - length + 1, length).Select(j => new[] { (prices[j] - prices[j - 1]) / prices[j - 1], rsi[j].Value / 100m, bars[j].volume }).ToArray();
+					var cluster = CompositeClusterReference(rows);
+					ready[i] = true;
+					buy[i] = clusteredHull[i] > clusteredHull[i - 1] && cluster == 1;
+					sell[i] = clusteredHull[i] < clusteredHull[i - 1] && cluster == -1;
+					closeBuy[i] = clusteredHull[i] < clusteredHull[i - 1];
+					closeSell[i] = clusteredHull[i] > clusteredHull[i - 1];
+				}
+				break;
+			case "0335":
+				configure.AddRange([("HmmDataLength", length), ("StopLossPercent", 1m)]);
+				for (var i = length - 1; i < size; i++)
+				{
+					var observations = Enumerable.Range(i - length + 2, length - 1).Select(j => (prices[j] < prices[j - 1] ? 0 : 2) + (bars[j - 1].volume > 0m && bars[j].volume / bars[j - 1].volume > 1.1m ? 1 : 0)).ToArray();
+					var state = CompositeHmmReference(observations);
+					ready[i] = true;
+					buy[i] = state == 1 && prices[i] > vwap[i];
+					sell[i] = state == 2 && prices[i] < vwap[i];
+				}
+				break;
+			case "0337":
+				configure.AddRange([("MinRsiPeriod", 7), ("MaxRsiPeriod", 14), ("AtrPeriod", oscillatorLength), ("VolumeLookback", length), ("CooldownBars", 3)]);
+				cooldown = 3;
+				var fastRsi = BatchRsi(prices, 7);
+				var slowRsi = BatchRsi(prices, 14);
+				for (var i = 0; i < size; i++)
+				{
+					if (fastRsi[i] is not decimal fast || slowRsi[i] is not decimal slow || atr[i] is not decimal a || meanVolume[i] is not decimal mean)
+						continue;
+					var weight = Math.Clamp(a / Math.Max(prices[i] * .02m, 1m), 0m, 1m);
+					var adaptive = slow + (fast - slow) * weight;
+					ready[i] = true;
+					buy[i] = bars[i].volume >= mean * .9m && adaptive <= 45m - 5m * weight;
+					sell[i] = bars[i].volume >= mean * .9m && adaptive >= 55m + 5m * weight;
+					closeBuy[i] = adaptive >= 52m;
+					closeSell[i] = adaptive <= 48m;
+				}
+				break;
+			case "0338":
+				configure.AddRange([("MinBollingerPeriod", 10), ("MaxBollingerPeriod", length + 10), ("MinBollingerDeviation", coefficient), ("MaxBollingerDeviation", coefficient + .5m), ("AtrPeriod", oscillatorLength), ("CooldownBars", 3)]);
+				cooldown = 3;
+				reverse = false;
+				var fastBands = SelectedBands(prices, 10);
+				var slowBands = SelectedBands(prices, length + 10);
+				for (var i = length + 9; i < size; i++)
+				{
+					if (atr[i] is not decimal a)
+						continue;
+					var fast = a >= atr.Take(i + 1).Where(v => v is not null).Average();
+					var band = fast ? fastBands[i] : slowBands[i];
+					var deviation = fast ? coefficient + .5m : coefficient;
+					ready[i] = true;
+					buy[i] = prices[i] > band.mean + deviation * band.sd;
+					sell[i] = prices[i] < band.mean - deviation * band.sd;
+					closeBuy[i] = prices[i] <= band.mean;
+					closeSell[i] = prices[i] >= band.mean;
+				}
+				break;
+			case "0345":
+				configure.AddRange([("BiasWindowSize", length), ("BiasThreshold", mode == 0 ? .3m : .2m), ("StopLoss", 1m)]);
+				for (var i = 4; i < size; i++)
+				{
+					var window = bars.Skip(Math.Max(0, i - length + 1)).Take(Math.Min(i + 1, length)).ToArray();
+					var movements = window.Select(b => b.open == 0m ? 0m : (b.close / b.open - 1m) * 100m).ToArray();
+					var recent = movements.TakeLast(5).Sum();
+					var volatility = FortyDeviation(movements);
+					var run = 0;
+					var maxRun = 0;
+					for (var j = 1; j < movements.Length; j++)
+					{
+						run = movements[j - 1] != 0m && Math.Sign(movements[j]) == Math.Sign(movements[j - 1]) ? run + 1 : 0;
+						maxRun = Math.Max(maxRun, run);
+					}
+					var body = bars[i].high > bars[i].low ? Math.Abs(bars[i].close - bars[i].open) / (bars[i].high - bars[i].low) : 0m;
+					var score = Math.Clamp(Math.Clamp(recent / 2m, -.5m, .5m) + Math.Sign(recent) * Math.Min(.3m, volatility / 10m)
+						+ Math.Sign(recent) * Math.Min(.2m, maxRun / 10m) + (bars[i].close > bars[i].open ? 1 : -1) * body * .2m, -1m, 1m);
+					var threshold = mode == 0 ? .3m : .2m;
+					ready[i] = true;
+					buy[i] = prices[i] < vwap[i] && score < -threshold;
+					sell[i] = prices[i] > vwap[i] && score > threshold;
+					closeBuy[i] = prices[i] > vwap[i];
+					closeSell[i] = prices[i] < vwap[i];
+				}
+				break;
+		}
+		var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(p => p.time, p => p.i);
+		var wait = 0;
+		var entries = 0;
+		var exits = 0;
+		var frozenDistance = 0m;
+		var fillBaseline = 0m;
+		var latestAtr = 0m;
+		await VerifyBatchTargets(key, data, (s, _) =>
+		{
+			foreach (var (name, value) in configure)
+				SetParam(s, name, value);
+			SubscribeReplayQuotes(s);
+			if (id == "0334")
+				s.OwnTradeReceived += (_, trade) =>
+				{
+					if (s.Position != 0m)
+					{
+						fillBaseline = trade.Trade.Price;
+						frozenDistance = latestAtr * 2m;
+					}
+				};
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			latestAtr = atr[i] ?? 0m;
+			if (!ready[i])
+				return (true, null);
+			var cooling = wait > 0;
+			if (cooling)
+				wait--;
+			var side = buy[i] ? 1 : sell[i] ? -1 : 0;
+			if (reverse && !cooling && side != 0 && Math.Sign(s.Position) != side)
+			{
+				entries++;
+				wait = cooldown;
+				return (true, side * s.Volume);
+			}
+			var stopped = id == "0334" && frozenDistance > 0m && (s.Position > 0m ? c.ClosePrice <= fillBaseline - frozenDistance : c.ClosePrice >= fillBaseline + frozenDistance);
+			if (s.Position != 0m && (stopped || (s.Position > 0m ? closeBuy[i] : closeSell[i])))
+			{
+				exits++;
+				wait = cooldown;
+				return (true, 0m);
+			}
+			if (!cooling && s.Position == 0m && side != 0)
+			{
+				entries++;
+				wait = cooldown;
+				return (true, side * s.Volume);
+			}
+			return (true, null);
+		}, stop, take);
+		IsTrue(entries > 0, $"{key}: independent model must generate filled entries.");
+		TestContext.WriteLine($"Model reference {key}, mode={mode}, entries={entries}, exits={exits}.");
+	}
+
+	private static decimal[] CompositeKalmanReference(decimal[] values, decimal q, decimal r)
+	{
+		var result = new decimal[values.Length];
+		var estimate = values[0];
+		var covariance = 1m;
+		for (var i = 0; i < values.Length; i++)
+		{
+			var predicted = covariance + q;
+			var gain = predicted / (predicted + r);
+			estimate += gain * (values[i] - estimate);
+			covariance = (1m - gain) * predicted;
+			result[i] = estimate;
+		}
+		return result;
+	}
+
+	private static int CompositeHmmReference(int[] observations)
+	{
+		decimal[,] transition = { { .8m, .1m, .1m }, { .2m, .7m, .1m }, { .2m, .1m, .7m } };
+		decimal[,] emission = { { .3m, .2m, .3m, .2m }, { .1m, .1m, .3m, .5m }, { .5m, .3m, .1m, .1m } };
+		var probability = new[] { 1m / 3m, 1m / 3m, 1m / 3m };
+		foreach (var observation in observations)
+		{
+			var posterior = Enumerable.Range(0, 3).Select(next => Enumerable.Range(0, 3).Sum(prior => probability[prior] * transition[prior, next]) * emission[next, observation]).ToArray();
+			var normalizer = posterior.Sum();
+			probability = posterior.Select(p => p / normalizer).ToArray();
+		}
+		return Enumerable.Range(0, 3).OrderByDescending(s => probability[s]).First();
+	}
+
+	private static int CompositeClusterReference(decimal[][] raw)
+	{
+		var minimum = Enumerable.Range(0, 3).Select(c => raw.Min(r => r[c])).ToArray();
+		var maximum = Enumerable.Range(0, 3).Select(c => raw.Max(r => r[c])).ToArray();
+		var rows = raw.Select(row => row.Select((value, c) => maximum[c] == minimum[c] ? .5m : (value - minimum[c]) / (maximum[c] - minimum[c])).ToArray()).ToArray();
+		var ordered = rows.OrderBy(row => row[0] + row[1]).ThenBy(row => row[2]).ToArray();
+		var centers = new[] { ordered[0].ToArray(), ordered[ordered.Length / 2].ToArray(), ordered[^1].ToArray() };
+		int Nearest(decimal[] row)
+			=> Enumerable.Range(0, 3).OrderBy(c => Enumerable.Range(0, 3).Sum(j => (row[j] - centers[c][j]) * (row[j] - centers[c][j]))).First();
+		for (var iteration = 0; iteration < 32; iteration++)
+		{
+			var assignment = rows.Select(Nearest).ToArray();
+			var next = Enumerable.Range(0, 3).Select(c => rows.Where((_, i) => assignment[i] == c).ToArray()).Select((group, c)
+				=> group.Length == 0 ? centers[c] : Enumerable.Range(0, 3).Select(j => group.Average(row => row[j])).ToArray()).ToArray();
+			var same = next.SelectMany(row => row).SequenceEqual(centers.SelectMany(row => row));
+			centers = next;
+			if (same)
+				break;
+		}
+		var cluster = Nearest(rows[^1]);
+		var ranking = Enumerable.Range(0, 3).OrderBy(c => centers[c][0] + centers[c][1]).ThenBy(c => centers[c][2]).ToArray();
+		return cluster == ranking[0] ? -1 : cluster == ranking[2] ? 1 : 0;
+	}
+
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0305_CompositeSignalsAndFilledProtectionMatchIndependentCalculations(int mode)
+		=> await CheckCompositeIndicatorTargets("0305_RSI_Dynamic_Overbought_Oversold", mode);
+
+	[TestMethod, TestCategory("Shard02"), DataRow(0), DataRow(1), DataRow(2)]
+	public async Task S0306_CompositeSignalsAndFilledProtectionMatchIndependentCalculations(int mode)
+		=> await CheckCompositeIndicatorTargets("0306_Bollinger_Volatility_Breakout", mode);
+
+	[TestMethod, TestCategory("Shard03"), DataRow(0), DataRow(1)]
+	public async Task S0307_CompositeSignalsAndFilledProtectionMatchIndependentCalculations(int mode)
+		=> await CheckCompositeIndicatorTargets("0307_MACD_Adaptive_Histogram", mode);
+
+	[TestMethod, TestCategory("Shard04"), DataRow(0), DataRow(1)]
+	public async Task S0308_CompositeSignalsAndFilledProtectionMatchIndependentCalculations(int mode)
+		=> await CheckCompositeIndicatorTargets("0308_Ichimoku_Volume_Cluster", mode);
+
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0309_CompositeSignalsAndFilledProtectionMatchIndependentCalculations(int mode)
+		=> await CheckCompositeIndicatorTargets("0309_Supertrend_Momentum_Filter", mode);
+
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0310_CompositeSignalsAndFilledProtectionMatchIndependentCalculations(int mode)
+		=> await CheckCompositeIndicatorTargets("0310_Donchian_Volatility_Contraction", mode);
+
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0311_CompositeSignalsAndFilledProtectionMatchIndependentCalculations(int mode)
+		=> await CheckCompositeIndicatorTargets("0311_Keltner_RSI_Divergence", mode);
+
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1)]
+	public async Task S0312_CompositeSignalsAndFilledProtectionMatchIndependentCalculations(int mode)
+		=> await CheckCompositeIndicatorTargets("0312_Hull_MA_Volume_Spike", mode);
+
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0313_CompositeSignalsAndFilledProtectionMatchIndependentCalculations(int mode)
+		=> await CheckCompositeIndicatorTargets("0313_VWAP_ADX_Trend_Strength", mode);
+
+	[TestMethod, TestCategory("Shard02"), DataRow(0), DataRow(1)]
+	public async Task S0314_CompositeSignalsAndFilledProtectionMatchIndependentCalculations(int mode)
+		=> await CheckCompositeIndicatorTargets("0314_Parabolic_SAR_Volatility_Expansion", mode);
+
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0317_CompositeSignalsAndFilledProtectionMatchIndependentCalculations(int mode)
+		=> await CheckCompositeIndicatorTargets("0317_CCI_Volatility_Filter", mode);
+
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0318_CompositeSignalsAndFilledProtectionMatchIndependentCalculations(int mode)
+		=> await CheckCompositeIndicatorTargets("0318_Williams_R_Momentum", mode);
+
+
+	private async Task CheckCompositeIndicatorTargets(string key, int mode)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(5), 7, true);
+		fixture.data.Primary.PriceStep = .0001m;
+		fixture.data.Primary.Decimals = 4;
+		await SaveContractCandles(fixture.data, TimeSpan.FromMinutes(5), fixture.bars);
+		var bars = fixture.bars;
+		var closes = bars.Select(b => b.close).ToArray();
+		var rawBars = bars.Select(b => (b.high, b.low, b.close)).ToArray();
+		var count = bars.Length;
+		var id = key[..4];
+		var ready = new bool[count];
+		var longs = new bool[count];
+		var shorts = new bool[count];
+		var closeLongs = new bool[count];
+		var closeShorts = new bool[count];
+		var config = new List<(string name, object value)> { ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()) };
+		var cooldown = mode == 0 ? 3 : 5;
+		var stop = mode == 0 ? .5m : 1m;
+		if (id is "0310" or "0313")
+			stop = 1m;
+		if (id == "0310" && mode == 0)
+			stop = 2m;
+		var take = 0m;
+		var native = id is not ("0306" or "0308");
+		var allDecisionsCool = id is "0305" or "0307";
+		var reverse = id is "0308" or "0318";
+		var rsiLength = mode == 0 ? 14 : 7;
+		var atrLength = mode == 0 ? 14 : 7;
+		var window = mode == 0 ? 20 : 10;
+		var coefficient = mode == 0 ? 1m : .5m;
+		if (id == "0306" && mode == 2)
+		{
+			window = 5;
+			atrLength = 5;
+		}
+		var atr = BatchAtr(rawBars, atrLength);
+		var rsi = BatchRsi(closes, rsiLength);
+		decimal?[] Average(decimal?[] data, int length) => FortySma(data, length);
+		decimal?[] Deviations(decimal?[] data, int length)
+			=> data.Select((_, i) => i + 1 < length || data.Skip(i + 1 - length).Take(length).Any(v => v is null)
+				? (decimal?)null : FortyDeviation(data.Skip(i + 1 - length).Take(length).Select(v => v.Value))).ToArray();
+		var volumes = bars.Select(b => (decimal?)b.volume).ToArray();
+		var volumeMean = Average(volumes, window);
+		var volumeSd = Deviations(volumes, window);
+		var signalAtr = atr;
+		var signalStopMultiplier = 2m;
+		switch (id)
+		{
+			case "0305":
+				config.AddRange([("RsiPeriod", rsiLength), ("MovingAvgPeriod", window), ("StdDevMultiplier", coefficient)]);
+				var rsiMean = Average(rsi, window);
+				var rsiSd = Deviations(rsi, window);
+				var priceMean = Average(closes.Select(p => (decimal?)p).ToArray(), window);
+				for (var i = 0; i < count; i++)
+				{
+					if (rsiMean[i] is not decimal mean || rsiSd[i] is not decimal sd || priceMean[i] is not decimal price)
+						continue;
+					ready[i] = true;
+					longs[i] = rsi[i] <= Math.Max(mean - coefficient * sd, 15m) && closes[i] >= price * .995m;
+					shorts[i] = rsi[i] >= Math.Min(mean + coefficient * sd, 85m) && closes[i] <= price * 1.005m;
+					closeLongs[i] = rsi[i] >= mean || closes[i] < price * .995m;
+					closeShorts[i] = rsi[i] <= mean || closes[i] > price * 1.005m;
+				}
+				break;
+			case "0306":
+				var atrCoefficient = mode == 2 ? .1m : coefficient;
+				if (mode == 2)
+				{
+					signalStopMultiplier = 3m;
+					config.Add(("StopLossMultiplier", signalStopMultiplier));
+				}
+				config.AddRange([("BollingerPeriod", window), ("BollingerDeviation", coefficient), ("AtrPeriod", atrLength), ("AtrDeviationMultiplier", atrCoefficient)]);
+				var bands = SelectedBands(closes, window);
+				var atrMean = Average(atr, atrLength);
+				var atrSd = Deviations(atr, atrLength);
+				for (var i = 0; i < count; i++)
+				{
+					if (bands[i].mean is not decimal mean || bands[i].sd is not decimal sd || atrMean[i] is not decimal average || atrSd[i] is not decimal deviation)
+						continue;
+					var highVolatility = atr[i] >= average + atrCoefficient * deviation;
+					ready[i] = true;
+					longs[i] = highVolatility && atr[i] > 0m && closes[i] >= mean + coefficient * sd;
+					shorts[i] = highVolatility && atr[i] > 0m && closes[i] <= mean - coefficient * sd;
+					closeLongs[i] = closes[i] <= mean || !highVolatility;
+					closeShorts[i] = closes[i] >= mean || !highVolatility;
+				}
+				break;
+			case "0307":
+				var fast = mode == 0 ? 12 : 6;
+				var slow = mode == 0 ? 26 : 13;
+				var signal = mode == 0 ? 9 : 5;
+				config.AddRange([("FastPeriod", fast), ("SlowPeriod", slow), ("SignalPeriod", signal), ("HistogramAvgPeriod", window), ("StdDevMultiplier", coefficient)]);
+				var macd = BatchEma(closes, fast).Zip(BatchEma(closes, slow), (a, b) => a - b).ToArray();
+				var histogram = macd.Zip(SelectedEma(macd, signal), (a, b) => a - b).ToArray();
+				var histogramMean = Average(histogram, window);
+				var histogramSd = Deviations(histogram, window);
+				for (var i = 0; i < count; i++)
+				{
+					if (histogramMean[i] is not decimal mean || histogramSd[i] is not decimal sd)
+						continue;
+					ready[i] = true;
+					longs[i] = sd > 0m && histogram[i] > 0m && histogram[i] >= mean + coefficient * sd;
+					shorts[i] = sd > 0m && histogram[i] < 0m && histogram[i] <= mean - coefficient * sd;
+					closeLongs[i] = histogram[i] <= mean;
+					closeShorts[i] = histogram[i] >= mean;
+				}
+				break;
+			case "0308":
+				config.AddRange([("VolumeAvgPeriod", window), ("VolumeStdDevMultiplier", coefficient)]);
+				for (var i = 76; i < count; i++)
+				{
+					if (volumeMean[i] is not decimal average || volumeSd[i] is not decimal deviation)
+						continue;
+					decimal Mid(int length, int end)
+						=> (bars.Skip(end - length + 1).Take(length).Max(b => b.high) + bars.Skip(end - length + 1).Take(length).Min(b => b.low)) / 2m;
+					var a = (Mid(9, i - 26) + Mid(26, i - 26)) / 2m;
+					var b = Mid(52, Math.Max(51, i - 26));
+					var tenkan = Mid(9, i);
+					var kijun = Mid(26, i);
+					var spike = bars[i].volume > average + coefficient * deviation;
+					ready[i] = true;
+					longs[i] = closes[i] > Math.Max(a, b) && tenkan > kijun && spike;
+					shorts[i] = closes[i] < Math.Min(a, b) && tenkan < kijun && spike;
+					closeLongs[i] = closes[i] < Math.Min(a, b) || closes[i] < kijun;
+					closeShorts[i] = closes[i] > Math.Max(a, b) || closes[i] > kijun;
+				}
+				cooldown = 0;
+				break;
+			case "0309":
+				config.Add(("MomentumPeriod", rsiLength));
+				var trend = FortySupertrend(bars, 10, _ => 3m);
+				for (var i = rsiLength + 1; i < count; i++)
+				{
+					if (trend[i].line is not decimal line)
+						continue;
+					var momentum = closes[i] - closes[i - rsiLength];
+					var prior = closes[i - 1] - closes[i - rsiLength - 1];
+					ready[i] = true;
+					longs[i] = closes[i] > line && momentum >= 0m && momentum > prior;
+					shorts[i] = closes[i] < line && momentum <= 0m && momentum < prior;
+					closeLongs[i] = closes[i] < line || momentum < prior;
+					closeShorts[i] = closes[i] > line || momentum > prior;
+				}
+				break;
+			case "0310":
+				config.AddRange([("DonchianPeriod", window), ("AtrPeriod", atrLength), ("VolatilityFactor", coefficient)]);
+				var highs = Enumerable.Range(0, count).Select(i => i < window - 1 ? (decimal?)null : bars.Skip(i - window + 1).Take(window).Max(b => b.high)).ToArray();
+				var lows = Enumerable.Range(0, count).Select(i => i < window - 1 ? (decimal?)null : bars.Skip(i - window + 1).Take(window).Min(b => b.low)).ToArray();
+				var widths = highs.Zip(lows, (a, b) => a - b).ToArray();
+				var widthMean = Average(widths, window);
+				var widthSd = Deviations(widths, window);
+				for (var i = 1; i < count; i++)
+				{
+					if (widthMean[i - 1] is not decimal mean || widthSd[i - 1] is not decimal sd || atr[i] is not decimal value)
+						continue;
+					var contracted = widths[i - 1] <= Math.Max(mean - coefficient * sd, fixture.data.Primary.PriceStep.Value);
+					var middle = (highs[i - 1] + lows[i - 1]) / 2m;
+					ready[i] = true;
+					longs[i] = contracted && closes[i] >= highs[i - 1] + value * .05m;
+					shorts[i] = contracted && closes[i] <= lows[i - 1] - value * .05m;
+					closeLongs[i] = closes[i] <= middle;
+					closeShorts[i] = closes[i] >= middle;
+				}
+				break;
+			case "0311":
+				config.AddRange([("EmaPeriod", window), ("AtrPeriod", atrLength), ("RsiPeriod", rsiLength), ("AtrMultiplier", coefficient), ("DivergenceLookback", 5)]);
+				var ema = BatchEma(closes, window);
+				var divergence = CompositeWindowDivergence(bars, rsi, 5);
+				for (var i = 0; i < count; i++)
+				{
+					if (ema[i] is not decimal mean || atr[i] is not decimal value || rsi[i] is not decimal strength || i < rsiLength + 10)
+						continue;
+					ready[i] = true;
+					longs[i] = closes[i] <= mean - coefficient * value + value * .1m && divergence[i] > 0;
+					shorts[i] = closes[i] >= mean + coefficient * value - value * .1m && divergence[i] < 0;
+					closeLongs[i] = closes[i] >= mean || strength >= 50m;
+					closeShorts[i] = closes[i] <= mean || strength <= 50m;
+				}
+				break;
+			case "0312":
+				var hullLength = mode == 0 ? 9 : 16;
+				config.AddRange([("HmaPeriod", hullLength), ("VolumeAvgPeriod", window), ("VolumeThresholdFactor", coefficient)]);
+				var input = closes.Select(p => (decimal?)p).ToArray();
+				var hull = FortyWma(FortyWma(input, hullLength / 2).Zip(FortyWma(input, hullLength), (a, b) => 2m * a - b).ToArray(), (int)Math.Sqrt(hullLength));
+				for (var i = 1; i < count; i++)
+				{
+					if (hull[i] is not decimal value || hull[i - 1] is not decimal prior || volumeMean[i] is not decimal mean || volumeSd[i] is not decimal sd)
+						continue;
+					var spike = bars[i].volume >= mean + coefficient * sd;
+					ready[i] = true;
+					longs[i] = value > prior && spike;
+					shorts[i] = value < prior && spike;
+					closeLongs[i] = value < prior;
+					closeShorts[i] = value > prior;
+				}
+				break;
+			case "0313":
+				var threshold = mode == 0 ? 25m : 20m;
+				config.AddRange([("AdxPeriod", rsiLength), ("AdxThreshold", threshold)]);
+				var adx = new AverageDirectionalIndex { Length = rsiLength };
+				var weighted = 0m;
+				var totalVolume = 0m;
+				for (var i = 0; i < count; i++)
+				{
+					weighted += (bars[i].high + bars[i].low + bars[i].close) / 3m * bars[i].volume;
+					totalVolume += bars[i].volume;
+					var value = (AverageDirectionalIndexValue)adx.Process(TwentyCandle(fixture.data.Primary, bars[i]));
+					if (!adx.IsFormed || value.MovingAverage is not decimal strength || value.Dx.Plus is not decimal plus || value.Dx.Minus is not decimal minus || totalVolume <= 0m)
+						continue;
+					var vwap = weighted / totalVolume;
+					ready[i] = true;
+					longs[i] = strength >= threshold && plus > minus && closes[i] > vwap;
+					shorts[i] = strength >= threshold && plus < minus && closes[i] < vwap;
+					closeLongs[i] = closes[i] <= vwap || strength < threshold * .8m || plus < minus;
+					closeShorts[i] = closes[i] >= vwap || strength < threshold * .8m || plus > minus;
+				}
+				break;
+			case "0314":
+				config.AddRange([("AtrPeriod", atrLength), ("VolatilityExpansionFactor", coefficient)]);
+				var sar = new ParabolicSar { Acceleration = .02m, AccelerationStep = .02m, AccelerationMax = .2m };
+				var averageAtr = Average(atr, atrLength);
+				var deviationAtr = Deviations(atr, atrLength);
+				for (var i = 0; i < count; i++)
+				{
+					var result = sar.Process(TwentyCandle(fixture.data.Primary, bars[i]));
+					if (!sar.IsFormed || result.IsEmpty || averageAtr[i] is not decimal mean || deviationAtr[i] is not decimal sd)
+						continue;
+					var line = result.ToDecimal();
+					var expanding = atr[i] >= mean + coefficient * sd;
+					ready[i] = true;
+					longs[i] = expanding && closes[i] > line;
+					shorts[i] = expanding && closes[i] < line;
+					closeLongs[i] = closes[i] <= line || !expanding;
+					closeShorts[i] = closes[i] >= line || !expanding;
+				}
+				break;
+			case "0317":
+				config.AddRange([("CciPeriod", window), ("AtrPeriod", atrLength)]);
+				var cci = TwentyCci(rawBars, window);
+				var atrAverage = Average(atr, atrLength);
+				for (var i = 0; i < count; i++)
+				{
+					if (cci[i] is not decimal strength || atrAverage[i] is not decimal mean)
+						continue;
+					ready[i] = true;
+					longs[i] = (mean <= 0m || atr[i] <= mean * 10m) && strength <= -100m;
+					shorts[i] = (mean <= 0m || atr[i] <= mean * 10m) && strength >= 100m;
+				}
+				stop = 1m;
+				take = 2m;
+				break;
+			case "0318":
+				config.AddRange([("WilliamsRPeriod", rsiLength), ("MomentumPeriod", rsiLength)]);
+				var williams = SelectedStochastic(rawBars, rsiLength, 1).Select(v => v - 100m).ToArray();
+				var momenta = closes.Select((value, i) => i < rsiLength ? (decimal?)null : value - closes[i - rsiLength]).ToArray();
+				var momentumAverage = Average(momenta, rsiLength);
+				for (var i = 0; i < count; i++)
+				{
+					if (williams[i] is not decimal strength || momentumAverage[i] is not decimal mean)
+						continue;
+					ready[i] = true;
+					longs[i] = strength < -80m && momenta[i] > mean;
+					shorts[i] = strength > -20m && momenta[i] <= mean;
+					closeLongs[i] = strength > -50m;
+					closeShorts[i] = strength < -50m;
+				}
+				cooldown = 0;
+				stop = 1m;
+				take = 2m;
+				break;
+			default:
+				throw new ArgumentOutOfRangeException(nameof(key));
+		}
+		if (id is not ("0308" or "0318"))
+			config.Add((id == "0317" ? "SignalCooldownBars" : "CooldownBars", cooldown));
+		if (native && id is not ("0317" or "0318"))
+			config.Add(("StopLossPercent", stop));
+		var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(p => p.time, p => p.i);
+		var waitingBars = 0;
+		var signalEntries = 0;
+		var signalExits = 0;
+		var frozenStop = 0m;
+		await VerifyBatchTargets(key, fixture.data, (s, _) =>
+		{
+			foreach (var (name, value) in config)
+				SetParam(s, name, value);
+			SubscribeReplayQuotes(s);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (!ready[i])
+				return (true, null);
+			var cooling = waitingBars > 0;
+			if (cooling)
+				waitingBars--;
+			if (allDecisionsCool && cooling)
+				return (true, null);
+			var side = longs[i] ? 1 : shorts[i] ? -1 : 0;
+			if (reverse && !cooling && side != 0 && Math.Sign(s.Position) != side)
+			{
+				waitingBars = cooldown;
+				signalEntries++;
+				return (true, side * s.Volume);
+			}
+			if (s.Position != 0m)
+			{
+				var stopped = id == "0306" && (s.Position > 0m ? c.ClosePrice <= frozenStop : c.ClosePrice >= frozenStop);
+				if (stopped || (s.Position > 0m ? closeLongs[i] : closeShorts[i]))
+				{
+					waitingBars = cooldown;
+					signalExits++;
+					return (true, 0m);
+				}
+				return (true, null);
+			}
+			if (cooling || side == 0)
+				return (true, null);
+			waitingBars = cooldown;
+			if (id == "0306")
+				frozenStop = c.ClosePrice - side * signalStopMultiplier * signalAtr[i].Value;
+			signalEntries++;
+			return (true, side * s.Volume);
+		}, native ? stop : null, take);
+		IsTrue(signalEntries > 0, $"{key}: independent entries must be reached.");
+		if (id != "0317")
+			IsTrue(signalExits > 0, $"{key}: an independent signal exit must actually close a filled position.");
+		TestContext.WriteLine($"Composite reference {key}, mode={mode}, entries={signalEntries}, exits={signalExits}.");
+	}
+
+	private static int[] CompositeWindowDivergence((DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume)[] bars, decimal?[] oscillator, int window)
+	{
+		var result = new int[bars.Length];
+		for (var i = window * 2; i < bars.Length; i++)
+		{
+			var older = Enumerable.Range(i - 2 * window, window).ToArray();
+			var recent = Enumerable.Range(i - window, window).ToArray();
+			var oldLow = older.OrderBy(j => bars[j].low).First();
+			var newLow = recent.OrderBy(j => bars[j].low).First();
+			var oldHigh = older.OrderByDescending(j => bars[j].high).First();
+			var newHigh = recent.OrderByDescending(j => bars[j].high).First();
+			if (oscillator[oldLow] is decimal a && oscillator[newLow] is decimal b && bars[newLow].low < bars[oldLow].low && b > a)
+				result[i] = 1;
+			else if (oscillator[oldHigh] is decimal c && oscillator[newHigh] is decimal d && bars[newHigh].high > bars[oldHigh].high && d < c)
+				result[i] = -1;
+		}
+		return result;
+	}
+
+	[TestMethod, TestCategory("Shard01")]
+	[DataRow("0305_RSI_Dynamic_Overbought_Oversold")]
+	[DataRow("0306_Bollinger_Volatility_Breakout")]
+	[DataRow("0307_MACD_Adaptive_Histogram")]
+	[DataRow("0308_Ichimoku_Volume_Cluster")]
+	[DataRow("0309_Supertrend_Momentum_Filter")]
+	[DataRow("0310_Donchian_Volatility_Contraction")]
+	[DataRow("0311_Keltner_RSI_Divergence")]
+	[DataRow("0312_Hull_MA_Volume_Spike")]
+	[DataRow("0313_VWAP_ADX_Trend_Strength")]
+	[DataRow("0314_Parabolic_SAR_Volatility_Expansion")]
+	[DataRow("0317_CCI_Volatility_Filter")]
+	[DataRow("0318_Williams_R_Momentum")]
+	[DataRow("0319_Bollinger_K-Means_Cluster")]
+	[DataRow("0322_Supertrend_RSI_Divergence")]
+	[DataRow("0323_Donchian_Seasonal_Filter")]
+	[DataRow("0324_Keltner_Kalman_Filter")]
+	[DataRow("0325_Hull_MA_Volatility_Contraction")]
+	[DataRow("0326_VWAP_Stochastic_Divergence")]
+	[DataRow("0327_Parabolic_SAR_Hurst_Filter")]
+	[DataRow("0328_Bollinger_Kalman_Filter")]
+	[DataRow("0329_MACD_Volume_Cluster")]
+	[DataRow("0330_Ichimoku_Volatility_Contraction")]
+	[DataRow("0332_Donchian_Hurst_Exponent")]
+	[DataRow("0334_Hull_MA_K-Means_Cluster")]
+	[DataRow("0335_VWAP_Hidden_Markov_Model")]
+	[DataRow("0336_Parabolic_SAR_RSI_Divergence")]
+	[DataRow("0337_Adaptive_RSI_Volume_Filter")]
+	[DataRow("0338_Adaptive_Bollinger_Breakout")]
+	[DataRow("0339_MACD_Sentiment_Filter")]
+	[DataRow("0340_Ichimoku_Implied_Volatility")]
+	[DataRow("0342_Donchian_Sentiment_Spike")]
+	[DataRow("0345_VWAP_Behavioral_Bias_Filter")]
+	[DataRow("0346_Parabolic_SAR_Sentiment_Divergence")]
+	[DataRow("0347_RSI_Option_Open_Interest")]
+	[DataRow("0348_Stochastic_Implied_Volatility_Skew")]
+	[DataRow("0349_ADX_Sentiment_Momentum")]
+	[DataRow("0350_CCI_Put_Call_Ratio_Divergence")]
+	[DataRow("0356_Bitcoin_Intraday_Seasonality")]
+	[DataRow("0360_Country_Value_Factor")]
+	[DataRow("0361_Crude_Oil_Predicts_Equity")]
+	public async Task S0305_SelectedCompositeDefaultsAndCloneMatchTheContract(string key)
+	{
+		var strategy = await CompileContractStrategy(key);
+		(string name, object value)[] expected = key[..4] switch
+		{
+			"0305" => [("RsiPeriod", 14), ("MovingAvgPeriod", 50), ("StdDevMultiplier", 2m), ("StopLossPercent", 2m), ("CooldownBars", 48), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0306" => [("BollingerPeriod", 20), ("BollingerDeviation", 2m), ("AtrPeriod", 14), ("AtrDeviationMultiplier", 2m), ("StopLossMultiplier", 2m), ("CooldownBars", 84), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0307" => [("FastPeriod", 12), ("SlowPeriod", 26), ("SignalPeriod", 9), ("HistogramAvgPeriod", 20), ("StdDevMultiplier", 2m), ("StopLossPercent", 2m), ("CooldownBars", 16), ("CandleType", TimeSpan.FromMinutes(15).TimeFrame())],
+			"0308" => [("TenkanPeriod", 9), ("KijunPeriod", 26), ("SenkouSpanBPeriod", 52), ("VolumeAvgPeriod", 20), ("VolumeStdDevMultiplier", 2.0m), ("CandleType", TimeSpan.FromHours(1).TimeFrame())],
+			"0309" => [("SupertrendPeriod", 10), ("SupertrendMultiplier", 3m), ("MomentumPeriod", 14), ("CooldownBars", 84), ("StopLossPercent", 2m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0310" => [("DonchianPeriod", 20), ("AtrPeriod", 14), ("VolatilityFactor", 2m), ("CooldownBars", 72), ("StopLossPercent", 2m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0311" => [("EmaPeriod", 20), ("AtrPeriod", 14), ("AtrMultiplier", 2m), ("RsiPeriod", 14), ("CooldownBars", 72), ("StopLossPercent", 2m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("DivergenceLookback", 5)],
+			"0312" => [("HmaPeriod", 9), ("VolumeAvgPeriod", 20), ("VolumeThresholdFactor", 2m), ("CooldownBars", 72), ("StopLossPercent", 2m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0313" => [("AdxPeriod", 14), ("AdxThreshold", 25m), ("CooldownBars", 72), ("StopLossPercent", 2m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0314" => [("SarAf", 0.02m), ("SarMaxAf", 0.2m), ("AtrPeriod", 14), ("VolatilityExpansionFactor", 2m), ("CooldownBars", 84), ("StopLossPercent", 2m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0317" => [("CciPeriod", 20), ("AtrPeriod", 14), ("CciOversold", -100m), ("CciOverbought", 100m), ("SignalCooldownBars", 24), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0318" => [("WilliamsRPeriod", 14), ("MomentumPeriod", 14), ("WilliamsROversold", -80m), ("WilliamsROverbought", -20m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0319" => [("BollingerLength", 20), ("BollingerDeviation", 2.0m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("KMeansHistoryLength", 50)],
+			"0322" => [("SupertrendPeriod", 10), ("SupertrendMultiplier", 3.0m), ("RsiPeriod", 14), ("CandleType", TimeSpan.FromMinutes(15).TimeFrame()), ("DivergenceLookback", 5)],
+			"0323" => [("DonchianPeriod", 20), ("SeasonalThreshold", 0.5m), ("SeasonalDataCount", 5), ("SignalCooldownBars", 12), ("CandleType", TimeSpan.FromMinutes(15).TimeFrame()), ("SeasonalityHistoryFile", (string)null), ("MinimumSeasonalSamples", 2)],
+			"0324" => [("EmaPeriod", 20), ("AtrPeriod", 14), ("AtrMultiplier", 2.0m), ("KalmanProcessNoise", 0.01m), ("KalmanMeasurementNoise", 0.1m), ("CandleType", TimeSpan.FromMinutes(15).TimeFrame())],
+			"0325" => [("HmaPeriod", 9), ("AtrPeriod", 14), ("VolatilityContractionFactor", 2.0m), ("CandleType", TimeSpan.FromMinutes(15).TimeFrame())],
+			"0326" => [("AdxPeriod", 14), ("AdxThreshold", 25m), ("AdxExitThreshold", 20m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("SignalCooldownBars", 4), ("StochPeriod", 14), ("KPeriod", 3), ("DPeriod", 3), ("DivergenceLookback", 5)],
+			"0327" => [("SarAccelerationFactor", 0.02m), ("SarMaxAccelerationFactor", 0.2m), ("HurstPeriod", 100), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("SignalCooldownBars", 4)],
+			"0328" => [("BollingerLength", 20), ("BollingerDeviation", 2.0m), ("KalmanQ", 0.01m), ("KalmanR", 0.1m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("SignalCooldownBars", 3)],
+			"0329" => [("FastMacdPeriod", 12), ("SlowMacdPeriod", 26), ("MacdSignalPeriod", 9), ("VolumePeriod", 20), ("VolumeDeviationFactor", 2.0m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0330" => [("TenkanPeriod", 9), ("KijunPeriod", 26), ("SenkouSpanBPeriod", 52), ("AtrPeriod", 14), ("DeviationFactor", 2.0m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0332" => [("DonchianPeriod", 20), ("HurstPeriod", 100), ("HurstThreshold", 0.5m), ("StopLossPercent", 2m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0334" => [("HullPeriod", 9), ("ClusterDataLength", 50), ("RsiPeriod", 14), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("AtrPeriod", 14), ("AtrMultiplier", 2m)],
+			"0335" => [("HmmDataLength", 100), ("StopLossPercent", 2m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0336" => [("SarAccelerationFactor", 0.02m), ("SarMaxAccelerationFactor", 0.2m), ("RsiPeriod", 14), ("RsiOversold", 30m), ("RsiOverbought", 70m), ("CooldownBars", 24), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("DivergenceLookback", 5)],
+			"0337" => [("MinRsiPeriod", 10), ("MaxRsiPeriod", 20), ("AtrPeriod", 14), ("VolumeLookback", 20), ("CooldownBars", 8), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0338" => [("MinBollingerPeriod", 10), ("MaxBollingerPeriod", 30), ("MinBollingerDeviation", 1.5m), ("MaxBollingerDeviation", 2.5m), ("AtrPeriod", 14), ("CooldownBars", 6), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0339" => [("MacdFast", 12), ("MacdSlow", 26), ("MacdSignal", 9), ("Threshold", 0.5m), ("CooldownBars", 24), ("StopLoss", 2m), ("CandleType", TimeSpan.FromMinutes(15).TimeFrame()), ("SignalHistoryFile", (string)null), ("SignalMaxAge", TimeSpan.FromDays(1))],
+			"0340" => [("TenkanPeriod", 9), ("KijunPeriod", 26), ("SenkouSpanBPeriod", 52), ("IVPeriod", 20), ("CooldownBars", 24), ("CandleType", TimeSpan.FromMinutes(15).TimeFrame()), ("SignalHistoryFile", (string)null), ("SignalMaxAge", TimeSpan.FromDays(1))],
+			"0342" => [("DonchianPeriod", 20), ("SentimentPeriod", 20), ("SentimentMultiplier", 2m), ("StopLoss", 2m), ("CandleType", TimeSpan.FromMinutes(15).TimeFrame()), ("SignalHistoryFile", (string)null), ("SignalMaxAge", TimeSpan.FromDays(1))],
+			"0345" => [("BiasThreshold", 0.5m), ("BiasWindowSize", 20), ("StopLoss", 2m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0346" => [("StartAf", 0.02m), ("MaxAf", 0.2m), ("CooldownBars", 24), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("SignalHistoryFile", (string)null), ("SignalMaxAge", TimeSpan.FromDays(1)), ("DivergenceLookback", 5)],
+			"0347" => [("RsiPeriod", 14), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("OiPeriod", 20), ("OiDeviationFactor", 2m), ("StopLoss", 2m), ("CooldownBars", 18), ("SignalHistoryFile", (string)null), ("SignalMaxAge", TimeSpan.FromDays(1))],
+			"0348" => [("StochLength", 14), ("StochK", 3), ("StochD", 3), ("IvPeriod", 20), ("StopLoss", 2m), ("CooldownBars", 18), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("SignalHistoryFile", (string)null), ("SignalMaxAge", TimeSpan.FromDays(1))],
+			"0349" => [("AdxPeriod", 14), ("AdxThreshold", 25m), ("SentimentPeriod", 5), ("StopLoss", 2m), ("CooldownBars", 24), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("SignalHistoryFile", (string)null), ("SignalMaxAge", TimeSpan.FromDays(1))],
+			"0350" => [("CciPeriod", 20), ("AtrMultiplier", 2m), ("CooldownBars", 24), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("SignalHistoryFile", (string)null), ("SignalMaxAge", TimeSpan.FromDays(1))],
+			"0356" => [("HoursLong", new[] { 0, 1, 2, 3 }), ("MinTradeUsd", 200m), ("CandleType", TimeSpan.FromHours(1).TimeFrame())],
+			"0360" => [("Universe", Array.Empty<string>()), ("CapeHistoryFile", (string)null), ("SelectionCount", 1), ("MinTradeUsd", 200m), ("CandleType", TimeSpan.FromDays(1).TimeFrame())],
+			"0361" => [("OilSecurityId", Paths.HistoryDefaultSecurity2), ("CashEtfSecurityId", Paths.HistoryDefaultSecurity2), ("Lookback", 20), ("MinTradeUsd", 200m), ("CandleType", TimeSpan.FromDays(1).TimeFrame())],
+			_ => throw new ArgumentOutOfRangeException(nameof(key)),
+		};
+		foreach (var candidate in new[] { strategy, await strategy.CloneAsync(CancellationToken) })
+		{
+			foreach (var (name, value) in expected)
+			{
+				IsTrue(candidate.Parameters.TryGetValue(name, out var parameter), $"{key}: missing parameter {name}.");
+				if (value is decimal number)
+					AreEqual(number, Convert.ToDecimal(parameter.Value, CultureInfo.InvariantCulture), $"{key}.{name}");
+				else if (value is Array array)
+					IsTrue(array.Cast<object>().SequenceEqual(((IEnumerable)parameter.Value).Cast<object>()), $"{key}.{name}");
+				else
+					AreEqual(value, parameter.Value, $"{key}.{name}");
+			}
+		}
+	}
+
+	[TestMethod, TestCategory("Shard01")]
+	[DataRow("0305_RSI_Dynamic_Overbought_Oversold")]
+	[DataRow("0306_Bollinger_Volatility_Breakout")]
+	[DataRow("0307_MACD_Adaptive_Histogram")]
+	[DataRow("0308_Ichimoku_Volume_Cluster")]
+	[DataRow("0309_Supertrend_Momentum_Filter")]
+	[DataRow("0310_Donchian_Volatility_Contraction")]
+	[DataRow("0311_Keltner_RSI_Divergence")]
+	[DataRow("0312_Hull_MA_Volume_Spike")]
+	[DataRow("0313_VWAP_ADX_Trend_Strength")]
+	[DataRow("0314_Parabolic_SAR_Volatility_Expansion")]
+	[DataRow("0317_CCI_Volatility_Filter")]
+	[DataRow("0318_Williams_R_Momentum")]
+	[DataRow("0319_Bollinger_K-Means_Cluster")]
+	[DataRow("0322_Supertrend_RSI_Divergence")]
+	[DataRow("0323_Donchian_Seasonal_Filter")]
+	[DataRow("0324_Keltner_Kalman_Filter")]
+	[DataRow("0325_Hull_MA_Volatility_Contraction")]
+	[DataRow("0326_VWAP_Stochastic_Divergence")]
+	[DataRow("0327_Parabolic_SAR_Hurst_Filter")]
+	[DataRow("0328_Bollinger_Kalman_Filter")]
+	[DataRow("0329_MACD_Volume_Cluster")]
+	[DataRow("0330_Ichimoku_Volatility_Contraction")]
+	[DataRow("0332_Donchian_Hurst_Exponent")]
+	[DataRow("0334_Hull_MA_K-Means_Cluster")]
+	[DataRow("0335_VWAP_Hidden_Markov_Model")]
+	[DataRow("0336_Parabolic_SAR_RSI_Divergence")]
+	[DataRow("0337_Adaptive_RSI_Volume_Filter")]
+	[DataRow("0338_Adaptive_Bollinger_Breakout")]
+	[DataRow("0339_MACD_Sentiment_Filter")]
+	[DataRow("0340_Ichimoku_Implied_Volatility")]
+	[DataRow("0342_Donchian_Sentiment_Spike")]
+	[DataRow("0345_VWAP_Behavioral_Bias_Filter")]
+	[DataRow("0346_Parabolic_SAR_Sentiment_Divergence")]
+	[DataRow("0347_RSI_Option_Open_Interest")]
+	[DataRow("0348_Stochastic_Implied_Volatility_Skew")]
+	[DataRow("0349_ADX_Sentiment_Momentum")]
+	[DataRow("0350_CCI_Put_Call_Ratio_Divergence")]
+	[DataRow("0356_Bitcoin_Intraday_Seasonality")]
+	[DataRow("0360_Country_Value_Factor")]
+	[DataRow("0361_Crude_Oil_Predicts_Equity")]
+	public async Task S0305_SelectedCompositeInputsAreNativeAndSurviveClone(string key)
+	{
+		var strategy = await CompileContractStrategy(key);
+		var primary = new Security { Id = "PRIMARY@BNBFT" };
+		var second = new Security { Id = "SECOND@BNBFT" };
+		strategy.Security = primary;
+		var inputCount = 1;
+		if (key.StartsWith("0360_", StringComparison.Ordinal))
+		{
+			SetParam(strategy, "Universe", new[] { primary.Id, second.Id });
+			inputCount = 2;
+		}
+		if (key.StartsWith("0361_", StringComparison.Ordinal))
+		{
+			SetParam(strategy, "OilSecurityId", second.Id);
+			SetParam(strategy, "CashEtfSecurityId", second.Id);
+			inputCount = 2;
+		}
+		foreach (var candidate in new[] { strategy, await strategy.CloneAsync(CancellationToken) })
+		{
+			var inputs = candidate.GetWorkingSecurities().ToArray();
+			AreEqual(inputCount, inputs.Length);
+			IsTrue(inputs.Any(p => p.sec.Id == primary.Id));
+			if (inputCount > 1)
+				IsTrue(inputs.Any(p => p.sec.Id == second.Id));
+			foreach (var (security, type) in inputs)
+			{
+				IsNotNull(security);
+				AreEqual((DataType)candidate.Parameters["CandleType"].Value, type);
+			}
+		}
+	}
+
+	[TestMethod, TestCategory("Shard01")]
+	[DataRow("0305_RSI_Dynamic_Overbought_Oversold", "StdDevMultiplier,StopLossPercent")]
+	[DataRow("0306_Bollinger_Volatility_Breakout", "BollingerDeviation,AtrDeviationMultiplier,StopLossMultiplier")]
+	[DataRow("0307_MACD_Adaptive_Histogram", "StdDevMultiplier,StopLossPercent")]
+	[DataRow("0308_Ichimoku_Volume_Cluster", "VolumeStdDevMultiplier")]
+	[DataRow("0309_Supertrend_Momentum_Filter", "SupertrendMultiplier,StopLossPercent")]
+	[DataRow("0310_Donchian_Volatility_Contraction", "VolatilityFactor,StopLossPercent")]
+	[DataRow("0311_Keltner_RSI_Divergence", "AtrMultiplier,StopLossPercent")]
+	[DataRow("0312_Hull_MA_Volume_Spike", "VolumeThresholdFactor,StopLossPercent")]
+	[DataRow("0313_VWAP_ADX_Trend_Strength", "AdxThreshold,StopLossPercent")]
+	[DataRow("0314_Parabolic_SAR_Volatility_Expansion", "SarAf,SarMaxAf,VolatilityExpansionFactor,StopLossPercent")]
+	[DataRow("0317_CCI_Volatility_Filter", "CciOversold,CciOverbought")]
+	[DataRow("0318_Williams_R_Momentum", "WilliamsROversold,WilliamsROverbought")]
+	[DataRow("0319_Bollinger_K-Means_Cluster", "BollingerDeviation")]
+	[DataRow("0322_Supertrend_RSI_Divergence", "SupertrendMultiplier")]
+	[DataRow("0323_Donchian_Seasonal_Filter", "SeasonalThreshold")]
+	[DataRow("0324_Keltner_Kalman_Filter", "AtrMultiplier,KalmanProcessNoise,KalmanMeasurementNoise")]
+	[DataRow("0325_Hull_MA_Volatility_Contraction", "VolatilityContractionFactor")]
+	[DataRow("0326_VWAP_Stochastic_Divergence", "AdxThreshold,AdxExitThreshold")]
+	[DataRow("0327_Parabolic_SAR_Hurst_Filter", "SarAccelerationFactor,SarMaxAccelerationFactor")]
+	[DataRow("0328_Bollinger_Kalman_Filter", "BollingerDeviation,KalmanQ,KalmanR")]
+	[DataRow("0329_MACD_Volume_Cluster", "VolumeDeviationFactor")]
+	[DataRow("0330_Ichimoku_Volatility_Contraction", "DeviationFactor")]
+	[DataRow("0332_Donchian_Hurst_Exponent", "HurstThreshold,StopLossPercent")]
+	[DataRow("0334_Hull_MA_K-Means_Cluster", "AtrMultiplier")]
+	[DataRow("0335_VWAP_Hidden_Markov_Model", "StopLossPercent")]
+	[DataRow("0336_Parabolic_SAR_RSI_Divergence", "SarAccelerationFactor,SarMaxAccelerationFactor,RsiOversold,RsiOverbought")]
+	[DataRow("0338_Adaptive_Bollinger_Breakout", "MinBollingerDeviation,MaxBollingerDeviation")]
+	[DataRow("0339_MACD_Sentiment_Filter", "Threshold,StopLoss")]
+	[DataRow("0342_Donchian_Sentiment_Spike", "SentimentMultiplier,StopLoss")]
+	[DataRow("0345_VWAP_Behavioral_Bias_Filter", "BiasThreshold,StopLoss")]
+	[DataRow("0346_Parabolic_SAR_Sentiment_Divergence", "StartAf,MaxAf")]
+	[DataRow("0347_RSI_Option_Open_Interest", "OiDeviationFactor,StopLoss")]
+	[DataRow("0348_Stochastic_Implied_Volatility_Skew", "StopLoss")]
+	[DataRow("0349_ADX_Sentiment_Momentum", "AdxThreshold,StopLoss")]
+	[DataRow("0350_CCI_Put_Call_Ratio_Divergence", "AtrMultiplier")]
+	[DataRow("0356_Bitcoin_Intraday_Seasonality", "MinTradeUsd")]
+	[DataRow("0360_Country_Value_Factor", "MinTradeUsd")]
+	[DataRow("0361_Crude_Oil_Predicts_Equity", "MinTradeUsd")]
+	public async Task S0305_SelectedCompositeFractionalParametersKeepTheirValues(string key, string names)
+	{
+		var strategy = await CompileContractStrategy(key);
+		foreach (var name in names.Split(','))
+		{
+			var parameter = strategy.Parameters[name];
+			IsTrue(parameter.Value is decimal or double, $"{key}.{name} must retain fractional values.");
+			var current = Convert.ToDecimal(parameter.Value, CultureInfo.InvariantCulture);
+			var change = current != 0m && Math.Abs(current) < 1m ? Math.Abs(current) / 8m : .125m;
+			SetParam(strategy, name, current + change);
+			AreEqual(current + change, Convert.ToDecimal(parameter.Value, CultureInfo.InvariantCulture));
+			var clone = await strategy.CloneAsync(CancellationToken);
+			AreEqual(Convert.ToDecimal(parameter.Value, CultureInfo.InvariantCulture), Convert.ToDecimal(clone.Parameters[name].Value, CultureInfo.InvariantCulture));
+		}
+	}
+
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0757_PublishedDailyWarmupCannotTradeOnOneMonth()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromDays(1), 31);
+		var strategy = await CompileContractStrategy("0757_Enhanced_Ichimoku_Cloud");
+		AreEqual(TimeSpan.FromDays(1).TimeFrame(), strategy.Parameters["CandleType"].Value);
+		IsTrue(fixture.bars.Length > 0 && fixture.bars.Length < 252);
+		var candles = 0;
+		var orders = 0;
+		var fills = 0;
+		await AsmInit.RunScenario(strategy, CancellationToken, fixture.data, (s, _) =>
+		{
+			s.CandleReceived += (_, c) =>
+			{
+				if (c.State == CandleStates.Finished && c.SecurityId == s.Security.ToSecurityId())
+					candles++;
+			};
+			s.OrderRegistering += _ => orders++;
+			s.OwnTradeReceived += (_, _) => fills++;
+		}, null, null, false, TimeSpan.FromSeconds(90));
+		AreEqual(fixture.bars.Length, candles);
+		AreEqual(0, orders, "The published 252-day warmup must not be bypassed to force a trade on one month.");
+		AreEqual(0, fills);
+		AreEqual(0m, strategy.Position);
+	}
+
+	[TestMethod, TestCategory("Shard02"), DataRow(0), DataRow(1)]
+	public async Task S0298_OnlyMatchingCandleTimesFeedIndependentPearsonReversion(int mode)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(5), 7, mode == 1);
+		var other = await CreateNextArchivedFixture(TimeSpan.FromMinutes(5), 7, mode == 0);
+		if (mode == 1)
+		{
+			// Preserve the four-decimal archived TON prices in the execution and protection fixture.
+			fixture.data.Primary.PriceStep = .0001m;
+			fixture.data.Primary.Decimals = 4;
+			await SaveContractCandles(fixture.data, TimeSpan.FromMinutes(5), fixture.bars);
+		}
+		var secondaryBars = other.bars.Where((_, i) => mode == 0 || i % 7 != 0).ToArray();
+		fixture.data.Secondary.PriceStep = other.data.Primary.PriceStep;
+		await SaveContractCandles(fixture.data with { Primary = fixture.data.Secondary, Secondary = fixture.data.Primary }, TimeSpan.FromMinutes(5), secondaryBars);
+		var secondary = secondaryBars.ToDictionary(b => b.time);
+		var pairs = fixture.bars.Where(b => secondary.ContainsKey(b.time)).Select(b => (b.time, a: b.close, b: secondary[b.time].close)).ToArray();
+		var period = 20;
+		var lookback = mode == 0 ? 20 : 10;
+		var threshold = mode == 0 ? 2m : 1.5m;
+		var divergenceThreshold = mode == 0 ? .003m : .0005m;
+		var values = new Dictionary<DateTime, (decimal z, decimal divergence)>();
+		var correlations = new List<decimal>();
+		for (var i = period - 1; i < pairs.Length; i++)
+		{
+			var sample = pairs.Skip(i - period + 1).Take(period).ToArray();
+			var aMean = sample.Average(p => p.a);
+			var bMean = sample.Average(p => p.b);
+			var xx = sample.Sum(p => (p.a - aMean) * (p.a - aMean));
+			var yy = sample.Sum(p => (p.b - bMean) * (p.b - bMean));
+			var denominator = (decimal)Math.Sqrt((double)(xx * yy));
+			var correlation = denominator > 0m ? sample.Sum(p => (p.a - aMean) * (p.b - bMean)) / denominator : 0m;
+			correlations.Add(correlation);
+			if (correlations.Count < lookback)
+				continue;
+			var history = correlations.TakeLast(lookback).ToArray();
+			var sd = FortyDeviation(history);
+			var z = sd == 0m ? 0m : (correlation - history.Average()) / sd;
+			var divergence = pairs[i].a / pairs[i - 1].a - pairs[i].b / pairs[i - 1].b;
+			values.Add(pairs[i].time, (z, divergence));
+		}
+		var wasLow = false;
+		var wait = 0;
+		var entries = 0;
+		var exits = 0;
+		await VerifyBatchTargets("0298_Correlation_Mean_Reversion", fixture.data, (s, _) =>
+		{
+			SetParam(s, "Security2Id", fixture.data.Secondary.Id);
+			SetParam(s, "LookbackPeriod", lookback);
+			SetParam(s, "DeviationThreshold", threshold);
+			SetParam(s, "DivergenceThreshold", divergenceThreshold);
+			SetParam(s, "CooldownBars", 3);
+			SetParam(s, "StopLossPercent", .5m);
+			SubscribeReplayQuotes(s);
+		}, (s, c) =>
+		{
+			if (c.SecurityId != s.Security.ToSecurityId())
+				return (false, null);
+			if (!values.TryGetValue(c.OpenTime, out var point))
+				return (true, null);
+			var returned = wasLow && point.z >= -threshold;
+			wasLow = point.z < -threshold;
+			var cooling = wait > 0;
+			if (cooling)
+				wait--;
+			if (s.Position != 0m)
+			{
+				var recovered = point.z >= -.15m;
+				if (recovered || (s.Position > 0m ? point.divergence >= -divergenceThreshold / 2m : point.divergence <= divergenceThreshold / 2m))
+				{
+					wait = 3;
+					exits++;
+					return (true, 0m);
+				}
+				return (true, null);
+			}
+			if (cooling || !returned)
+				return (true, null);
+			var side = point.divergence <= -divergenceThreshold ? 1 : point.divergence >= divergenceThreshold ? -1 : 0;
+			if (side == 0)
+				return (true, null);
+			wait = 3;
+			entries++;
+			return (true, side * s.Volume);
+		}, .5m);
+		IsTrue(entries > 0 && exits > 0);
+	}
+
+	[TestMethod, TestCategory("Shard00"), DataRow(1), DataRow(5)]
+	public async Task S0088_FlipsReachTheFullTargetAndCooldownCannotBlockFlattening(int cooldown)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(15), 3);
+		var bars = fixture.bars;
+		var trend = FortySupertrend(bars, 10, _ => 3m);
+		var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		bool? previous = null;
+		var wait = 0;
+		var reversals = 0;
+		await VerifyBatchTargets("0088_Supertrend_Reversal", fixture.data, (s, _) =>
+		{
+			SetParam(s, "CandleType", TimeSpan.FromMinutes(15).TimeFrame());
+			SetParam(s, "CooldownBars", cooldown);
+			SubscribeReplayQuotes(s);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (trend[i].line is null)
+				return (true, null);
+			var prior = previous;
+			previous = trend[i].up;
+			var cooling = wait > 0;
+			if (cooling)
+				wait--;
+			if (prior is null || prior == previous)
+				return (true, null);
+			var side = trend[i].up ? 1 : -1;
+			var target = cooling ? s.Position == 0m ? 0m : Math.Sign(s.Position) == side ? s.Position : 0m : side * s.Volume;
+			if (target != s.Position)
+			{
+				if (s.Position * target < 0m)
+					reversals++;
+				wait = cooldown;
+			}
+			return (true, target);
+		});
+		IsTrue(reversals > 0, "The archive must require a full reversal from an actually filled position.");
+	}
+
+	[TestMethod, TestCategory("Shard06"), DataRow(false), DataRow(true)]
+	public async Task S0302_ArchivedVolatilityAndFrozenAtrControlEveryOrder(bool secondary)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(5), 3, secondary);
+		var reference = new VolatilityBreakoutReference(false);
+		var signals = 0;
+		await VerifyBatchTargets("0302_Volatility_Cluster_Breakout", fixture.data, (s, _) =>
+		{
+			SubscribeReplayQuotes(s);
+		}, (s, c) =>
+		{
+			var expected = reference.Advance(c);
+			if (expected is not { } order)
+				return (true, null);
+			signals++;
+			return (true, (order.position + (order.side == Sides.Buy ? 1m : -1m)) * s.Volume);
+		});
+		IsTrue(signals > 1);
+	}
+
+	[TestMethod, TestCategory("Shard07"), DataRow(1), DataRow(-1)]
+	public async Task S0303_OnlyCompletedSeasonalObservationsPermitMomentumOrders(int side)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(5), 3);
+		var bars = fixture.bars;
+		var prices = bars.Select(b => b.close).ToArray();
+		var observations = bars.Where(b => b.open > 0m && side * 100m * (b.close / b.open - 1m) > .001m).Take(2).ToArray();
+		var opposite = bars.First(b => b.open > 0m && side * 100m * (b.close / b.open - 1m) < -.001m);
+		AreEqual(2, observations.Length);
+		var directory = Path.Combine(AppContext.BaseDirectory, "SeasonalFixtures");
+		Directory.CreateDirectory(directory);
+		var path = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".csv");
+		string Row(int year, (DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume) b)
+			=> $"{fixture.data.Primary.Id},{year}-03,{b.open.ToString(CultureInfo.InvariantCulture)},{b.close.ToString(CultureInfo.InvariantCulture)}";
+		// Whole archived prices receive explicit prior/future month labels to test selection, not monthly performance.
+		await File.WriteAllLinesAsync(path, ["SecurityId,Month,Open,Close", Row(2022, observations[0]), Row(2023, observations[1]), Row(2024, opposite), Row(2027, opposite)], CancellationToken);
+		var momentum = prices.Select((p, i) => i < 14 ? (decimal?)null : p - prices[i - 14]).ToArray();
+		var mean = FortySma(momentum, 14);
+		var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		var wait = 0;
+		var entries = 0;
+		try
+		{
+			await VerifyBatchTargets("0303_Seasonality_Adjusted_Momentum", fixture.data, (s, _) =>
+			{
+				SetParam(s, "SeasonalityHistoryFile", path);
+				SetParam(s, "SeasonalityThreshold", .001m);
+				SetParam(s, "StopLossPercent", .5m);
+			}, (s, c) =>
+			{
+				var i = indices[c.OpenTime];
+				if (momentum[i] is not decimal value || mean[i] is not decimal average)
+					return (true, null);
+				if (wait > 0)
+				{
+					wait--;
+					return (true, null);
+				}
+				if (s.Position != 0m)
+				{
+					if (s.Position > 0m ? value < average : value > average)
+					{
+						wait = 120;
+						return (true, 0m);
+					}
+					return (true, null);
+				}
+				if (side > 0 ? value > average : value < average)
+				{
+					wait = 120;
+					entries++;
+					return (true, side * s.Volume);
+				}
+				return (true, null);
+			}, .5m);
+			IsTrue(entries > 0);
+		}
+		finally
+		{
+			File.Delete(path);
+		}
+	}
+
+	[TestMethod, TestCategory("Shard06")]
+	[DataRow("0750_Energy_Advanced_Policy", "RsiOverbought,BbMult,BbSqueezePercent,NewsSentiment,PolicyVolumeThreshold,PolicyPriceThreshold")]
+	[DataRow("0751_Engulfing_Pin_Bar_Breakout", "LongProfitRatio,ShortProfitRatio,RiskPercent")]
+	[DataRow("0758_Enhanced_Market_Structure", "MinimumAtrRatio")]
+	[DataRow("0759_Enhanced_Range_Filter_ATR_TP_SL", "RangeMultiplier,RsiLower,RsiUpper,MinimumAtrRatio,TakeProfitMultiplier,StopLossMultiplier")]
+	[DataRow("0763_Equivolume_Bars", "VolumeThreshold")]
+	[DataRow("0769_Rsi_Cci_WilliamsR", "RsiOversold,RsiOverbought,CciOversold,CciOverbought,WilliamsOversold,WilliamsOverbought,TakeProfitPercent,StopLossPercent")]
+	[DataRow("0088_Supertrend_Reversal", "Multiplier")]
+	[DataRow("0256_Bollinger_Band_Width_Breakout", "BollingerDeviation,Multiplier")]
+	[DataRow("0259_Ichimoku_Cloud_Width_Breakout", "Multiplier,StopLoss")]
+	[DataRow("0260_Supertrend_Distance_Breakout", "SupertrendMultiplier,DeviationMultiplier")]
+	[DataRow("0261_Parabolic_SAR_Distance_Breakout", "Acceleration,MaxAcceleration,DeviationMultiplier")]
+	[DataRow("0263_MA_Slope_Breakout", "DeviationMultiplier,StopLossPercent")]
+	[DataRow("0264_EMA_Slope_Breakout", "DeviationMultiplier,StopLossPercent")]
+	[DataRow("0265_Volatility_Adjusted_Momentum", "DeviationMultiplier")]
+	[DataRow("0266_VWAP_Slope_Breakout", "DeviationMultiplier,StopLossPercent")]
+	[DataRow("0267_RSI_Slope_Breakout", "DeviationMultiplier,StopLossPercent")]
+	[DataRow("0268_Stochastic_Slope_Breakout", "DeviationMultiplier,StopLossPercent")]
+	[DataRow("0269_CCI_Slope_Breakout", "BreakoutMultiplier,StopLossPercent,MinCciMagnitude")]
+	[DataRow("0270_Williams_R_Slope_Breakout", "BreakoutMultiplier,StopLossPercent,CenterLevel")]
+	[DataRow("0271_MACD_Slope_Breakout", "BreakoutMultiplier,StopLossPercent")]
+	[DataRow("0272_ADX_Slope_Breakout", "BreakoutMultiplier,StopLossPercent,MinAdx")]
+	[DataRow("0278_Donchian_Width_Mean_Reversion", "DeviationMultiplier,StopLossPercent")]
+	[DataRow("0279_Ichimoku_Cloud_Width_Mean_Reversion", "DeviationMultiplier,StopLossPercent")]
+	[DataRow("0280_Supertrend_Distance_Mean_Reversion", "Multiplier,DeviationMultiplier,StopLossPercent")]
+	[DataRow("0281_Parabolic_SAR_Distance_Mean_Reversion", "AccelerationFactor,AccelerationLimit,DeviationMultiplier,StopLossPercent")]
+	[DataRow("0283_MA_Slope_Mean_Reversion", "ThresholdMultiplier,StopLossPercent")]
+	[DataRow("0284_EMA_Slope_Mean_Reversion", "ThresholdMultiplier,StopLossPercent")]
+	[DataRow("0285_VWAP_Slope_Mean_Reversion", "ThresholdMultiplier,StopLossPercent")]
+	[DataRow("0286_RSI_Slope_Mean_Reversion", "ThresholdMultiplier,StopLossPercent,LongRsiLevel,ShortRsiLevel")]
+	[DataRow("0288_CCI_Slope_Mean_Reversion", "ThresholdMultiplier,StopLossPercent,EntryCciMagnitude")]
+	[DataRow("0289_Williams_R_Slope_Mean_Reversion", "DeviationMultiplier,StopLossPercent,LongWilliamsLevel,ShortWilliamsLevel")]
+	[DataRow("0290_MACD_Slope_Mean_Reversion", "DeviationMultiplier,StopLossPercent")]
+	[DataRow("0296_Z-Score_Volume_Filter", "ZScoreThreshold,ExitThreshold,VolumeFactor,StopLossPercent")]
+	[DataRow("0298_Correlation_Mean_Reversion", "DeviationThreshold,ExitThreshold,DivergenceThreshold,StopLossPercent")]
+	[DataRow("0302_Volatility_Cluster_Breakout", "StdDevMultiplier,StopMultiplier")]
+	[DataRow("0303_Seasonality_Adjusted_Momentum", "SeasonalityThreshold,StopLossPercent")]
+	public async Task S0750_FractionalParametersKeepTheirValuesAndClone(string key, string names)
+	{
+		var strategy = await CompileContractStrategy(key);
+		var expected = new Dictionary<string, decimal>();
+		foreach (var name in names.Split(','))
+		{
+			var parameter = strategy.Parameters[name];
+			IsTrue(parameter.Value is decimal or double, $"{key}: {name} must accept fractional values.");
+			var current = Convert.ToDecimal(parameter.Value);
+			var increment = current != 0m && Math.Abs(current) < 1m ? Math.Abs(current) / 8m : .125m;
+			var fractional = current + increment;
+			SetParam(strategy, name, fractional);
+			AreEqual(fractional, Convert.ToDecimal(parameter.Value));
+			expected.Add(name, fractional);
+		}
+		var clone = (Strategy)await strategy.CloneAsync(CancellationToken);
+		foreach (var (name, value) in expected)
+			AreEqual(value, Convert.ToDecimal(clone.Parameters[name].Value));
+	}
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1)]
+	public async Task S0256_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0256_Bollinger_Band_Width_Breakout", mode);
+
+	[TestMethod, TestCategory("Shard03"), DataRow(0), DataRow(1)]
+	public async Task S0259_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0259_Ichimoku_Cloud_Width_Breakout", mode);
+
+	[TestMethod, TestCategory("Shard04"), DataRow(0), DataRow(1)]
+	public async Task S0260_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0260_Supertrend_Distance_Breakout", mode);
+
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0261_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0261_Parabolic_SAR_Distance_Breakout", mode);
+
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0263_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0263_MA_Slope_Breakout", mode);
+
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1)]
+	public async Task S0264_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0264_EMA_Slope_Breakout", mode);
+
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0265_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0265_Volatility_Adjusted_Momentum", mode);
+
+	[TestMethod, TestCategory("Shard02"), DataRow(0), DataRow(1)]
+	public async Task S0266_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0266_VWAP_Slope_Breakout", mode);
+
+	[TestMethod, TestCategory("Shard03"), DataRow(0), DataRow(1)]
+	public async Task S0267_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0267_RSI_Slope_Breakout", mode);
+
+	[TestMethod, TestCategory("Shard04"), DataRow(0), DataRow(1)]
+	public async Task S0268_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0268_Stochastic_Slope_Breakout", mode);
+
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0269_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0269_CCI_Slope_Breakout", mode);
+
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0270_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0270_Williams_R_Slope_Breakout", mode);
+
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0271_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0271_MACD_Slope_Breakout", mode);
+
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1)]
+	public async Task S0272_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0272_ADX_Slope_Breakout", mode);
+
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0278_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0278_Donchian_Width_Mean_Reversion", mode);
+
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0279_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0279_Ichimoku_Cloud_Width_Mean_Reversion", mode);
+
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1)]
+	public async Task S0280_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0280_Supertrend_Distance_Mean_Reversion", mode);
+
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0281_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0281_Parabolic_SAR_Distance_Mean_Reversion", mode);
+
+	[TestMethod, TestCategory("Shard03"), DataRow(0), DataRow(1)]
+	public async Task S0283_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0283_MA_Slope_Mean_Reversion", mode);
+
+	[TestMethod, TestCategory("Shard04"), DataRow(0), DataRow(1)]
+	public async Task S0284_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0284_EMA_Slope_Mean_Reversion", mode);
+
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0285_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0285_VWAP_Slope_Mean_Reversion", mode);
+
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0286_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0286_RSI_Slope_Mean_Reversion", mode);
+
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1)]
+	public async Task S0288_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0288_CCI_Slope_Mean_Reversion", mode);
+
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0289_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0289_Williams_R_Slope_Mean_Reversion", mode);
+
+	[TestMethod, TestCategory("Shard02"), DataRow(0), DataRow(1)]
+	public async Task S0290_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0290_MACD_Slope_Mean_Reversion", mode);
+
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1)]
+	public async Task S0296_RollingSignalsExitsAndFilledProtectionUseIndependentTargets(int mode)
+		=> await CheckRollingIndicatorTargets("0296_Z-Score_Volume_Filter", mode);
+
+	private async Task CheckRollingIndicatorTargets(string key, int mode)
+	{
+		var extended = key.StartsWith("0272_", StringComparison.Ordinal);
+		var days = key.StartsWith("0296_", StringComparison.Ordinal) ? 31 : extended ? 7 : 3;
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(5), days, key.StartsWith("0296_", StringComparison.Ordinal));
+		if (key.StartsWith("0296_", StringComparison.Ordinal))
+		{
+			fixture.data.Primary.PriceStep = .0001m;
+			fixture.data.Primary.Decimals = 4;
+			await SaveContractCandles(fixture.data, TimeSpan.FromMinutes(5), fixture.bars);
+		}
+		var bars = fixture.bars;
+		var prices = bars.Select(b => b.close).ToArray();
+		var rawBars = bars.Select(b => (b.high, b.low, b.close)).ToArray();
+		var values = new decimal?[bars.Length];
+		var auxiliary = new decimal?[bars.Length];
+		var lowerLine = new decimal?[bars.Length];
+		var upperLine = new decimal?[bars.Length];
+		var config = new List<(string name, object value)> { ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()) };
+		var id = key[..4];
+		var period = mode == 0 ? 20 : 10;
+		var multiplier = mode == 0 ? 2m : 1.5m;
+		var cooldown = 0;
+		var isSlope = false;
+		var meanReversion = int.Parse(id, CultureInfo.InvariantCulture) >= 278;
+		var native = id is not ("0256" or "0260" or "0261");
+		var nativeStop = id == "0296" ? mode == 0 ? .5m : 1m : mode == 0 ? .2m : .1m;
+		var atr = BatchAtr(rawBars, 14);
+		string windowName = id switch
+		{
+			"0256" or "0259" => "AvgPeriod",
+			"0269" or "0270" or "0271" or "0272" => "SlopePeriod",
+			"0283" or "0284" or "0285" or "0286" or "0288" => "SlopeLookback",
+			_ => "LookbackPeriod",
+		};
+		string multiplierName = id switch
+		{
+			"0256" or "0259" => "Multiplier",
+			"0269" or "0270" or "0271" or "0272" => "BreakoutMultiplier",
+			"0283" or "0284" or "0285" or "0286" or "0288" => "ThresholdMultiplier",
+			"0296" => "ZScoreThreshold",
+			_ => "DeviationMultiplier",
+		};
+		config.Add((windowName, period));
+		config.Add((multiplierName, multiplier));
+		var hasCooldown = id is "0266" or "0268" or "0269" or "0270" or "0271" or "0272"
+			or "0278" or "0279" or "0280" or "0281" or "0283" or "0284" or "0285" or "0286" or "0288" or "0289" or "0290" or "0296";
+		if (hasCooldown)
+		{
+			cooldown = mode == 0 ? 3 : 5;
+			config.Add(("CooldownBars", cooldown));
+		}
+		if (native)
+			config.Add((id == "0259" ? "StopLoss" : id == "0265" ? "StopLoss" : "StopLossPercent",
+				id == "0265" ? (object)new Unit(nativeStop, UnitTypes.Percent) : nativeStop));
+		switch (id)
+		{
+			case "0256":
+				var bands = SelectedBands(prices, 20);
+				values = bands.Select(b => b.sd * 4m).ToArray();
+				auxiliary = bands.Select(b => b.mean).ToArray();
+				atr = BatchAtr(rawBars, 20);
+				break;
+			case "0259":
+			case "0279":
+				for (var i = 76; i < bars.Length; i++)
+				{
+					decimal Mid(int length, int end)
+					{
+						var sample = bars.Skip(end - length + 1).Take(length).ToArray();
+						return (sample.Max(b => b.high) + sample.Min(b => b.low)) / 2m;
+					}
+					var a = (Mid(9, i - 26) + Mid(26, i - 26)) / 2m;
+					var b = Mid(52, Math.Max(51, i - 26));
+					values[i] = Math.Abs(a - b);
+					lowerLine[i] = Math.Min(a, b);
+					upperLine[i] = Math.Max(a, b);
+				}
+				break;
+			case "0260":
+			case "0280":
+				var trend = FortySupertrend(bars, 10, _ => 3m);
+				for (var i = 0; i < bars.Length; i++)
+				{
+					if (trend[i].line is not decimal line)
+						continue;
+					auxiliary[i] = line;
+					values[i] = id == "0260" ? prices[i] - line : Math.Abs(prices[i] - line);
+				}
+				break;
+			case "0261":
+			case "0281":
+				// SAR is a platform dependency; independent batch statistics and order targets are checked here.
+				var acceleration = id == "0281" && mode == 1 ? .01m : .02m;
+				if (id == "0281")
+					config.Add(("AccelerationFactor", acceleration));
+				var sar = new ParabolicSar { Acceleration = acceleration, AccelerationStep = acceleration, AccelerationMax = .2m };
+				for (var i = 0; i < bars.Length; i++)
+				{
+					var result = sar.Process(TwentyCandle(fixture.data.Primary, bars[i]));
+					if (!result.IsFormed || result.IsEmpty)
+						continue;
+					var line = result.ToDecimal();
+					auxiliary[i] = line;
+					values[i] = id == "0261" ? prices[i] - line : Math.Abs(prices[i] - line);
+				}
+				break;
+			case "0263":
+			case "0283":
+				values = FortySma(prices.Select(p => (decimal?)p).ToArray(), 20);
+				isSlope = true;
+				break;
+			case "0264":
+			case "0284":
+				values = BatchEma(prices, 20);
+				isSlope = true;
+				break;
+			case "0265":
+				for (var i = 14; i < bars.Length; i++)
+					if (atr[i] > 0m)
+						values[i] = (prices[i] - prices[i - 14]) / atr[i];
+				break;
+			case "0266":
+			case "0285":
+				var totalVolume = 0m;
+				var weighted = 0m;
+				for (var i = 0; i < bars.Length; i++)
+				{
+					totalVolume += bars[i].volume;
+					weighted += (bars[i].high + bars[i].low + bars[i].close) / 3m * bars[i].volume;
+					if (totalVolume > 0m)
+						values[i] = weighted / totalVolume;
+				}
+				isSlope = true;
+				break;
+			case "0267":
+			case "0286":
+				values = BatchRsi(prices, 14);
+				auxiliary = values.ToArray();
+				isSlope = true;
+				break;
+			case "0268":
+				values = SelectedStochastic(rawBars, 14, 3);
+				for (var i = 0; i < 17; i++)
+					values[i] = null;
+				isSlope = true;
+				break;
+			case "0269":
+			case "0288":
+				values = TwentyCci(rawBars, 20);
+				auxiliary = values.ToArray();
+				isSlope = true;
+				break;
+			case "0270":
+			case "0289":
+				values = SelectedStochastic(rawBars, 14, 1).Select(v => v - 100m).ToArray();
+				auxiliary = values.ToArray();
+				isSlope = true;
+				break;
+			case "0271":
+			case "0290":
+				var macd = BatchEma(prices, 12).Zip(BatchEma(prices, 26), (fast, slow) => fast - slow).ToArray();
+				var signal = SelectedEma(macd, 9);
+				values = macd.Zip(signal, (line, average) => line - average).ToArray();
+				auxiliary = values.ToArray();
+				isSlope = true;
+				break;
+			case "0272":
+				var adx = new AverageDirectionalIndex { Length = 14 };
+				for (var i = 0; i < bars.Length; i++)
+				{
+					var result = (AverageDirectionalIndexValue)adx.Process(TwentyCandle(fixture.data.Primary, bars[i]));
+					if (!adx.IsFormed || result.MovingAverage is not decimal value || result.Dx.Plus is not decimal plus || result.Dx.Minus is not decimal minus)
+						continue;
+					values[i] = value;
+					auxiliary[i] = value;
+					lowerLine[i] = plus;
+					upperLine[i] = minus;
+				}
+				isSlope = true;
+				break;
+			case "0278":
+				for (var i = 19; i < bars.Length; i++)
+				{
+					var sample = bars.Skip(i - 19).Take(20).ToArray();
+					values[i] = sample.Max(b => b.high) - sample.Min(b => b.low);
+				}
+				break;
+			case "0296":
+				values = prices.Select(p => (decimal?)p).ToArray();
+				break;
+			default:
+				throw new ArgumentOutOfRangeException(nameof(key));
+		}
+		if (isSlope)
+			values = values.Select((v, i) => i == 0 ? null : v - values[i - 1]).ToArray();
+		var samples = values.Select((v, i) => (v, i)).Where(v => v.v is not null).ToArray();
+		var mean = new decimal?[bars.Length];
+		var deviation = new decimal?[bars.Length];
+		var secondMean = new decimal?[bars.Length];
+		var secondDeviation = new decimal?[bars.Length];
+		for (var j = period - 1; j < samples.Length; j++)
+		{
+			var i = samples[j].i;
+			var sample = samples.Skip(j - period + 1).Take(period).Select(v => v.v.Value).ToArray();
+			if (id is "0260" or "0261")
+			{
+				var positive = sample.Select(v => Math.Max(v, 0m)).ToArray();
+				var negative = sample.Select(v => Math.Max(-v, 0m)).ToArray();
+				mean[i] = positive.Average();
+				deviation[i] = FortyDeviation(positive);
+				secondMean[i] = negative.Average();
+				secondDeviation[i] = FortyDeviation(negative);
+			}
+			else
+			{
+				mean[i] = sample.Average();
+				deviation[i] = FortyDeviation(sample);
+			}
+		}
+		var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		var wait = 0;
+		var wasBelow = false;
+		var wasAbove = false;
+		var hasBand = false;
+		var entryAtr = 0m;
+		var currentIndex = 0;
+		var lastPosition = 0m;
+		NextNativeFillReference fill = null;
+		var longSignals = 0;
+		var shortSignals = 0;
+		var exits = 0;
+		await VerifyBatchTargets(key, fixture.data, (s, _) =>
+		{
+			foreach (var (name, value) in config)
+				SetParam(s, name, value);
+			fill = new NextNativeFillReference(s);
+			SubscribeReplayQuotes(s);
+			s.OwnTradeReceived += (_, _) =>
+			{
+				if (s.Position != 0m && lastPosition == 0m)
+					entryAtr = atr[currentIndex] ?? 0m;
+				lastPosition = s.Position;
+			};
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			currentIndex = i;
+			if (mean[i] is not decimal average || deviation[i] is not decimal sd || values[i] is not decimal value)
+				return (true, null);
+			var lower = average - multiplier * sd;
+			var upper = average + multiplier * sd;
+			var returnedFromLow = hasBand && wasBelow && value >= lower;
+			var returnedFromHigh = hasBand && wasAbove && value <= upper;
+			wasBelow = value < lower;
+			wasAbove = value > upper;
+			hasBand = true;
+			var cooling = wait > 0;
+			if (cooling)
+				wait--;
+			if (s.Position != 0m)
+			{
+				var exit = false;
+				if (id is "0260" or "0261")
+					exit = s.Position > 0m ? Math.Max(value, 0m) < average : Math.Max(-value, 0m) < secondMean[i];
+				else if (id == "0256")
+					exit = value <= average || Math.Sign(s.Position) * (prices[i] - fill.AveragePrice) <= -2m * entryAtr;
+				else if (id is "0259")
+					exit = value <= average;
+				else if (id is "0280" or "0281")
+					exit = value <= average || (s.Position > 0m ? prices[i] > auxiliary[i] : prices[i] < auxiliary[i]);
+				else if (id == "0296")
+					exit = sd > 0m && (s.Position > 0m ? (value - average) / sd >= -.3m : (value - average) / sd <= .3m);
+				else if (id == "0272")
+					exit = value <= average || (s.Position > 0m ? lowerLine[i] <= upperLine[i] : lowerLine[i] >= upperLine[i]);
+				else if (id == "0271")
+					exit = s.Position > 0m ? value <= average || auxiliary[i] <= 0m : value >= average || auxiliary[i] >= 0m;
+				else
+					exit = s.Position > 0m ? meanReversion ? value >= average : value <= average : meanReversion ? value <= average : value >= average;
+				if (exit)
+				{
+					wait = cooldown;
+					exits++;
+					return (true, 0m);
+				}
+				return (true, null);
+			}
+			if (cooling || sd <= 0m && (id is not ("0260" or "0261") || secondDeviation[i] <= 0m))
+				return (true, null);
+			var side = 0;
+			if (id is "0260" or "0261")
+				side = value > 0m && value > upper ? 1 : value < 0m && -value > secondMean[i] + multiplier * secondDeviation[i] ? -1 : 0;
+			else if (id == "0256")
+				side = value > upper ? prices[i] > auxiliary[i] ? 1 : prices[i] < auxiliary[i] ? -1 : 0 : 0;
+			else if (id == "0259")
+				side = value > upper ? prices[i] > upperLine[i] ? 1 : prices[i] < lowerLine[i] ? -1 : 0 : 0;
+			else if (id == "0279")
+				side = returnedFromLow || returnedFromHigh ? prices[i] > upperLine[i] ? 1 : prices[i] < lowerLine[i] ? -1 : 0 : 0;
+			else if (id is "0280" or "0281")
+				side = returnedFromHigh ? prices[i] < auxiliary[i] ? 1 : prices[i] > auxiliary[i] ? -1 : 0 : 0;
+			else if (id == "0296")
+			{
+				var highVolume = bars[i].volume >= bars.Skip(i - period + 1).Take(period).Average(b => b.volume) * 1.2m;
+				if (highVolume)
+					side = returnedFromLow ? 1 : returnedFromHigh ? -1 : 0;
+			}
+			else if (id == "0272")
+				side = value > upper && auxiliary[i] >= 25m ? lowerLine[i] > upperLine[i] ? 1 : lowerLine[i] < upperLine[i] ? -1 : 0 : 0;
+			else if (meanReversion)
+				side = returnedFromLow ? 1 : returnedFromHigh ? -1 : 0;
+			else
+				side = value > 0m && value > upper ? 1 : value < 0m && value < lower ? -1 : 0;
+			if (id == "0269" && (side > 0 ? auxiliary[i] < 100m : auxiliary[i] > -100m))
+				side = 0;
+			if (id == "0270" && (side > 0 ? auxiliary[i] <= -50m : auxiliary[i] >= -50m))
+				side = 0;
+			if (id == "0271" && (side > 0 ? auxiliary[i] <= 0m : auxiliary[i] >= 0m))
+				side = 0;
+			if (id == "0286" && (side > 0 ? auxiliary[i] > 40m : auxiliary[i] < 60m))
+				side = 0;
+			if (id == "0288" && (side > 0 ? auxiliary[i] > -100m : auxiliary[i] < 100m))
+				side = 0;
+			if (id == "0289" && (side > 0 ? auxiliary[i] > -80m : auxiliary[i] < -20m))
+				side = 0;
+			if (id == "0290" && (side > 0 ? auxiliary[i] >= 0m : auxiliary[i] <= 0m))
+				side = 0;
+			if (side == 0)
+				return (true, null);
+			wait = cooldown;
+			if (side > 0)
+				longSignals++;
+			else
+				shortSignals++;
+			return (true, side * s.Volume);
+		}, native ? nativeStop : null, id == "0296" ? nativeStop : id == "0259" ? 2m : 0m, trailing: id == "0265");
+		IsTrue(longSignals + shortSignals > 0);
+		IsTrue(exits > 0, $"{key}: the independent exit must actually close a filled position.");
+		TestContext.WriteLine($"Reference long={longSignals}, short={shortSignals}, exits={exits}, mode={mode}.");
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0764_ArchivedVolumeDeterminesBoxWidthsWithoutOrders()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 1);
+		var strategy = await CompileContractStrategy("0764_Equivolume_Overlay_Volume_Bars");
+		strategy.Security = fixture.data.Primary;
+		SetParam(strategy, "VolumePeriod", 20);
+		dynamic model = strategy;
+		var orders = 0;
+		strategy.OrderRegistering += _ => orders++;
+		foreach (var b in fixture.bars.Take(40))
+		{
+			var candle = TwentyCandle(strategy.Security, b);
+			candle.State = CandleStates.Active;
+			IsFalse(Convert.ToBoolean(model.AcceptCandle(candle)));
+			candle.State = CandleStates.Finished;
+			IsTrue(Convert.ToBoolean(model.AcceptCandle(candle)));
+			IsFalse(Convert.ToBoolean(model.AcceptCandle(candle)));
+		}
+		var boxes = ((IEnumerable)model.GetBoxes()).Cast<object>().Select(row => ((IEnumerable)row).Cast<object>().Select(Convert.ToDecimal).ToArray()).ToArray();
+		AreEqual(20, boxes.Length);
+		var archived = fixture.bars.Skip(20).Take(20).ToArray();
+		var sum = archived.Sum(b => b.volume);
+		var left = 0m;
+		for (var i = 0; i < boxes.Length; i++)
+		{
+			AreEqual(5, boxes[i].Length);
+			IsTrue(Math.Abs(left - boxes[i][0]) < .0000001m);
+			var width = 1000m * archived[i].volume / sum;
+			IsTrue(Math.Abs(width - boxes[i][2]) < .0000001m);
+			IsTrue(boxes[i][1] >= 0m && boxes[i][3] >= 0m && boxes[i][1] + boxes[i][3] <= 600.0000001m);
+			AreEqual((decimal)Math.Sign(archived[i].close - archived[i].open), boxes[i][4]);
+			left += width;
+		}
+		IsTrue(Math.Abs(1000m - left) < .0000001m);
+		IsTrue(Math.Abs(sum / 20m - Convert.ToDecimal(model.LastVolumeAverage)) < .0000001m);
+		var svg = XDocument.Parse((string)model.RenderSvg());
+		AreEqual(20, svg.Descendants().Count(e => e.Name.LocalName == "rect"));
+		var clone = (Strategy)await strategy.CloneAsync(CancellationToken);
+		dynamic fresh = clone;
+		AreEqual(0, ((IEnumerable)fresh.GetBoxes()).Cast<object>().Count());
+		strategy.Reset();
+		AreEqual(0, ((IEnumerable)model.GetBoxes()).Cast<object>().Count());
+		AreEqual(0, orders);
+		AreEqual(0m, strategy.Position);
+	}
+
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0750_PolicyFiltersAndTechnicalConditionsControlLongs(int mode)
+		=> await CheckIndicatorAndPatternTargets("0750_Energy_Advanced_Policy", mode);
+
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0751_ConfirmedPatternsUseSignalExtremesAndActualFillRisk(int mode)
+		=> await CheckIndicatorAndPatternTargets("0751_Engulfing_Pin_Bar_Breakout", mode);
+
+	[TestMethod, TestCategory("Shard05"), DataRow(0), DataRow(1)]
+	public async Task S0757_DisplacedCloudAndDateWindowControlLongs(int mode)
+		=> await CheckIndicatorAndPatternTargets("0757_Enhanced_Ichimoku_Cloud", mode);
+
+	[TestMethod, TestCategory("Shard06"), DataRow(0), DataRow(1)]
+	public async Task S0758_SwingsAndAllMomentumFiltersConfirmFullReversals(int mode)
+		=> await CheckIndicatorAndPatternTargets("0758_Enhanced_Market_Structure", mode);
+
+	[TestMethod, TestCategory("Shard07"), DataRow(0), DataRow(1)]
+	public async Task S0759_AdaptiveRangeUsesAllFiltersAndFrozenAtrProtection(int mode)
+		=> await CheckIndicatorAndPatternTargets("0759_Enhanced_Range_Filter_ATR_TP_SL", mode);
+
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0761_ConsecutiveBodiesAndVolatilityCloudControlReversals(int mode)
+		=> await CheckIndicatorAndPatternTargets("0761_Entry_Fragger", mode);
+
+	[TestMethod, TestCategory("Shard03"), DataRow(0), DataRow(1)]
+	public async Task S0763_PreviousVolumeSumControlsEntriesAndFullExits(int mode)
+		=> await CheckIndicatorAndPatternTargets("0763_Equivolume_Bars", mode);
+
+	[TestMethod, TestCategory("Shard00"), DataRow(0), DataRow(1)]
+	public async Task S0768_EmaCrossesRequireTrendRsiAtrAndVolume(int mode)
+		=> await CheckIndicatorAndPatternTargets("0768_ETH_USDT_EMA_Crossover", mode);
+
+	[TestMethod, TestCategory("Shard01"), DataRow(0), DataRow(1)]
+	public async Task S0769_AllThreeOscillatorsAgreeAndNativeProtectionFills(int mode)
+		=> await CheckIndicatorAndPatternTargets("0769_Rsi_Cci_WilliamsR", mode);
+
+	private async Task CheckIndicatorAndPatternTargets(string key, int mode)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3);
+		var bars = fixture.bars;
+		var prices = bars.Select(b => b.close).ToArray();
+		var n = bars.Length;
+		var direction = new int[n];
+		var closeLong = new bool[n];
+		var closeShort = new bool[n];
+		var ready = new bool[n];
+		var stops = new decimal[n];
+		var takes = new decimal[n];
+		var configuration = new List<(string name, object value)> { ("CandleType", TimeSpan.FromMinutes(1).TimeFrame()) };
+		var isFlatOnly = false;
+		var canReverse = true;
+		var fixedSignalStop = false;
+		var stopPercent = 0m;
+		var takePercent = 0m;
+		var native = false;
+		var longRatio = 0m;
+		var shortRatio = 0m;
+		switch (key[..4])
+		{
+			case "0750":
+			{
+				var fast = BatchEma(prices, 21);
+				var slow = BatchEma(prices, 55);
+				var rsi = BatchRsi(prices, 14);
+				configuration.Add(("IsNewsFilterEnabled", mode == 1));
+				configuration.Add(("IsPolicyDetectionEnabled", mode == 1));
+				configuration.Add(("NewsSentiment", 1m));
+				configuration.Add(("PolicyVolumeThreshold", 1.2m));
+				configuration.Add(("PolicyPriceThreshold", .02m));
+				for (var i = 54; i < n; i++)
+				{
+					var sample = prices.Skip(i - 19).Take(20).ToArray();
+					var width = 400m * FortyDeviation(sample) / sample.Average();
+					var detected = bars[i].volume > 1.2m * bars.Skip(i - 20).Take(20).Average(b => b.volume)
+						&& Math.Abs(100m * (prices[i] / prices[i - 1] - 1m)) > .02m;
+					var sentiment = mode == 1 && detected ? Math.Sign(prices[i] - prices[i - 1]) : 1;
+					ready[i] = true;
+					direction[i] = fast[i] > slow[i] && rsi[i] < 70m && width > 1m && (mode == 0 || sentiment > 0) ? 1 : 0;
+					closeLong[i] = rsi[i] > 70m || fast[i] <= slow[i];
+				}
+				break;
+			}
+			case "0751":
+			{
+				isFlatOnly = true;
+				fixedSignalStop = true;
+				longRatio = 5m;
+				shortRatio = 4m;
+				configuration.Add(("RiskPercent", mode == 0 ? .02m : .000001m));
+				for (var i = 2; i < n; i++)
+				{
+					var b = bars[i - 1];
+					var p = bars[i - 2];
+					var body = Math.Abs(b.close - b.open);
+					var upper = b.high - Math.Max(b.open, b.close);
+					var lower = Math.Min(b.open, b.close) - b.low;
+					var bullish = body > 0m && lower >= 2m * body && upper <= body
+						|| b.close > b.open && p.close < p.open && b.open <= p.close && b.close >= p.open;
+					var bearish = body > 0m && upper >= 2m * body && lower <= body
+						|| b.close < b.open && p.close > p.open && b.open >= p.close && b.close <= p.open;
+					ready[i] = true;
+					direction[i] = bullish && prices[i] > b.high ? 1 : bearish && prices[i] < b.low ? -1 : 0;
+					stops[i] = direction[i] > 0 ? b.low : b.high;
+				}
+				break;
+			}
+			case "0757":
+			{
+				// The published daily 211-bar warmup is checked separately; this is a reachable intraday mechanics profile.
+				configuration.AddRange([("ConversionPeriods", 5), ("BasePeriods", 20), ("LaggingSpan2Periods", 15),
+					("Displacement", 4), ("EmaPeriod", 10), ("BreakoutLookback", 5)]);
+				var start = mode == 0 ? fixture.data.From : fixture.data.From.AddDays(1);
+				var end = mode == 0 ? fixture.data.To : fixture.data.From.AddDays(2);
+				configuration.Add(("StartDate", start));
+				configuration.Add(("EndDate", end));
+				var ema = BatchEma(prices, 10);
+				decimal Mid(int i, int length)
+				{
+					var sample = bars.Skip(i - length + 1).Take(length).ToArray();
+					return (sample.Max(b => b.high) + sample.Min(b => b.low)) / 2m;
+				}
+				for (var i = 23; i < n; i++)
+				{
+					ready[i] = true;
+					var tenkan = Mid(i, 5);
+					var kijun = Mid(i, 20);
+					var a = (Mid(i - 4, 5) + Mid(i - 4, 20)) / 2m;
+					var b = Mid(i - 4, 15);
+					var active = bars[i].time >= start && bars[i].time <= end;
+					direction[i] = active && a > b && prices[i] > bars[i - 5].high && tenkan > kijun && prices[i] > ema[i] ? 1 : 0;
+					closeLong[i] = !active || tenkan < kijun;
+				}
+				break;
+			}
+			case "0758":
+			{
+				var fast = BatchEma(prices, 12);
+				var slow = BatchEma(prices, 26);
+				var signal = SelectedEma(fast.Zip(slow, (f, s) => f - s).ToArray(), 9);
+				var rsi = BatchRsi(prices, 14);
+				var atr = BatchAtr(bars.Select(b => (b.high, b.low, b.close)).ToArray(), 14);
+				var swingLength = mode == 0 ? 10 : 5;
+				configuration.Add(("SwingLength", swingLength));
+				for (var i = 33; i < n; i++)
+				{
+					var previous = bars.Skip(i - swingLength).Take(swingLength).ToArray();
+					var high = previous.Max(b => b.high);
+					var low = previous.Min(b => b.low);
+					var b = bars[i];
+					var bullish = b.close > high || b.low < low && b.close > low && b.close > b.open;
+					var bearish = b.close < low || b.high > high && b.close < high && b.close < b.open;
+					var liquid = b.volume > bars.Skip(i - 19).Take(20).Average(x => x.volume);
+					var range = b.high - b.low >= .5m * atr[i];
+					ready[i] = true;
+					direction[i] = bullish && liquid && range && fast[i] > slow[i] && rsi[i] > 50m && fast[i] - slow[i] > signal[i] ? 1
+						: bearish && liquid && range && fast[i] < slow[i] && rsi[i] < 50m && fast[i] - slow[i] < signal[i] ? -1 : 0;
+				}
+				break;
+			}
+			case "0759":
+			{
+				var period = mode == 0 ? 20 : 5;
+				configuration.Add(("RangePeriod", period));
+				var changes = prices.Select((p, i) => i == 0 ? (decimal?)null : Math.Abs(p - prices[i - 1])).ToArray();
+				var smooth = SelectedEma(SelectedEma(changes, period), period * 2 - 1);
+				var fast = BatchEma(prices, 9);
+				var slow = BatchEma(prices, 21);
+				var rsi = BatchRsi(prices, 14);
+				var atr = BatchAtr(bars.Select(b => (b.high, b.low, b.close)).ToArray(), 14);
+				var atrMean = FortySma(atr, 20);
+				decimal? filter = null;
+				for (var i = 0; i < n; i++)
+				{
+					if (smooth[i] is not decimal distance)
+						continue;
+					var previous = filter ?? prices[i];
+					filter = prices[i] > previous ? Math.Max(previous, prices[i] - 2m * distance) : Math.Min(previous, prices[i] + 2m * distance);
+					if (i < 34 || atrMean[i] is null)
+						continue;
+					ready[i] = true;
+					var liquid = bars[i].volume > bars.Skip(i - 19).Take(20).Average(b => b.volume);
+					var valid = liquid && rsi[i] >= 40m && rsi[i] <= 60m && atr[i] > atrMean[i];
+					direction[i] = valid && prices[i - 1] <= previous && prices[i] > filter && fast[i] > slow[i] ? 1
+						: valid && prices[i - 1] >= previous && prices[i] < filter && fast[i] < slow[i] ? -1 : 0;
+					stops[i] = 1.5m * atr[i].Value;
+					takes[i] = 3m * atr[i].Value;
+				}
+				isFlatOnly = true;
+				break;
+			}
+			case "0761":
+			{
+				var ema = BatchEma(prices, 50);
+				var red = 0;
+				var green = 0;
+				canReverse = mode == 0;
+				configuration.Add(("IsReverseEnabled", canReverse));
+				for (var i = 0; i < n; i++)
+				{
+					var b = bars[i];
+					if (i >= 50)
+					{
+						ready[i] = true;
+						var cloud = ema[i] + FortyDeviation(prices.Skip(i - 19).Take(20)) / 4m;
+						direction[i] = red >= 2 && bars[i - 1].close < ema[i - 1] && b.close > b.open && b.close > cloud ? 1
+							: green >= 2 && bars[i - 1].close > bars[i - 1].open && b.close < b.open && b.close > cloud ? -1 : 0;
+					}
+					red = b.close < b.open ? red + 1 : 0;
+					green = b.close > b.open ? green + 1 : 0;
+				}
+				break;
+			}
+			case "0763":
+			{
+				var period = mode == 0 ? 20 : 10;
+				var threshold = mode == 0 ? .1m : .15m;
+				configuration.Add(("Lookback", period));
+				configuration.Add(("VolumeThreshold", threshold));
+				for (var i = period; i < n; i++)
+				{
+					ready[i] = true;
+					var previous = bars.Skip(i - period).Take(period).Sum(b => b.volume);
+					var ratio = previous == 0m ? 0m : bars[i].volume / previous;
+					direction[i] = ratio > threshold ? Math.Sign(bars[i].close - bars[i].open) : 0;
+					closeLong[i] = ratio < threshold || bars[i].close < bars[i].open;
+					closeShort[i] = ratio < threshold || bars[i].close > bars[i].open;
+				}
+				isFlatOnly = true;
+				break;
+			}
+			case "0768":
+			{
+				var fastLength = mode == 0 ? 20 : 5;
+				var slowLength = mode == 0 ? 50 : 12;
+				var trendLength = mode == 0 ? 200 : 30;
+				configuration.Add(("FastEmaPeriod", fastLength));
+				configuration.Add(("SlowEmaPeriod", slowLength));
+				configuration.Add(("TrendEmaPeriod", trendLength));
+				var fast = BatchEma(prices, fastLength);
+				var slow = BatchEma(prices, slowLength);
+				var trend = BatchEma(prices, trendLength);
+				var rsi = BatchRsi(prices, 14);
+				var atr = BatchAtr(bars.Select(b => (b.high, b.low, b.close)).ToArray(), 14);
+				var atrMean = FortySma(atr, 10);
+				for (var i = Math.Max(23, trendLength - 1); i < n; i++)
+				{
+					ready[i] = true;
+					var common = atr[i] > atrMean[i] && bars[i].volume > bars.Skip(i - 19).Take(20).Average(b => b.volume);
+					direction[i] = common && fast[i - 1] <= slow[i - 1] && fast[i] > slow[i] && prices[i] > trend[i] && rsi[i] > 30m ? 1
+						: common && fast[i - 1] >= slow[i - 1] && fast[i] < slow[i] && prices[i] < trend[i] && rsi[i] < 70m ? -1 : 0;
+				}
+				break;
+			}
+			case "0769":
+			{
+				var rsi = BatchRsi(prices, 14);
+				var cci = TwentyCci(bars.Select(b => (b.high, b.low, b.close)).ToArray(), 20);
+				var williams = SelectedStochastic(bars.Select(b => (b.high, b.low, b.close)).ToArray(), 14, 1).Select(v => v - 100m).ToArray();
+				stopPercent = mode == 0 ? 1m : .1m;
+				takePercent = mode == 0 ? 2m : .15m;
+				configuration.Add(("StopLossPercent", stopPercent));
+				configuration.Add(("TakeProfitPercent", takePercent));
+				for (var i = 19; i < n; i++)
+				{
+					ready[i] = true;
+					direction[i] = rsi[i] < 30m && cci[i] < -100m && williams[i] < -80m ? 1
+						: rsi[i] > 70m && cci[i] > 100m && williams[i] > -20m ? -1 : 0;
+				}
+				native = true;
+				isFlatOnly = true;
+				break;
+			}
+			default:
+				throw new ArgumentOutOfRangeException(nameof(key));
+		}
+		var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		var fillReference = default(NextNativeFillReference);
+		var entryStop = 0m;
+		var entryTake = 0m;
+		var signalIndex = 0;
+		var currentBarIndex = 0;
+		var oldPosition = 0m;
+		var exits = 0;
+		var longs = 0;
+		var shorts = 0;
+		await VerifyBatchTargets(key, fixture.data, (s, _) =>
+		{
+			foreach (var (name, value) in configuration)
+				SetParam(s, name, value);
+			fillReference = new NextNativeFillReference(s);
+			SubscribeReplayQuotes(s);
+		s.OrderRegistering += _ => signalIndex = currentBarIndex;
+			s.OwnTradeReceived += (_, _) =>
+			{
+				if (s.Position != 0m && Math.Sign(s.Position) != Math.Sign(oldPosition))
+				{
+					var side = Math.Sign(s.Position);
+					entryStop = fixedSignalStop ? stops[signalIndex] : fillReference.AveragePrice - side * stops[signalIndex];
+					entryTake = fixedSignalStop ? fillReference.AveragePrice + side * Math.Abs(fillReference.AveragePrice - entryStop) * (side > 0 ? longRatio : shortRatio)
+						: fillReference.AveragePrice + side * takes[signalIndex];
+				}
+				oldPosition = s.Position;
+			};
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			currentBarIndex = i;
+			if (!ready[i])
+				return (true, null);
+			if (!native && s.Position != 0m)
+			{
+				var side = Math.Sign(s.Position);
+				var protectedExit = fixedSignalStop || stops[i] > 0m;
+				protectedExit &= side > 0 ? prices[i] <= entryStop || prices[i] >= entryTake : prices[i] >= entryStop || prices[i] <= entryTake;
+				if (protectedExit || side > 0 && closeLong[i] || side < 0 && closeShort[i])
+				{
+					exits++;
+					return (true, 0m);
+				}
+			}
+			if (direction[i] == 0 || isFlatOnly && s.Position != 0m)
+				return (true, null);
+			var target = direction[i] * s.Volume;
+			if (!canReverse && s.Position != 0m && Math.Sign(s.Position) != direction[i])
+				target = 0m;
+			if (fixedSignalStop && target != 0m)
+			{
+				var cash = s.Portfolio.CurrentValue.Value;
+				var risk = Math.Abs(prices[i] - stops[i]);
+				var fraction = mode == 0 ? .02m : .000001m;
+				var quantity = Math.Min(s.Volume, cash * fraction / risk);
+				if (s.Security.VolumeStep is decimal step)
+					quantity = Math.Floor(quantity / step) * step;
+				target = direction[i] * quantity;
+			}
+			if (target > 0m)
+				longs++;
+			else if (target < 0m)
+				shorts++;
+			return (true, target);
+		}, native ? stopPercent : null, takePercent);
+		IsTrue(longs > 0, $"{key}: a bullish signal must be reached.");
+		if (key.StartsWith("0751") || key.StartsWith("0759") || key.StartsWith("0763"))
+			IsTrue(exits > 0, $"{key}: a filled position must actually close.");
+		TestContext.WriteLine($"Independent directions: long={longs}, short={shorts}, exits={exits}, mode={mode}.");
+	}
+
+	[TestMethod, TestCategory("Shard06")]
+	[DataRow("0750_Energy_Advanced_Policy")]
+	[DataRow("0751_Engulfing_Pin_Bar_Breakout")]
+	[DataRow("0757_Enhanced_Ichimoku_Cloud")]
+	[DataRow("0758_Enhanced_Market_Structure")]
+	[DataRow("0759_Enhanced_Range_Filter_ATR_TP_SL")]
+	[DataRow("0761_Entry_Fragger")]
+	[DataRow("0763_Equivolume_Bars")]
+	[DataRow("0764_Equivolume_Overlay_Volume_Bars")]
+	[DataRow("0768_ETH_USDT_EMA_Crossover")]
+	[DataRow("0769_Rsi_Cci_WilliamsR")]
+	[DataRow("0088_Supertrend_Reversal")]
+	[DataRow("0256_Bollinger_Band_Width_Breakout")]
+	[DataRow("0259_Ichimoku_Cloud_Width_Breakout")]
+	[DataRow("0260_Supertrend_Distance_Breakout")]
+	[DataRow("0261_Parabolic_SAR_Distance_Breakout")]
+	[DataRow("0263_MA_Slope_Breakout")]
+	[DataRow("0264_EMA_Slope_Breakout")]
+	[DataRow("0265_Volatility_Adjusted_Momentum")]
+	[DataRow("0266_VWAP_Slope_Breakout")]
+	[DataRow("0267_RSI_Slope_Breakout")]
+	[DataRow("0268_Stochastic_Slope_Breakout")]
+	[DataRow("0269_CCI_Slope_Breakout")]
+	[DataRow("0270_Williams_R_Slope_Breakout")]
+	[DataRow("0271_MACD_Slope_Breakout")]
+	[DataRow("0272_ADX_Slope_Breakout")]
+	[DataRow("0278_Donchian_Width_Mean_Reversion")]
+	[DataRow("0279_Ichimoku_Cloud_Width_Mean_Reversion")]
+	[DataRow("0280_Supertrend_Distance_Mean_Reversion")]
+	[DataRow("0281_Parabolic_SAR_Distance_Mean_Reversion")]
+	[DataRow("0283_MA_Slope_Mean_Reversion")]
+	[DataRow("0284_EMA_Slope_Mean_Reversion")]
+	[DataRow("0285_VWAP_Slope_Mean_Reversion")]
+	[DataRow("0286_RSI_Slope_Mean_Reversion")]
+	[DataRow("0288_CCI_Slope_Mean_Reversion")]
+	[DataRow("0289_Williams_R_Slope_Mean_Reversion")]
+	[DataRow("0290_MACD_Slope_Mean_Reversion")]
+	[DataRow("0296_Z-Score_Volume_Filter")]
+	[DataRow("0298_Correlation_Mean_Reversion")]
+	[DataRow("0302_Volatility_Cluster_Breakout")]
+	[DataRow("0303_Seasonality_Adjusted_Momentum")]
+	public async Task S0750_SelectedContractsKeepDefaultsAndClone(string key)
+	{
+		var strategy = await CompileContractStrategy(key);
+		(string name, object value)[] expected = key[..4] switch
+		{
+			"0750" => [("FastLength", 21), ("SlowLength", 55), ("RsiLength", 14), ("RsiOverbought", 70m), ("BbLength", 20), ("BbMult", 2m), ("BbSqueezePercent", 1m), ("NewsSentiment", 0m), ("IsNewsFilterEnabled", false), ("IsPolicyDetectionEnabled", false), ("PolicyVolumeThreshold", 2m), ("PolicyPriceThreshold", 1m), ("CandleType", TimeSpan.FromMinutes(1).TimeFrame())],
+			"0751" => [("LongProfitRatio", 5m), ("ShortProfitRatio", 4m), ("RiskPercent", 0.02m), ("CandleType", TimeSpan.FromMinutes(1).TimeFrame())],
+			"0757" => [("ConversionPeriods", 7), ("BasePeriods", 211), ("LaggingSpan2Periods", 120), ("Displacement", 41), ("EmaPeriod", 171), ("BreakoutLookback", 25), ("StartDate", new DateTime(2018, 1, 1, 0, 0, 0, DateTimeKind.Utc)), ("EndDate", new DateTime(2069, 12, 31, 0, 0, 0, DateTimeKind.Utc)), ("CandleType", TimeSpan.FromDays(1).TimeFrame())],
+			"0758" => [("SwingLength", 10), ("AtrPeriod", 14), ("RsiPeriod", 14), ("FastEmaPeriod", 12), ("SlowEmaPeriod", 26), ("MacdFast", 12), ("MacdSlow", 26), ("MacdSignal", 9), ("VolumePeriod", 20), ("MinimumAtrRatio", 0.5m), ("CandleType", TimeSpan.FromHours(1).TimeFrame())],
+			"0759" => [("RangePeriod", 20), ("RangeMultiplier", 2m), ("AtrPeriod", 14), ("RsiPeriod", 14), ("RsiLower", 40m), ("RsiUpper", 60m), ("FastEmaPeriod", 9), ("SlowEmaPeriod", 21), ("VolumePeriod", 20), ("AtrAveragePeriod", 20), ("MinimumAtrRatio", 1m), ("TakeProfitMultiplier", 3m), ("StopLossMultiplier", 1.5m), ("CandleType", TimeSpan.FromMinutes(1).TimeFrame())],
+			"0761" => [("BuySignalAccuracy", 2), ("SellSignalAccuracy", 2), ("EmaPeriod", 50), ("DeviationPeriod", 20), ("IsReverseEnabled", true), ("CandleType", TimeSpan.FromMinutes(1).TimeFrame())],
+			"0763" => [("Lookback", 20), ("VolumeThreshold", 0.1m), ("CandleType", TimeSpan.FromMinutes(1).TimeFrame())],
+			"0764" => [("VolumePeriod", 20), ("CandleType", TimeSpan.FromMinutes(1).TimeFrame())],
+			"0768" => [("FastEmaPeriod", 20), ("SlowEmaPeriod", 50), ("TrendEmaPeriod", 200), ("RsiPeriod", 14), ("AtrPeriod", 14), ("AtrAveragePeriod", 10), ("VolumePeriod", 20), ("CandleType", TimeSpan.FromMinutes(1).TimeFrame())],
+			"0769" => [("RsiPeriod", 14), ("CciPeriod", 20), ("WilliamsRPeriod", 14), ("RsiOversold", 30m), ("RsiOverbought", 70m), ("CciOversold", -100m), ("CciOverbought", 100m), ("WilliamsOversold", -80m), ("WilliamsOverbought", -20m), ("TakeProfitPercent", 2m), ("StopLossPercent", 1m), ("CandleType", TimeSpan.FromMinutes(45).TimeFrame())],
+			"0088" => [("Period", 10), ("Multiplier", 3.0m), ("CandleType", TimeSpan.FromMinutes(15).TimeFrame()), ("CooldownBars", 500)],
+			"0256" => [("BollingerLength", 20), ("BollingerDeviation", 2.0m), ("AvgPeriod", 20), ("Multiplier", 2m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("StopMultiplier", 2)],
+			"0259" => [("TenkanPeriod", 9), ("KijunPeriod", 26), ("SenkouSpanBPeriod", 52), ("AvgPeriod", 20), ("Multiplier", 2m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("StopLoss", 2.0m)],
+			"0260" => [("SupertrendPeriod", 10), ("SupertrendMultiplier", 3m), ("LookbackPeriod", 20), ("DeviationMultiplier", 2m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0261" => [("Acceleration", 0.02m), ("MaxAcceleration", 0.2m), ("LookbackPeriod", 20), ("DeviationMultiplier", 2m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0263" => [("MaLength", 20), ("LookbackPeriod", 20), ("DeviationMultiplier", 2m), ("StopLossPercent", 2m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0264" => [("EmaLength", 20), ("LookbackPeriod", 20), ("DeviationMultiplier", 2m), ("StopLossPercent", 2m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0265" => [("MomentumPeriod", 14), ("AtrPeriod", 14), ("LookbackPeriod", 20), ("DeviationMultiplier", 2m), ("StopLoss", new Unit(2, UnitTypes.Absolute)), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0266" => [("LookbackPeriod", 20), ("DeviationMultiplier", 2m), ("StopLossPercent", 2m), ("CooldownBars", 2400), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0267" => [("RsiPeriod", 14), ("LookbackPeriod", 20), ("DeviationMultiplier", 2m), ("StopLossPercent", 2m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0268" => [("StochPeriod", 14), ("KPeriod", 3), ("DPeriod", 3), ("LookbackPeriod", 20), ("DeviationMultiplier", 2m), ("StopLossPercent", 2m), ("CooldownBars", 2400), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0269" => [("CciPeriod", 20), ("SlopePeriod", 20), ("BreakoutMultiplier", 2m), ("StopLossPercent", 2m), ("CooldownBars", 1200), ("MinCciMagnitude", 100m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0270" => [("WilliamsRPeriod", 14), ("SlopePeriod", 20), ("BreakoutMultiplier", 2m), ("StopLossPercent", 2m), ("CooldownBars", 1200), ("CenterLevel", -50m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0271" => [("FastEma", 12), ("SlowEma", 26), ("SignalMa", 9), ("SlopePeriod", 20), ("BreakoutMultiplier", 2m), ("StopLossPercent", 2m), ("CooldownBars", 1200), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0272" => [("AdxPeriod", 14), ("SlopePeriod", 20), ("BreakoutMultiplier", 2m), ("StopLossPercent", 2m), ("CooldownBars", 1200), ("MinAdx", 25m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0278" => [("DonchianPeriod", 20), ("LookbackPeriod", 20), ("DeviationMultiplier", 2m), ("StopLossPercent", 2m), ("CooldownBars", 1200), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0279" => [("TenkanPeriod", 9), ("KijunPeriod", 26), ("SenkouSpanBPeriod", 52), ("LookbackPeriod", 20), ("DeviationMultiplier", 2m), ("StopLossPercent", 2m), ("CooldownBars", 1200), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0280" => [("AtrPeriod", 10), ("Multiplier", 3m), ("LookbackPeriod", 20), ("DeviationMultiplier", 2m), ("StopLossPercent", 2m), ("CooldownBars", 1200), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0281" => [("AccelerationFactor", 0.02m), ("AccelerationLimit", 0.2m), ("LookbackPeriod", 20), ("DeviationMultiplier", 2m), ("StopLossPercent", 2m), ("CooldownBars", 1200), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0283" => [("MaPeriod", 20), ("SlopeLookback", 20), ("ThresholdMultiplier", 2m), ("StopLossPercent", 2m), ("CooldownBars", 1200), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0284" => [("EmaPeriod", 20), ("SlopeLookback", 20), ("ThresholdMultiplier", 2m), ("StopLossPercent", 2m), ("CooldownBars", 1200), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0285" => [("SlopeLookback", 20), ("ThresholdMultiplier", 2m), ("StopLossPercent", 2m), ("CooldownBars", 1200), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0286" => [("RsiPeriod", 14), ("SlopeLookback", 20), ("ThresholdMultiplier", 2m), ("StopLossPercent", 2m), ("CooldownBars", 1200), ("LongRsiLevel", 40m), ("ShortRsiLevel", 60m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0288" => [("CciPeriod", 20), ("SlopeLookback", 20), ("ThresholdMultiplier", 2m), ("StopLossPercent", 2m), ("CooldownBars", 1200), ("EntryCciMagnitude", 100m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0289" => [("WilliamsRPeriod", 14), ("LookbackPeriod", 20), ("DeviationMultiplier", 2m), ("StopLossPercent", 2m), ("CooldownBars", 1200), ("LongWilliamsLevel", -80m), ("ShortWilliamsLevel", -20m), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0290" => [("FastMacdPeriod", 12), ("SlowMacdPeriod", 26), ("SignalMacdPeriod", 9), ("LookbackPeriod", 20), ("DeviationMultiplier", 2m), ("StopLossPercent", 2m), ("CooldownBars", 1200), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0296" => [("LookbackPeriod", 20), ("ZScoreThreshold", 2.0m), ("ExitThreshold", 0.3m), ("VolumeFactor", 1.2m), ("StopLossPercent", 2m), ("CooldownBars", 100), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0298" => [("Security2Id", Paths.HistoryDefaultSecurity2), ("CorrelationPeriod", 20), ("LookbackPeriod", 20), ("DeviationThreshold", 2m), ("ExitThreshold", 0.15m), ("DivergenceThreshold", 0.003m), ("StopLossPercent", 2m), ("CooldownBars", 120), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0302" => [("PriceAvgPeriod", 20), ("AtrPeriod", 14), ("StdDevMultiplier", 2m), ("StopMultiplier", 2m), ("CooldownBars", 60), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			"0303" => [("MinimumSeasonalSamples", 2), ("SeasonalityLookbackYears", 10), ("MomentumPeriod", 14), ("SeasonalityThreshold", 0.5m), ("StopLossPercent", 2m), ("CooldownBars", 120), ("CandleType", TimeSpan.FromMinutes(5).TimeFrame())],
+			_ => throw new ArgumentOutOfRangeException(nameof(key)),
+		};
+		void Check(Strategy candidate)
+		{
+			foreach (var (name, value) in expected)
+			{
+				IsTrue(candidate.Parameters.ContainsKey(name), $"{key}: missing published parameter {name}.");
+				var actual = candidate.Parameters[name].Value;
+				if (value is decimal or int)
+					AreEqual(Convert.ToDecimal(value), Convert.ToDecimal(actual), $"{key}: default {name}.");
+				else
+					AreEqual(value, actual, $"{key}: default {name}.");
+			}
+		}
+		Check(strategy);
+		Check((Strategy)await strategy.CloneAsync(CancellationToken));
+	}
+
+	[TestMethod, TestCategory("Shard06")]
+	[DataRow("0750_Energy_Advanced_Policy")]
+	[DataRow("0751_Engulfing_Pin_Bar_Breakout")]
+	[DataRow("0757_Enhanced_Ichimoku_Cloud")]
+	[DataRow("0758_Enhanced_Market_Structure")]
+	[DataRow("0759_Enhanced_Range_Filter_ATR_TP_SL")]
+	[DataRow("0761_Entry_Fragger")]
+	[DataRow("0763_Equivolume_Bars")]
+	[DataRow("0764_Equivolume_Overlay_Volume_Bars")]
+	[DataRow("0768_ETH_USDT_EMA_Crossover")]
+	[DataRow("0769_Rsi_Cci_WilliamsR")]
+	[DataRow("0088_Supertrend_Reversal")]
+	[DataRow("0256_Bollinger_Band_Width_Breakout")]
+	[DataRow("0259_Ichimoku_Cloud_Width_Breakout")]
+	[DataRow("0260_Supertrend_Distance_Breakout")]
+	[DataRow("0261_Parabolic_SAR_Distance_Breakout")]
+	[DataRow("0263_MA_Slope_Breakout")]
+	[DataRow("0264_EMA_Slope_Breakout")]
+	[DataRow("0265_Volatility_Adjusted_Momentum")]
+	[DataRow("0266_VWAP_Slope_Breakout")]
+	[DataRow("0267_RSI_Slope_Breakout")]
+	[DataRow("0268_Stochastic_Slope_Breakout")]
+	[DataRow("0269_CCI_Slope_Breakout")]
+	[DataRow("0270_Williams_R_Slope_Breakout")]
+	[DataRow("0271_MACD_Slope_Breakout")]
+	[DataRow("0272_ADX_Slope_Breakout")]
+	[DataRow("0278_Donchian_Width_Mean_Reversion")]
+	[DataRow("0279_Ichimoku_Cloud_Width_Mean_Reversion")]
+	[DataRow("0280_Supertrend_Distance_Mean_Reversion")]
+	[DataRow("0281_Parabolic_SAR_Distance_Mean_Reversion")]
+	[DataRow("0283_MA_Slope_Mean_Reversion")]
+	[DataRow("0284_EMA_Slope_Mean_Reversion")]
+	[DataRow("0285_VWAP_Slope_Mean_Reversion")]
+	[DataRow("0286_RSI_Slope_Mean_Reversion")]
+	[DataRow("0288_CCI_Slope_Mean_Reversion")]
+	[DataRow("0289_Williams_R_Slope_Mean_Reversion")]
+	[DataRow("0290_MACD_Slope_Mean_Reversion")]
+	[DataRow("0296_Z-Score_Volume_Filter")]
+	[DataRow("0298_Correlation_Mean_Reversion")]
+	[DataRow("0302_Volatility_Cluster_Breakout")]
+	[DataRow("0303_Seasonality_Adjusted_Momentum")]
+	public async Task S0750_SelectedInputsUseTheTypedContractAndClone(string key)
+	{
+		var strategy = await CompileContractStrategy(key);
+		var primary = new Security { Id = "PRIMARY@BNBFT" };
+		var secondary = AsmInit.Security2;
+		strategy.Security = primary;
+		if (key.StartsWith("0298"))
+			SetParam(strategy, "Security2Id", secondary.Id);
+		void Check(Strategy candidate)
+		{
+			var inputs = candidate.GetWorkingSecurities().ToArray();
+			AreEqual(key.StartsWith("0298") ? 2 : 1, inputs.Length);
+			AreEqual(primary.Id, inputs[0].sec.Id);
+			foreach (var input in inputs)
+			{
+				IsNotNull(input.sec);
+				AreEqual((DataType)candidate.Parameters["CandleType"].Value, input.dt);
+			}
+			if (inputs.Length == 2)
+				AreEqual(secondary.Id, inputs[1].sec.Id);
+		}
+		Check(strategy);
+		var clone = (Strategy)await strategy.CloneAsync(CancellationToken);
+		clone.Security = primary;
+		Check(clone);
+	}
+	[TestMethod, TestCategory("Shard04")]
+	[DataRow("0675_Demo_GPT_Day_Trading_Scalping")]
+	[DataRow("0676_Directional_Index_K_xDMI")]
+	[DataRow("0678_Divergence_For_Many_Indicators")]
+	[DataRow("0679_Divergence_for_Many_Indicators_v4")]
+	[DataRow("0680_Divergence_Indicator_Any_Oscillator")]
+	[DataRow("0684_Dominance_Tagcloud")]
+	[DataRow("0687_Donchian_WMA_Crossover")]
+	[DataRow("0688_Donchian_Zig_Zag_LuxAlgo")]
+	[DataRow("0691_Double_AI_Super_Trend_Trading")]
+	[DataRow("0696_Double_Vegas_SuperTrend_Enhanced")]
+	[DataRow("0698_Dskyz_DAFE_Adaptive_Regime_Quant_Machine_Pro")]
+	[DataRow("0699_Dskyz_AI_Adaptive_Regime_Beginners")]
+	[DataRow("0700_Aurora_Divergence")]
+	[DataRow("0701_Dskyz_DAFE_GENESIS")]
+	[DataRow("0702_Dskyz_DAFE_MAtrix_ATR_Precision")]
+	[DataRow("0704_Dskyz_Adaptive_Futures_Elite")]
+	[DataRow("0708_Dual_Momentum")]
+	[DataRow("0710_Dual_Selector_V2_Cryptogyani")]
+	[DataRow("0711_Dual_SuperTrend_VIX_Filter")]
+	[DataRow("0712_Dual_Phase_Trend_Regime")]
+	[DataRow("0714_Dubic_Ema")]
+	[DataRow("0715_Dynamic_Breakout_Master")]
+	[DataRow("0716_Dynamic_Dots_Dashboard")]
+	[DataRow("0719_Dynamic_Volatility_Differential_Model")]
+	[DataRow("0720_E9_Shark_32_Pattern")]
+	[DataRow("0721_Earnings_Trading")]
+	[DataRow("0722_Earnings_Splits_Dividends")]
+	[DataRow("0723_Economic_Policy_Uncertainty")]
+	[DataRow("0724_Efficient_Work")]
+	[DataRow("0725_Ehlers_Combo")]
+	[DataRow("0729_EMA_MA_Crossover")]
+	[DataRow("0732_EMA_10_55_200_Long_Only_MTF")]
+	[DataRow("0735_EMA_Dow_Theory")]
+	[DataRow("0736_Ema_Cross_Macd_Session_Start")]
+	[DataRow("0737_EMA_Crossover_Short_Focus_Trailing_Stop")]
+	[DataRow("0738_Ema_Crossover_Filters")]
+	[DataRow("0739_EMA_Crossover_Take_Profit")]
+	[DataRow("0743_Ema_Grid_Martingale_Cooldown")]
+	[DataRow("0746_EMA_Scoring")]
+	[DataRow("0747_EMA_Shift_Parallel")]
+	public async Task S0676_WorkingInputsCanBeEnumeratedThroughTheTypedDotNetContract(string key)
+	{
+		var strategy = await CompileContractStrategy(key); var primary = new Security { Id = "PRIMARY@BNBFT" }; var external = new Security { Id = "EXTERNAL@BNBFT" }; strategy.Security = primary;
+		foreach (var parameter in new[] { "SafeSecurity", "VixSecurity", "VolatilitySecurity", "PolicySecurity" }) if (strategy.Parameters.ContainsKey(parameter)) SetParam(strategy, parameter, external);
+		if (key.StartsWith("0684")) SetParam(strategy, "Securities", new[] { primary, external });
+		if (key.StartsWith("0721")) { SetParam(strategy, "EntryDate1", new DateTime(2024, 3, 1, 0, 0, 0, DateTimeKind.Utc)); SetParam(strategy, "ExitDate1", new DateTime(2024, 3, 3, 0, 0, 0, DateTimeKind.Utc)); }
+		var count = key.StartsWith("0722") ? 0 : key.StartsWith("0684") || key.StartsWith("0708") || key.StartsWith("0711") || key.StartsWith("0719") || key.StartsWith("0723") ? 2 : 1;
+		void Check(Strategy candidate)
+		{
+			// Count alone can use ICollection.Count without converting PythonTuple elements to CLR ValueTuple.
+			var inputs = candidate.GetWorkingSecurities().ToArray(); AreEqual(count, inputs.Length);
+			if (count == 0) return; var frame = (DataType)candidate.Parameters["CandleType"].Value;
+			AreEqual(primary.Id, inputs[0].sec.Id); if (count == 2) AreEqual(external.Id, inputs[1].sec.Id);
+			foreach (var input in inputs) { IsNotNull(input.sec); AreEqual(frame, input.dt); }
+		}
+		Check(strategy); var clone = (Strategy)await strategy.CloneAsync(CancellationToken); clone.Security = primary; Check(clone);
+	}
+
+	[TestMethod, TestCategory("Shard01")]
+	[DataRow("same-day"), DataRow("unspecified"), DataRow("inverted")]
+	public async Task S0721_EarningsDatesRejectEmptyDateWindowsAndNonUtcValues(string scenario)
+	{
+		var strategy = await CompileContractStrategy("0721_Earnings_Trading"); strategy.Security = new Security { Id = "CALENDAR@BNBFT" };
+		var entry = new DateTime(2024, 3, 1, 9, 0, 0, scenario == "unspecified" ? DateTimeKind.Unspecified : DateTimeKind.Utc);
+		var exit = scenario == "same-day" ? entry.AddHours(9) : scenario == "inverted" ? entry.AddDays(-1) : entry.AddDays(3);
+		SetParam(strategy, "EntryDate1", entry); SetParam(strategy, "ExitDate1", exit);
+		Exception failure = null; try { strategy.GetWorkingSecurities().ToArray(); } catch (InvalidOperationException e) { failure = e; }
+		IsNotNull(failure, "Calendar execution uses Date; configured windows must contain at least one UTC entry date.");
+	}
+
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0696_HoldDaysRestartsWhenAFilledOrderReversesThePosition()
+	{
+		var source = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3);
+		var pool = source.bars.Where(b => b.close >= (b.high + b.low) / 2m).OrderBy(b => b.close).ToArray(); IsTrue(pool.Length > 500);
+		var data = CreateContractMarket(source.data.From, source.data.From.AddDays(3), false);
+		// Whole archived OHLC observations form alternating twelve-hour trends. Only their replay times/order change.
+		var bars = Enumerable.Range(0, 72).Select(i =>
+		{
+			var phase = i % 24; var rank = phase <= 12 ? phase : 24 - phase; var b = pool[rank * (pool.Length - 1) / 12];
+			return (time: data.From.AddHours(i), b.open, b.high, b.low, b.close, b.volume);
+		}).ToArray();
+		await SaveContractCandles(data, TimeSpan.FromHours(1), bars);
+		var trend = FortySupertrend(bars, 1, i => 1m + FortyDeviation(bars.Skip(i - 1).Take(2).Select(b => b.close)) / bars.Skip(i - 1).Take(2).Average(b => b.close), 1);
+		var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i); var opened = DateTime.MinValue; var priorPosition = 0m; var reversals = 0; var expirations = 0;
+		await VerifyBatchTargets("0696_Double_Vegas_SuperTrend_Enhanced", data, (s, _) =>
+		{
+			SetParam(s, "CandleType", TimeSpan.FromHours(1).TimeFrame()); SetParam(s, "VegasWindow1", 2); SetParam(s, "VegasWindow2", 2); SetParam(s, "AtrPeriod1", 1); SetParam(s, "AtrPeriod2", 1); SetParam(s, "Multiplier1", 1m); SetParam(s, "Multiplier2", 1m);
+			SetParam(s, "UseHoldDays", true); SetParam(s, "HoldDays", 1); SetParam(s, "TradeDirection", "Both"); SetParam(s, "TPSLCondition", "None");
+			s.OwnTradeReceived += (_, _) =>
+			{
+				if (Math.Sign(s.Position) != Math.Sign(priorPosition))
+				{
+					if (s.Position != 0m && priorPosition != 0m) reversals++;
+					opened = s.CurrentTime;
+				}
+				priorPosition = s.Position;
+			};
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime]; if (trend[i].line is null) return (true, null);
+			if (s.Position != 0m && s.CurrentTime - opened >= TimeSpan.FromDays(1)) { expirations++; return (true, 0m); }
+			return (true, trend[i].up ? s.Volume : -s.Volume);
+		});
+		IsTrue(reversals >= 4); AreEqual(0, expirations, "Every actual reversal starts a new holding period; each fixture leg lasts less than 24 hours.");
+	}
+
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0739_CandleColoursAndFourFrozenTargetsReachTheChartAndMatchActualFills()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars; var prices = bars.Select(b => b.close).ToArray();
+		var fast = BatchEma(prices, 20); var slow = BatchEma(prices, 50); var reference = BatchEma(prices, 200); var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		var strategy = await CompileContractStrategy("0739_EMA_Crossover_Take_Profit"); var recorder = new ChartRecorder(); NextNativeFillReference fills = null; var current = -1; var signalRange = 0m; var seenTargets = 0;
+		await AsmInit.RunScenario(strategy, CancellationToken, fixture.data, (s, _) =>
+		{
+			s.Volume = 4m; s.SetChart(recorder.Chart); fills = new(s);
+			s.CandleReceived += (_, c) => { if (c.State == CandleStates.Finished) current = indices[c.OpenTime]; };
+			s.OrderRegistering += order => { var delta = order.Volume * (order.Side == Sides.Buy ? 1m : -1m); if (Math.Sign(s.Position + delta) != 0 && Math.Sign(s.Position + delta) != Math.Sign(s.Position)) signalRange = bars[current].high - bars[current].low; };
+			s.OwnTradeReceived += (_, _) =>
+			{
+				if (s.Position == 0m) return; dynamic model = s; var targets = ((IEnumerable)model.TargetPrices).Cast<object>().Select(Convert.ToDecimal).ToArray(); AreEqual(4, targets.Length);
+				for (var i = 0; i < 4; i++) AreEqual(fills.AveragePrice + Math.Sign(s.Position) * signalRange * (i + 1), targets[i]);
+				AreEqual(Math.Sign((fast[current] - slow[current]).Value), Convert.ToInt32(model.CandleDirection));
+				// Independent Decimal evaluation associates EMA operations differently; require accuracy far below one price tick.
+				if (reference[current] is decimal r) IsTrue(Math.Abs(r - Convert.ToDecimal(model.ReferenceEma)) < .000000000001m);
+				seenTargets++;
+			};
+		}, null, null, true, TimeSpan.FromSeconds(90));
+		var averages = recorder.Areas.SelectMany(recorder.ElementsOf).OfType<IChartIndicatorElement>().ToArray();
+		AreEqual(3, averages.Length);
+		var expectedLines = new[] { fast, slow, reference };
+		for (var i = 0; i < averages.Length; i++)
+		{
+			var points = recorder.DrawnOn(averages[i]);
+			IsTrue(points.Length > 200);
+			foreach (var point in points.TakeLast(20))
+			{
+				var expected = expectedLines[i][indices[point.Time]].Value;
+				IsTrue(Math.Abs(expected - ((IIndicatorValue)point.Values[0]).ToDecimal()) < .00000001m);
+			}
+		}
+
+		var colors = recorder.Areas.SelectMany(recorder.ElementsOf).OfType<IChartCandleElement>().SelectMany(recorder.DrawnOn).Where(v => v.Values.Length == 1 && v.Values[0] is System.Drawing.Color).ToArray();
+		IsTrue(colors.Length > 100 && seenTargets > 0); var green = 0; var red = 0;
+		foreach (var draw in colors) { var i = indices[draw.Time]; var color = (System.Drawing.Color)draw.Values[0]; var expected = fast[i] >= slow[i] ? System.Drawing.Color.Green : System.Drawing.Color.Red; AreEqual(expected.ToArgb(), color.ToArgb()); if (color.ToArgb() == System.Drawing.Color.Green.ToArgb()) green++; else red++; }
+		IsTrue(green > 0 && red > 0);
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0716_DashboardSubmitsItsIndependentCloudAndZeroLagVoteToTheChart()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars; var prices = bars.Select(b => b.close).ToArray(); var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		var a = SelectedEma(prices.Select((v, i) => i < 4 ? (decimal?)null : 2m * v - prices[i - 4]).ToArray(), 10);
+		var b = SelectedEma(prices.Select((v, i) => i < 14 ? (decimal?)null : 2m * v - prices[i - 14]).ToArray(), 30);
+		var strategy = await CompileContractStrategy("0716_Dynamic_Dots_Dashboard"); var chart = new ChartRecorder();
+		await AsmInit.RunScenario(strategy, CancellationToken, fixture.data, (s, _) => s.SetChart(chart.Chart), null, null, true, TimeSpan.FromSeconds(90));
+		var draws = chart.Areas.SelectMany(chart.ElementsOf).OfType<IChartLineElement>().SelectMany(chart.DrawnOn).ToArray(); IsTrue(draws.Length > 100);
+		foreach (var draw in draws)
+		{
+			var i = indices[draw.Time]; IsTrue(i >= 77); var pivot = i - 26;
+			decimal Mid(int length) => (bars.Skip(pivot + 1 - length).Take(length).Max(v => v.high) + bars.Skip(pivot + 1 - length).Take(length).Min(v => v.low)) / 2m;
+			var spanA = (Mid(9) + Mid(26)) / 2m; var spanB = Mid(52); var vote = prices[i] > Math.Max(spanA, spanB) ? 1 : prices[i] < Math.Min(spanA, spanB) ? -1 : 0;
+			var score = vote + Math.Sign((prices[i] - a[i]).Value) + Math.Sign((prices[i] - b[i]).Value); AreEqual((double)score, Convert.ToDouble(draw.Values[0]));
+		}
+	}
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0719_DefaultAnnualizationMatchesItsFiveMinuteContinuousMarketFrame()
+	{
+		var strategy = await CompileContractStrategy("0719_Dynamic_Volatility_Differential_Model");
+		var frame = (TimeSpan)((DataType)strategy.Parameters["CandleType"].Value).Arg;
+		AreEqual(TimeSpan.FromDays(365).Ticks / frame.Ticks, Convert.ToInt64(strategy.Parameters["AnnualizationPeriods"].Value));
+	}
+
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0721_MissingEarningsScheduleIsRefusedExplicitly()
+	{
+		var strategy = await CompileContractStrategy("0721_Earnings_Trading"); Exception failure = null;
+		try { strategy.GetWorkingSecurities().ToArray(); } catch (InvalidOperationException e) { failure = e; } IsNotNull(failure);
+	}
+
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0722_NewsOnlyMonitorHasNoUnusedCandleParameters()
+	{
+		var strategy = await CompileContractStrategy("0722_Earnings_Splits_Dividends");
+		AreEqual(0, strategy.GetWorkingSecurities().Count()); IsFalse(strategy.Parameters.ContainsKey("CandleType"));
+	}
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0711_DisabledVixFilterUsesOnlyPriceAndStillHonoursEitherTrendExit()
+		=> await CheckFortySingleAlgorithm("0711_Dual_SuperTrend_VIX_Filter", 0);
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0708_DefaultCalendarAndLongFrameRequirementsAreCheckedOnBothArchives()
+	{
+		foreach (var ton in new[] { false, true })
+		{
+			var archive = await AsmInit.CreateArchiveMarketData(CancellationToken); var security = ton ? archive.Secondary : archive.Primary;
+			var times = new List<DateTime>(); var storage = archive.Storage.GetCandleMessageStorage(security.Id.ToSecurityId(), TimeSpan.FromMinutes(1).TimeFrame());
+			for (var day = archive.From.Date; day < archive.To; day = day.AddDays(1))
+				await foreach (var c in storage.LoadAsync(day).WithCancellation(CancellationToken)) if (c.State == CandleStates.Finished) times.Add(c.OpenTime);
+			IsTrue(times.Count > 1000); IsTrue(times.All(t => t.Year == 2024), "The 2025-only strategy needs a separately labeled calendar-mapped mechanics fixture.");
+			var daily = times.GroupBy(t => t.Date).Count(); var weekly = times.GroupBy(t => t.Ticks / TimeSpan.FromDays(7).Ticks).Count(); var fourHours = times.GroupBy(t => t.Ticks / TimeSpan.FromHours(4).Ticks).Count(); var thirtyDays = times.GroupBy(t => t.Ticks / TimeSpan.FromDays(30).Ticks).Count();
+			IsTrue(thirtyDays < 13 && daily < 200 && weekly < 200 && fourHours < 500);
+			TestContext.WriteLine($"Unchanged {(ton ? "TON" : "BTC")} archive: days<={daily}, weeks<={weekly}, 4h buckets<={fourHours}, 30d buckets<={thirtyDays}. Upper bounds already fail published 0708/0732 warmup.");
+		}
+	}
+
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0696_HoldDaysExpiresFromActualFillWithPercentageProtectionDisabled()
+	{
+		var source = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var candidates = source.bars.Where(b => b.close >= (b.high + b.low) / 2m).OrderBy(b => b.close).Take(72).ToArray(); AreEqual(72, candidates.Length);
+		var data = CreateContractMarket(source.data.From, source.data.From.AddDays(3), false);
+		var bars = candidates.Select((b, i) => (time: data.From.AddHours(i), b.open, b.high, b.low, b.close, b.volume)).ToArray(); await SaveContractCandles(data, TimeSpan.FromHours(1), bars);
+		var opened = DateTime.MinValue; var position = 0m; var exits = 0; var index = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		await VerifyBatchTargets("0696_Double_Vegas_SuperTrend_Enhanced", data, (s, _) =>
+		{
+			SetParam(s, "CandleType", TimeSpan.FromHours(1).TimeFrame()); SetParam(s, "VegasWindow1", 2); SetParam(s, "VegasWindow2", 2); SetParam(s, "AtrPeriod1", 1); SetParam(s, "AtrPeriod2", 1); SetParam(s, "Multiplier1", 1000000m); SetParam(s, "Multiplier2", 1000000m); SetParam(s, "UseHoldDays", true); SetParam(s, "HoldDays", 1); SetParam(s, "TradeDirection", "Long"); SetParam(s, "TPSLCondition", "None");
+			s.OwnTradeReceived += (_, _) => { if (position == 0m && s.Position > 0m) opened = s.CurrentTime; position = s.Position; };
+		}, (s, c) =>
+		{
+			if (index[c.OpenTime] < 1) return (true, null);
+			if (s.Position > 0m && s.CurrentTime - opened >= TimeSpan.FromDays(1)) { exits++; return (true, 0m); }
+			return (true, s.Position == 0m ? s.Volume : null);
+		}); IsTrue(exits >= 2);
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	[DataRow(false), DataRow(true)]
+	public async Task S0743_GridLevelsUseActualAverageFillAndCooldownPreventsImmediateRestart(bool martingale)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars; var prices = bars.Select(v => v.close).ToArray(); var fast = BatchEma(prices, 9); var slow = BatchEma(prices, 21);
+		var index = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i); NextNativeFillReference fills = null; var current = -1; var level = 0; var lastBuy = 0m; var closedAt = -1000000; var maxLevels = martingale ? 4 : 3;
+		var seen = new HashSet<long>(); var adds = 0; var exits = 0; var cooled = 0; var limited = 0;
+		await VerifyBatchTargets("0743_Ema_Grid_Martingale_Cooldown", fixture.data, (s, _) =>
+		{
+			SetParam(s, "FastEmaLength2", 9); SetParam(s, "SlowEmaLength2", 21); SetParam(s, "IsMartingaleEnabled", martingale); SetParam(s, "MaxLevels", maxLevels); fills = new(s);
+			s.OwnTradeReceived += (_, trade) =>
+			{
+				if (trade.Order.Side == Sides.Buy) { if (seen.Add(trade.Order.TransactionId)) level++; lastBuy = trade.Trade.Price; }
+				else if (s.Position == 0m) { level = 0; closedAt = current; }
+				IsTrue(s.Position >= 0m); IsTrue(level <= maxLevels);
+			};
+		}, (s, c) =>
+		{
+			current = index[c.OpenTime]; if (current < 21) return (true, null);
+			if (s.Position > 0m && c.ClosePrice >= fills.AveragePrice + .2m) { exits++; return (true, 0m); }
+			if (s.Position == 0m)
+			{
+				if (current - closedAt <= 10) { cooled++; return (true, null); }
+				if (!(fast[current - 1] <= slow[current - 1] && fast[current] > slow[current])) return (true, null);
+			}
+			else if (level >= maxLevels || c.ClosePrice > lastBuy - 1m) { if (level >= maxLevels) limited++; return (true, null); }
+			else adds++;
+			var quantity = 4m * (martingale ? (decimal)Math.Pow(2d, level) : 1m); return (true, s.Position + quantity);
+		});
+		IsTrue(adds > 0 && exits > 0 && cooled > 0 && limited > 0);
+	}
+
+	[TestMethod, TestCategory("Shard01")]
+	[DataRow("Long"), DataRow("Short")]
+	public async Task S0721_ExplicitEarningsCalendarOpensEachSlotOnceAndClosesActualExposure(string direction)
+	{
+		var fixture = await CreateNextCalendarFixture(new DateTime(2024, 3, 1, 0, 0, 0, DateTimeKind.Utc), 15); var date = fixture.data.From;
+		var entered = new HashSet<int>(); var active = -1; var exits = 0;
+		await VerifyBatchTargets("0721_Earnings_Trading", fixture.data, (s, _) =>
+		{
+			SetParam(s, "Direction", direction); SetParam(s, "EntryDate1", date.AddDays(1)); SetParam(s, "ExitDate1", date.AddDays(4)); SetParam(s, "EntryDate2", date.AddDays(7)); SetParam(s, "ExitDate2", date.AddDays(10));
+		}, (s, c) =>
+		{
+			var day = (c.OpenTime.Date - date.Date).Days;
+			if (s.Position != 0m && day >= (active == 0 ? 4 : 10)) { exits++; return (true, 0m); }
+			if (s.Position != 0m) return (true, null);
+			var slot = day >= 1 && day < 4 ? 0 : day >= 7 && day < 10 ? 1 : -1;
+			if (slot < 0 || !entered.Add(slot)) return (true, null); active = slot; return (true, direction == "Long" ? s.Volume : -s.Volume);
+		}); AreEqual(2, entered.Count); AreEqual(2, exits);
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	[DataRow(false), DataRow(true)]
+	public async Task S0708_DualMomentumRotatesBothFilledLongLegsWithoutOpeningTheNewLegEarly(bool missing)
+	{
+		var data = await CreateBatchPairArchive(missing); var rows = await ReadTwentyStreams(data); var strategy = await CompileContractStrategy("0708_Dual_Momentum");
+		var latest = new Dictionary<string, (DateTime time, decimal close)>(); var risky = new List<decimal>(); var safe = new List<decimal>(); var last = DateTime.MinValue;
+		var holdings = new Dictionary<string, decimal> { [data.Primary.Id] = 0m, [data.Secondary.Id] = 0m }; var due = false; string expectedSecurity = null; var expectedSide = Sides.Buy; var quantity = 0m; Order pending = null; var buysRisky = 0; var buysSafe = 0; var sells = 0; var blocked = 0; var orders = new List<Order>(); var fills = 0;
+		await AsmInit.RunScenario(strategy, CancellationToken, data, (s, other) =>
+		{
+			s.Volume = 4m; SetParam(s, "CandleType", TimeSpan.FromMinutes(1).TimeFrame()); SetParam(s, "SafeSecurity", other);
+			s.CandleReceived += (_, c) =>
+			{
+				if (c.State != CandleStates.Finished) return; var id = c.SecurityId.ToStringId(); latest[id] = (c.OpenTime, c.ClosePrice);
+				if (!latest.TryGetValue(data.Primary.Id, out var a) || !latest.TryGetValue(data.Secondary.Id, out var b) || a.time != b.time || a.time <= last) { blocked++; return; }
+				last = a.time; risky.Add(a.close); safe.Add(b.close); if (risky.Count <= 12 || !s.IsOnline || pending is not null && pending.State is not (OrderStates.Done or OrderStates.Failed)) return;
+				IsFalse(due); var riskMomentum = a.close / risky[^13] - 1m; var safeMomentum = b.close / safe[^13] - 1m; var pickRisky = riskMomentum > 0m && riskMomentum > safeMomentum;
+				var old = pickRisky ? data.Secondary : data.Primary; var chosen = pickRisky ? data.Primary : data.Secondary;
+				if (holdings[old.Id] > 0m) { expectedSecurity = old.Id; expectedSide = Sides.Sell; quantity = holdings[old.Id]; }
+				else if (holdings[chosen.Id] == 0m) { expectedSecurity = chosen.Id; expectedSide = Sides.Buy; quantity = 4m; }
+				else return; due = true;
+			};
+			s.OrderRegistering += order =>
+			{
+				IsTrue(due, "Rotation must have an independently calculated signal from synchronized finished observations."); AreEqual(expectedSecurity, order.Security.Id); AreEqual(expectedSide, order.Side); AreEqual(quantity, order.Volume); AreEqual(OrderTypes.Market, order.Type); due = false; pending = order; orders.Add(order);
+				if (order.Side == Sides.Sell) sells++; else if (order.Security.Id == data.Primary.Id) buysRisky++; else buysSafe++;
+			};
+			s.OwnTradeReceived += (_, trade) => { holdings[trade.Order.Security.Id] += trade.Trade.Volume * (trade.Order.Side == Sides.Buy ? 1m : -1m); fills++; IsTrue(holdings.Values.All(v => v >= 0m)); IsFalse(holdings.Values.All(v => v > 0m)); };
+		}, null, null, true, TimeSpan.FromSeconds(90));
+		IsFalse(due); IsTrue(buysRisky > 0 && buysSafe > 0 && sells > 0 && fills >= orders.Count && blocked > 0); foreach (var order in orders) { AreEqual(OrderStates.Done, order.State); AreEqual(0m, order.Balance); }
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	[DataRow("0711_Dual_SuperTrend_VIX_Filter", false)]
+	[DataRow("0711_Dual_SuperTrend_VIX_Filter", true)]
+	[DataRow("0719_Dynamic_Volatility_Differential_Model", false)]
+	[DataRow("0719_Dynamic_Volatility_Differential_Model", true)]
+	[DataRow("0723_Economic_Policy_Uncertainty", false)]
+	[DataRow("0723_Economic_Policy_Uncertainty", true)]
+	public async Task S0711_ExternalVolatilityAndPolicySignalsRequireMatchingPublishedTimes(string key, bool missing)
+	{
+		var data = await CreateBatchPairArchive(missing); var rows = await ReadTwentyStreams(data);
+		var paired = rows.GroupBy(r => r.bar.time).Where(g => g.Select(r => r.security.Id).Distinct().Count() == 2)
+			.Select(g => (primary: g.Single(r => r.security.Id == data.Primary.Id).bar, external: g.Single(r => r.security.Id == data.Secondary.Id).bar)).ToArray();
+		var primary = paired.Select(v => v.primary).ToArray(); var external = paired.Select(v => v.external.close).ToArray(); var n = paired.Length;
+		var directions = new int[n]; var closeLong = new bool[n]; var closeShort = new bool[n]; var threshold = external[0]; var configuration = new List<(string name, object value)>();
+		if (key.StartsWith("0711"))
+		{
+			configuration.Add(("VixSecurity", data.Secondary)); var first = FortySupertrend(primary, 13, _ => 3.5m); var second = FortySupertrend(primary, 8, _ => 5m);
+			for (var i = 251; i < n; i++)
+			{
+				var window = external.Skip(i - 251).Take(252).ToArray(); var mean = window.Average(); var sd = FortyDeviation(window);
+				closeLong[i] = !first[i].up || !second[i].up; closeShort[i] = first[i].up || second[i].up;
+				directions[i] = first[i].up && second[i].up && external[i] > mean ? 1 : !first[i].up && !second[i].up && external[i] > mean + sd && external[i] > external[i - 10] ? -1 : 0;
+			}
+		}
+		else if (key.StartsWith("0719"))
+		{
+			configuration.Add(("VolatilitySecurity", data.Secondary)); var spreads = new decimal?[n]; var logReturns = new decimal[n];
+			configuration.Add(("AnnualizationPeriods", 252));
+			for (var i = 1; i < n; i++) logReturns[i] = Convert.ToDecimal(Math.Log((double)(primary[i].close / primary[i - 1].close)));
+			for (var i = 5; i < n; i++) spreads[i] = external[i] - 100m * Convert.ToDecimal(Math.Sqrt(252)) * FortyDeviation(logReturns.Skip(i - 4).Take(5));
+			for (var i = 10; i < n; i++)
+			{
+				var bound = 7.1m * FortyDeviation(spreads.Skip(i - 5).Take(5).Select(v => v.Value)); closeLong[i] = spreads[i - 1] >= 0m && spreads[i] < 0m; closeShort[i] = spreads[i - 1] <= 0m && spreads[i] > 0m; directions[i] = spreads[i] > bound ? 1 : spreads[i] < -bound ? -1 : 0;
+			}
+		}
+		else
+		{
+			configuration.Add(("PolicySecurity", data.Secondary)); configuration.Add(("Threshold", threshold)); var mean = FortySma(external.Select(v => (decimal?)v).ToArray(), 2);
+			for (var i = 2; i < n; i++) directions[i] = mean[i - 1] <= threshold && mean[i] > threshold ? 1 : 0;
+		}
+		var latest = new Dictionary<string, DateTime>(); var last = DateTime.MinValue; var indices = paired.Select((v, i) => (v.primary.time, i)).ToDictionary(v => v.time, v => v.i); var held = 0; var filledPosition = 0m; var entries = 0; var exits = 0; var rejected = 0;
+		await VerifyBatchTargets(key, data, (s, _) =>
+		{
+			SetParam(s, "CandleType", TimeSpan.FromMinutes(1).TimeFrame()); foreach (var (name, value) in configuration) SetParam(s, name, value);
+			s.OwnTradeReceived += (_, _) => { if (s.Position == 0m || filledPosition == 0m) held = 0; filledPosition = s.Position; };
+		}, (s, c) =>
+		{
+			latest[c.SecurityId.ToStringId()] = c.OpenTime; if (!latest.TryGetValue(data.Primary.Id, out var a) || !latest.TryGetValue(data.Secondary.Id, out var b) || a != b || a <= last) { rejected++; return (true, null); }
+			last = a; var i = indices[a]; if (s.Position != 0m) held++;
+			if (s.Position > 0m && closeLong[i] || s.Position < 0m && closeShort[i] || key.StartsWith("0723") && s.Position > 0m && held >= 10) { exits++; return (true, 0m); }
+			if (s.Position == 0m && directions[i] != 0) { entries++; return (true, directions[i] * s.Volume); }
+			return (true, null);
+		}); IsTrue(entries > 0 && exits > 0 && rejected > 0);
+	}
+	[TestMethod, TestCategory("Shard06")]
+	[DataRow(0)]
+	public async Task S0678_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0678_Divergence_For_Many_Indicators", mode);
+
+	[TestMethod, TestCategory("Shard07")]
+	[DataRow(0)]
+	public async Task S0679_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0679_Divergence_for_Many_Indicators_v4", mode);
+
+	[TestMethod, TestCategory("Shard00")]
+	[DataRow(0)]
+	[DataRow(1)]
+	public async Task S0680_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0680_Divergence_Indicator_Any_Oscillator", mode);
+
+	[TestMethod, TestCategory("Shard00")]
+	[DataRow(0)]
+	public async Task S0688_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0688_Donchian_Zig_Zag_LuxAlgo", mode);
+
+	[TestMethod, TestCategory("Shard00")]
+	[DataRow(0)]
+	[DataRow(1)]
+	public async Task S0696_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0696_Double_Vegas_SuperTrend_Enhanced", mode);
+
+	[TestMethod, TestCategory("Shard02")]
+	[DataRow(0)]
+	[DataRow(1)]
+	public async Task S0698_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0698_Dskyz_DAFE_Adaptive_Regime_Quant_Machine_Pro", mode);
+
+	[TestMethod, TestCategory("Shard04")]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	public async Task S0700_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0700_Aurora_Divergence", mode);
+
+	[TestMethod, TestCategory("Shard06")]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	public async Task S0710_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0710_Dual_Selector_V2_Cryptogyani", mode);
+
+	[TestMethod, TestCategory("Shard00")]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	public async Task S0712_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0712_Dual_Phase_Trend_Regime", mode);
+
+	[TestMethod, TestCategory("Shard04")]
+	[DataRow(0)]
+	public async Task S0716_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0716_Dynamic_Dots_Dashboard", mode);
+
+	[TestMethod, TestCategory("Shard03")]
+	[DataRow(0)]
+	[DataRow(1)]
+	public async Task S0715_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0715_Dynamic_Breakout_Master", mode);
+
+	[TestMethod, TestCategory("Shard05")]
+	[DataRow(0)]
+	public async Task S0725_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0725_Ehlers_Combo", mode);
+
+	private static int[] FortyPivotDivergences((DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume)[] bars, decimal?[][] oscillators, int left, int right, int minimum, int maximum, int confirmations, bool hidden)
+	{
+		var output = new int[bars.Length]; var accepted = Enumerable.Range(0, bars.Length).Where(i => oscillators.All(v => v[i] is not null)).ToArray(); int? previousLow = null, previousHigh = null;
+		for (var decision = left + right; decision < accepted.Length; decision++)
+		{
+			var pivot = decision - right; var index = accepted[pivot]; var neighbours = accepted.Skip(pivot - left).Take(left + right + 1).Where(i => i != index).ToArray(); var signal = 0;
+			if (neighbours.All(i => bars[i].low > bars[index].low))
+			{
+				if (previousLow is int p && pivot - p >= minimum && pivot - p <= maximum)
+				{
+					var previous = accepted[p]; var count = oscillators.Count(v => bars[index].low < bars[previous].low && v[index] > v[previous] || hidden && bars[index].low > bars[previous].low && v[index] < v[previous]); if (count >= confirmations) signal = 1;
+				}
+				previousLow = pivot;
+			}
+			if (neighbours.All(i => bars[i].high < bars[index].high))
+			{
+				if (previousHigh is int p && pivot - p >= minimum && pivot - p <= maximum)
+				{
+					var previous = accepted[p]; var count = oscillators.Count(v => bars[index].high > bars[previous].high && v[index] < v[previous] || hidden && bars[index].high < bars[previous].high && v[index] > v[previous]); if (count >= confirmations && signal == 0) signal = -1;
+				}
+				previousHigh = pivot;
+			}
+			output[accepted[decision]] = signal;
+		}
+		return output;
 	}
 
 	private static decimal?[] FortySma(decimal?[] values, int length)
 		=> values.Select((_, i) => i + 1 < length || values.Skip(i + 1 - length).Take(length).Any(v => v is null) ? null : values.Skip(i + 1 - length).Take(length).Average()).ToArray();
 
+	private static decimal?[] FortyWma(decimal?[] values, int length)
+		=> values.Select((_, i) => i + 1 < length || values.Skip(i + 1 - length).Take(length).Any(v => v is null) ? null : values.Skip(i + 1 - length).Take(length).Select((v, j) => v * (j + 1)).Sum() / (length * (length + 1m) / 2m)).ToArray();
+
 	private static decimal FortyDeviation(IEnumerable<decimal> values)
 	{
 		var data = values.ToArray(); var mean = data.Average(); return (decimal)Math.Sqrt((double)data.Average(v => (v - mean) * (v - mean)));
 	}
+
+	private static decimal FortySlope(IEnumerable<decimal> values)
+	{
+		var data = values.ToArray(); var x = (data.Length - 1m) / 2m; var y = data.Average();
+		return data.Select((v, i) => (i - x) * (v - y)).Sum() / Enumerable.Range(0, data.Length).Sum(i => (i - x) * (i - x));
+	}
+
+	private static (decimal? line, bool up)[] FortySupertrend((DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume)[] bars, int length, Func<int, decimal> multiplier, int start = 0)
+	{
+		var sliced = bars.Skip(start).ToArray(); var atr = BatchAtr(sliced.Select(b => (b.high, b.low, b.close)).ToArray(), length);
+		var result = new (decimal? line, bool up)[bars.Length]; decimal? upper = null, lower = null; var wasUp = false;
+		for (var j = length - 1; j < sliced.Length; j++)
+		{
+			var i = start + j; var mid = (bars[i].high + bars[i].low) / 2m; var u = mid + multiplier(i) * atr[j].Value; var l = mid - multiplier(i) * atr[j].Value;
+			if (upper is not null) { u = u < upper || bars[i - 1].close > upper ? u : upper.Value; l = l > lower || bars[i - 1].close < lower ? l : lower.Value; }
+			var up = upper is null ? bars[i].close >= mid : wasUp ? bars[i].close > l : bars[i].close >= u;
+			result[i] = (up ? l : u, up); upper = u; lower = l; wasUp = up;
+		}
+		return result;
+	}
+
+	private static decimal?[] FortyHigher((DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume)[] bars, TimeSpan basis, TimeSpan frame, int length, bool ema)
+	{
+		// Batch aggregation independently verifies exact coverage before exposing a completed frame.
+		var complete = bars.GroupBy(b => b.time.Ticks / frame.Ticks).Where(g => g.Count() == frame.Ticks / basis.Ticks
+			&& g.First().time.Ticks == g.Key * frame.Ticks).Select(g => (end: g.Last().time, close: g.Last().close)).ToArray();
+		var averages = ema ? BatchEma(complete.Select(v => v.close).ToArray(), length) : FortySma(complete.Select(v => (decimal?)v.close).ToArray(), length);
+		var result = new decimal?[bars.Length]; var cursor = 0; decimal? latest = null;
+		for (var i = 0; i < bars.Length; i++) { while (cursor < complete.Length && complete[cursor].end <= bars[i].time) latest = averages[cursor++]; result[i] = latest; }
+		return result;
+	}
+
+	private async Task CheckFortySingleAlgorithm(string key, int mode)
+	{
+		var frame = TimeSpan.FromMinutes(key.StartsWith("0736") ? 5 : 1);
+		var fixture = await CreateNextArchivedFixture(frame, 3); var bars = fixture.bars; var n = bars.Length; var prices = bars.Select(b => b.close).ToArray();
+		var direction = new int[n]; var closeLong = new bool[n]; var closeShort = new bool[n]; var ready = new bool[n];
+		var stop = new decimal[n]; var profit = new decimal[n]; var trailing = new decimal[n]; var stopPercent = 0m; var profitPercent = 0m;
+		var atr = BatchAtr(bars.Select(b => (b.high, b.low, b.close)).ToArray(), 14); var quantities = Enumerable.Repeat(4m, n).ToArray();
+		var configuration = new List<(string name, object value)> { ("CandleType", frame.TimeFrame()) };
+		var minimumHold = 0; var cooldown = 0; var maximumHold = int.MaxValue; var activationPercent = 0m; var activationTicks = 0m; var trailTicks = 0m;
+		var partial = false; var partialPercent = 50m; var lastRange = 0m;
+		var extras = new Dictionary<string, decimal?[]>();
+		switch (key[..4])
+		{
+
+			case "0675":
+				for (var i = 20; i < n; i++)
+				{
+					ready[i] = true; var highVolume = bars[i].volume > bars.Skip(i - 20).Take(20).Average(b => b.volume);
+					direction[i] = highVolume && bars[i - 1].close > bars[i - 1].open && bars[i].close > bars[i].open && bars[i].open > bars[i - 1].close ? 1 : 0;
+					closeLong[i] = highVolume && bars[i - 1].close < bars[i - 1].open && bars[i].close < bars[i].open && bars[i].open < bars[i - 1].close;
+				}
+				break;
+
+			case "0735":
+			{
+				var fast = BatchEma(prices, 47); var slow = BatchEma(prices, 50); decimal? high = null, low = null;
+				for (var i = 12; i < n; i++)
+				{
+					var p = i - 6; if (Enumerable.Range(i - 12, 13).Where(j => j != p).All(j => bars[j].high < bars[p].high)) high = bars[p].high;
+					if (Enumerable.Range(i - 12, 13).Where(j => j != p).All(j => bars[j].low > bars[p].low)) low = bars[p].low;
+					ready[i] = i >= 49; direction[i] = fast[i] >= slow[i] && prices[i] > high ? 1 : fast[i] < slow[i] && prices[i] < low ? -1 : 0;
+				}
+				break;
+			}
+
+			case "0736":
+			{
+				var fast = BatchEma(prices, 9); var slow = BatchEma(prices, 21); var mf = BatchEma(prices, 12); var ms = BatchEma(prices, 26); var macd = mf.Zip(ms, (f, s) => f - s).ToArray(); var signal = SelectedEma(macd, 9);
+				var start = mode == 0 ? 9 : 22; var end = mode == 0 ? 18 : 4; configuration.Add(("SessionStartHour", start)); configuration.Add(("SessionEndHour", end));
+				bool Active(int i) => start < end ? bars[i].time.Hour >= start && bars[i].time.Hour < end : bars[i].time.Hour >= start || bars[i].time.Hour < end;
+				for (var i = 34; i < n; i++)
+				{
+					ready[i] = true; var up = fast[i - 1] <= slow[i - 1] && fast[i] > slow[i]; var down = fast[i - 1] >= slow[i - 1] && fast[i] < slow[i]; var first = Active(i) && !Active(i - 1);
+					closeLong[i] = !Active(i) || down; closeShort[i] = !Active(i) || up;
+					direction[i] = Active(i) && (up || first && fast[i] > slow[i]) && macd[i] > signal[i] ? 1 : Active(i) && (down || first && fast[i] < slow[i]) && macd[i] < signal[i] ? -1 : 0;
+				}
+				break;
+			}
+
+			case "0737":
+			{
+				var a = BatchEma(prices, 13); var b = BatchEma(prices, 25); var c = BatchEma(prices, 33); trailTicks = 10m; activationTicks = 2m;
+				for (var i = 32; i < n; i++) { ready[i] = true; direction[i] = a[i] >= c[i] ? 1 : -1; closeLong[i] = a[i] < c[i]; closeShort[i] = a[i] > b[i]; }
+				break;
+			}
+
+			case "0747":
+			{
+				var fast = BatchEma(prices, 10); var slow = BatchEma(prices, 30); var enabledClose = mode == 0; stopPercent = mode == 0 ? 2m : .01m; activationPercent = mode == 0 ? 1m : .01m;
+				configuration.Add(("IsCloseSignalEnabled", enabledClose)); configuration.Add(("IsShortEnabled", mode == 0));
+				foreach (var name in new[] { "LongStopPercent", "ShortStopPercent" }) configuration.Add((name, stopPercent));
+				foreach (var name in new[] { "LongTrailingActivationPercent", "ShortTrailingActivationPercent" }) configuration.Add((name, activationPercent));
+				foreach (var name in new[] { "LongTrailingOffsetPercent", "ShortTrailingOffsetPercent" }) configuration.Add((name, .01m));
+				for (var i = 30; i < n; i++)
+				{
+					ready[i] = true; var up = fast[i - 1] * .999m <= slow[i - 1] && fast[i] * .999m > slow[i]; var down = fast[i - 1] * 1.001m >= slow[i - 1] && fast[i] * 1.001m < slow[i];
+					direction[i] = up ? 1 : mode == 0 && down ? -1 : 0;
+					closeLong[i] = enabledClose && fast[i - 1] * .999m >= slow[i - 1] && fast[i] * .999m < slow[i]; closeShort[i] = enabledClose && fast[i - 1] * 1.001m <= slow[i - 1] && fast[i] * 1.001m > slow[i];
+				}
+				break;
+			}
+
+			case "0724":
+			{
+				var fast = FortySma(prices.Select(v => (decimal?)v).ToArray(), 20); var medium = FortyHigher(bars, frame, TimeSpan.FromMinutes(5), 20, false); var high = FortyHigher(bars, frame, TimeSpan.FromMinutes(10), 20, false);
+				for (var i = 0; i < n; i++) { ready[i] = fast[i] is not null && medium[i] is not null && high[i] is not null; direction[i] = fast[i] > medium[i] && fast[i] > high[i] ? 1 : fast[i] < medium[i] && fast[i] < high[i] ? -1 : 0; }
+				break;
+			}
+
+			case "0732":
+			{
+				configuration.AddRange([("EmaLength1", 3), ("EmaLength2", 5), ("EmaLength3", 8), ("EmaLength4", 13), ("DailyCandleType", TimeSpan.FromMinutes(5).TimeFrame()), ("WeeklyCandleType", TimeSpan.FromMinutes(10).TimeFrame())]); stopPercent = 5m;
+				var a = BatchEma(prices, 3); var b = BatchEma(prices, 5); var c = BatchEma(prices, 8); var d = BatchEma(prices, 13);
+				var df = FortyHigher(bars, frame, TimeSpan.FromMinutes(5), 5, true); var ds = FortyHigher(bars, frame, TimeSpan.FromMinutes(5), 8, true); var wf = FortyHigher(bars, frame, TimeSpan.FromMinutes(10), 5, true); var ws = FortyHigher(bars, frame, TimeSpan.FromMinutes(10), 8, true);
+				for (var i = 13; i < n; i++)
+				{
+					ready[i] = true; closeLong[i] = a[i - 1] >= c[i - 1] && a[i] < c[i] || a[i - 1] >= d[i - 1] && a[i] < d[i];
+					direction[i] = df[i] > ds[i] && wf[i] > ws[i] && (a[i - 1] <= b[i - 1] && a[i] > b[i] && bars[i].high > b[i] || b[i - 1] <= c[i - 1] && b[i] > c[i] || a[i - 1] <= d[i - 1] && a[i] > d[i]) ? 1 : 0;
+				}
+				break;
+			}
+
+			case "0691":
+			{
+				var first = FortySupertrend(bars, 10, _ => 3m); var second = FortySupertrend(bars, 20, _ => 4m);
+				var firstValues = first.Select(v => v.line).ToArray(); var secondValues = second.Select(v => v.line).ToArray();
+				var line1 = FortyWma(firstValues, 10); var line2 = FortyWma(secondValues, 20); var price1 = FortyWma(prices.Select(v => (decimal?)v).ToArray(), 10); var price2 = FortyWma(prices.Select(v => (decimal?)v).ToArray(), 20);
+				for (var i = 0; i < n; i++)
+				{
+					ready[i] = line1[i] is not null && line2[i] is not null; closeLong[i] = !first[i].up; closeShort[i] = first[i].up;
+					direction[i] = first[i].up && second[i].up && price1[i] > line1[i] && price2[i] > line2[i] ? 1 : !first[i].up && !second[i].up && price1[i] < line1[i] && price2[i] < line2[i] ? -1 : 0;
+				}
+				break;
+			}
+
+			case "0699":
+			{
+				var fast = BatchEma(prices, 9); var slow = BatchEma(prices, 21); var adx = FortyAdx(bars, 14); var threshold = mode == 0 ? 20m : 40m; configuration.Add(("AdxThreshold", threshold));
+				for (var i = 0; i < n; i++) { ready[i] = fast[i] is not null && slow[i] is not null && adx[i] is not null && atr[i] > 0m; stop[i] = 2m * (atr[i] ?? 0m); profit[i] = 3m * (atr[i] ?? 0m); direction[i] = adx[i] >= threshold && fast[i] > slow[i] ? 1 : adx[i] >= threshold && fast[i] < slow[i] ? -1 : 0; }
+				break;
+			}
+
+			case "0704":
+			{
+				var fast = FortyAdaptive(prices, 10, 2, 30); var slow = FortyAdaptive(prices, 30, 2, 30); var rsi = BatchRsi(prices, 14); var trend = BatchEma(prices, 100);
+				configuration.Add(("IsRsiFilterEnabled", mode == 0)); configuration.Add(("IsTrendFilterEnabled", mode == 0));
+				for (var i = 31; i < n; i++)
+				{
+					ready[i] = mode != 0 || trend[i] is not null; direction[i] = fast[i - 1] <= slow[i - 1] && fast[i] > slow[i] && (mode != 0 || rsi[i] > 50m && prices[i] > trend[i]) ? 1
+						: fast[i - 1] >= slow[i - 1] && fast[i] < slow[i] && (mode != 0 || rsi[i] < 50m && prices[i] < trend[i]) ? -1 : 0;
+				}
+				break;
+			}
+
+			case "0702":
+			{
+				var fast = mode == 0 ? BatchEma(prices, 9) : FortyWma(prices.Select(v => (decimal?)v).ToArray(), 9); var slow = mode == 0 ? FortySma(prices.Select(v => (decimal?)v).ToArray(), 30) : BatchEma(prices, 30); var trend = BatchEma(prices, 100);
+				configuration.Add(("FastMaType", mode == 0 ? "EMA" : "WMA")); configuration.Add(("SlowMaType", mode == 0 ? "SMA" : "EMA")); configuration.Add(("UseTrendFilter", mode == 0)); configuration.Add(("MinimumVolume", mode == 0 ? 0m : 10m)); configuration.Add(("TradingStartHour", mode == 0 ? 0 : 10)); configuration.Add(("TradingEndHour", mode == 0 ? 24 : 16));
+				for (var i = 0; i < n; i++)
+				{
+					ready[i] = fast[i] is not null && slow[i] is not null && atr[i] > 0m && (mode != 0 || trend[i] is not null); stop[i] = 2m * (atr[i] ?? 0m); profit[i] = 3m * (atr[i] ?? 0m); trailing[i] = stop[i]; quantities[i] = 1m;
+					var pass = mode == 0 || bars[i].volume >= 10m && bars[i].time.Hour >= 10 && bars[i].time.Hour < 16;
+					direction[i] = pass && fast[i] > slow[i] && (mode != 0 || prices[i] > trend[i]) ? 1 : pass && fast[i] < slow[i] && (mode != 0 || prices[i] < trend[i]) ? -1 : 0;
+				}
+				break;
+			}
+
+			case "0714":
+			{
+				var sar = new ParabolicSar(); var sarValues = new decimal?[n]; for (var i = 0; i < n; i++) { var value = sar.Process(new CandleIndicatorValue(sar, TwentyCandle(fixture.data.Primary, bars[i]))); if (sar.IsFormed && !value.IsEmpty) sarValues[i] = value.GetValue<decimal>(null); }
+				configuration.Add(("IsSarEnabled", mode == 2));
+				var high = BatchEma(bars.Select(b => b.high).ToArray(), 20); var low = BatchEma(bars.Select(b => b.low).ToArray(), 20); stopPercent = mode == 0 ? 0m : .01m; profitPercent = mode == 0 ? 4m : .01m; configuration.Add(("StopMode", mode == 0 ? "ATR" : "Fixed")); configuration.Add(("StopLossPercent", mode == 0 ? 2m : .01m)); configuration.Add(("TakeProfitPercent", profitPercent));
+				for (var i = 19; i < n; i++) { ready[i] = atr[i] > 0m; if (mode == 0) stop[i] = 2m * (atr[i] ?? 0m); var pass = bars.Skip(i - 19).Take(20).Max(b => b.high) - bars.Skip(i - 19).Take(20).Min(b => b.low) >= atr[i]; direction[i] = pass && prices[i] > high[i] ? 1 : pass && prices[i] < low[i] ? -1 : 0; if (mode == 2) { closeLong[i] = prices[i] <= sarValues[i]; closeShort[i] = prices[i] >= sarValues[i]; } }
+				break;
+			}
+
+			case "0739":
+			{
+				var fast = BatchEma(prices, 20); var slow = BatchEma(prices, 50); stopPercent = 3m;
+				for (var i = 50; i < n; i++) { ready[i] = true; direction[i] = bars[i].high <= bars[i].low ? 0 : fast[i - 1] <= slow[i - 1] && fast[i] > slow[i] ? 1 : fast[i - 1] >= slow[i - 1] && fast[i] < slow[i] ? -1 : 0; }
+				break;
+			}
+
+			case "0720":
+				stopPercent = 2m;
+				for (var i = 0; i < n; i++)
+				{
+					ready[i] = true; if (i < 3) continue; var a = bars[i - 3]; var b = bars[i - 2]; var c = bars[i - 1];
+					if (a.high > b.high && b.high > c.high && a.low < b.low && b.low < c.low) direction[i] = prices[i] > a.high ? 1 : prices[i] < a.low ? -1 : 0;
+				}
+				break;
+
+			case "0678":
+			{
+				var rsi = BatchRsi(prices, 14); var values = new List<decimal?[]> { rsi };
+				var fast = BatchEma(prices, 12); var slow = BatchEma(prices, 26); var macd = fast.Zip(slow, (f, s) => f - s).ToArray(); var signal = SelectedEma(macd, 9); values.Add(macd.Zip(signal, (v, s) => v - s).ToArray());
+				var left = 3; var right = left;
+				var output = FortyPivotDivergences(bars, values.ToArray(), left, right, 1, int.MaxValue, 2, false);
+				for (var i = 0; i < n; i++) { ready[i] = values.All(v => v[i] is not null); direction[i] = output[i]; }
+				break;
+			}
+
+			case "0679":
+			{
+				var rsi = BatchRsi(prices, 14); var values = new List<decimal?[]> { rsi };
+				var fast = BatchEma(prices, 12); var slow = BatchEma(prices, 26); var macd = fast.Zip(slow, (f, s) => f - s).ToArray(); var signal = SelectedEma(macd, 9); values.Add(macd.Zip(signal, (v, s) => v - s).ToArray());
+				var stoch = new decimal?[n]; var cci = TwentyCci(bars.Select(b => (b.high, b.low, b.close)).ToArray(), 20); var momentum = new decimal?[n]; var obv = new decimal?[n]; var mfi = new decimal?[n]; var balance = 0m;
+				for (var i = 0; i < n; i++)
+				{
+					if (i > 0) balance += Math.Sign(prices[i] - prices[i - 1]) * bars[i].volume; obv[i] = balance;
+					if (i >= 10) momentum[i] = prices[i] - prices[i - 10];
+					if (i < 13) continue; var window = bars.Skip(i - 13).Take(14).ToArray(); var range = window.Max(b => b.high) - window.Min(b => b.low); stoch[i] = range == 0m ? 50m : 100m * (prices[i] - window.Min(b => b.low)) / range;
+					var positive = 0m; var negative = 0m;
+					for (var j = Math.Max(1, i - 13); j <= i; j++) { var typical = (bars[j].high + bars[j].low + prices[j]) / 3m; var before = (bars[j - 1].high + bars[j - 1].low + prices[j - 1]) / 3m; if (typical > before) positive += typical * bars[j].volume; else if (typical < before) negative += typical * bars[j].volume; }
+					mfi[i] = positive + negative == 0m ? 50m : 100m * positive / (positive + negative);
+				}
+				values.AddRange([stoch, cci, momentum, obv, mfi]); stopPercent = 2m; profitPercent = 4m;
+				var left = 5; var right = left;
+				var output = FortyPivotDivergences(bars, values.ToArray(), left, right, 1, int.MaxValue, 2, false);
+				for (var i = 0; i < n; i++) { ready[i] = values.All(v => v[i] is not null); direction[i] = output[i]; }
+				break;
+			}
+
+			case "0680":
+			{
+				var rsi = BatchRsi(prices, 14); var values = new List<decimal?[]> { rsi };
+				var left = 5; var right = left;
+				var output = FortyPivotDivergences(bars, values.ToArray(), left, right, 5, 60, 1, mode == 0);
+				configuration.Add(("IsHiddenEnabled", mode == 0));
+				for (var i = 0; i < n; i++) { ready[i] = values.All(v => v[i] is not null); direction[i] = output[i]; }
+				break;
+			}
+
+			case "0688":
+			{
+				var touch = 0; var bounced = 0; var pivot = 0m;
+				for (var i = 20; i < n; i++)
+				{
+					ready[i] = true; var upper = bars.Skip(i - 20).Take(20).Max(b => b.high); var lower = bars.Skip(i - 20).Take(20).Min(b => b.low);
+					if (bars[i].low <= lower) { touch = 1; bounced = 0; pivot = bars[i].low; }
+					else if (bars[i].high >= upper) { touch = -1; bounced = 0; pivot = bars[i].high; }
+					else if (touch != 0) { bounced = (prices[i] - prices[i - 1]) * touch > 0m ? bounced + 1 : 0; if (bounced >= 3 && (prices[i] - pivot) * touch > 0m) { direction[i] = touch; touch = bounced = 0; } }
+				}
+				break;
+			}
+
+			case "0696":
+			{
+				var first = FortySupertrend(bars, 10, i => 3m * (1m + FortyDeviation(prices.Skip(i - 19).Take(20)) / prices.Skip(i - 19).Take(20).Average()), 39);
+				var second = FortySupertrend(bars, 20, i => 4m * (1m + FortyDeviation(prices.Skip(i - 39).Take(40)) / prices.Skip(i - 39).Take(40).Average()), 39); stopPercent = 2m; profitPercent = 4m;
+				configuration.Add(("TradeDirection", mode == 0 ? "Both" : "Long")); configuration.Add(("UseHoldDays", mode != 0)); configuration.Add(("HoldDays", 1));
+				for (var i = 0; i < n; i++)
+				{
+					ready[i] = first[i].line is not null && second[i].line is not null; direction[i] = first[i].up && second[i].up ? 1 : mode == 0 && !first[i].up && !second[i].up ? -1 : 0;
+					closeLong[i] = !first[i].up && !second[i].up && mode != 0;
+				}
+				break;
+			}
+
+			case "0698":
+			{
+				var ma = FortySma(prices.Select(v => (decimal?)v).ToArray(), 50); var adx = FortyAdx(bars, 14); var bands = SelectedBands(prices, 20); var threshold = mode == 0 ? 25m : 100m; configuration.Add(("AdxThreshold", threshold));
+				for (var i = 49; i < n; i++)
+				{
+					ready[i] = adx[i] is not null && atr[i] > 0m; stop[i] = 2m * (atr[i] ?? 0m); profit[i] = 3m * (atr[i] ?? 0m);
+					var c = bars[i]; var previous = bars[i - 1]; var support = bars.Skip(i - 20).Take(20).Min(b => b.low); var resistance = bars.Skip(i - 20).Take(20).Max(b => b.high);
+					var bullish = c.close > c.open && (c.open <= previous.close && c.close >= previous.open || Math.Min(c.open, c.close) - c.low >= 2m * Math.Abs(c.close - c.open));
+					var bearish = c.close < c.open && (c.open >= previous.close && c.close <= previous.open || c.high - Math.Max(c.open, c.close) >= 2m * Math.Abs(c.close - c.open));
+					var trending = adx[i] >= threshold;
+					direction[i] = bullish && c.low <= support + atr[i] && (trending ? c.close > ma[i] : c.low <= bands[i].mean - 2m * bands[i].sd) ? 1
+						: bearish && c.high >= resistance - atr[i] && (trending ? c.close < ma[i] : c.high >= bands[i].mean + 2m * bands[i].sd) ? -1 : 0;
+				}
+				break;
+			}
+
+			case "0700":
+			{
+				var obv = new decimal[n]; for (var i = 1; i < n; i++) obv[i] = obv[i - 1] + Math.Sign(prices[i] - prices[i - 1]) * bars[i].volume;
+				var trend = FortyHigher(bars, frame, TimeSpan.FromMinutes(5), 5, false); configuration.Add(("HtfCandleType", TimeSpan.FromMinutes(5).TimeFrame())); configuration.Add(("HtfMaLength", 5)); configuration.Add(("UseZFilter", mode == 1)); configuration.Add(("ZThreshold", .1m)); if (mode == 2) configuration.Add(("IsHtfFilterEnabled", false)); maximumHold = 50; cooldown = 5;
+				for (var i = 19; i < n; i++)
+				{
+					ready[i] = true; stop[i] = 2m * (atr[i] ?? 0m); profit[i] = 3m * (atr[i] ?? 0m);
+					if (mode != 2 && trend[i] is null || atr[i] is not > 0m) continue; var p = prices.Skip(i - 19).Take(20).ToArray(); var v = obv.Skip(i - 19).Take(20); var sd = FortyDeviation(p); var z = sd == 0m ? 0m : (prices[i] - p.Average()) / sd;
+					direction[i] = FortySlope(p) < 0m && FortySlope(v) > 0m && (mode == 2 || prices[i] > trend[i]) && (mode != 1 || z <= -.1m) ? 1 : FortySlope(p) > 0m && FortySlope(v) < 0m && (mode == 2 || prices[i] < trend[i]) && (mode != 1 || z >= .1m) ? -1 : 0;
+				}
+				break;
+			}
+
+			case "0710":
+			{
+				var fast = FortySma(prices.Select(v => (decimal?)v).ToArray(), 10); var slow = FortySma(prices.Select(v => (decimal?)v).ToArray(), 30); var trend = FortyHigher(bars, frame, TimeSpan.FromMinutes(5), 5, false);
+				configuration.Add(("StrategySelector", mode == 2 ? 2 : 1)); configuration.Add(("IsTrailingProfitEnabled", mode == 1)); configuration.Add(("TakeProfitPercent", .01m)); configuration.Add(("TrailingProfitPercent", .01m)); configuration.Add(("HtfCandleType", TimeSpan.FromMinutes(5).TimeFrame())); configuration.Add(("HtfMaLength", 5));
+				partial = mode == 2; if (mode == 0) profitPercent = .01m;
+				for (var i = 30; i < n; i++) { ready[i] = true; if (mode == 2) stop[i] = 2m * (atr[i] ?? 0m); direction[i] = fast[i - 1] <= slow[i - 1] && fast[i] > slow[i] && (mode != 2 || prices[i] > trend[i]) ? 1 : 0; }
+				break;
+			}
+
+			case "0712":
+			{
+				configuration.Add(("SignalSource", mode == 0 ? "Both" : mode == 1 ? "Regime" : "Oscillator")); configuration.Add(("TradeDirection", mode == 1 ? "Long" : "Both"));
+				var returns = new decimal?[n]; for (var i = 1; i < n; i++) returns[i] = prices[i] / prices[i - 1] - 1m;
+				var volatility = new decimal?[n]; for (var i = 20; i < n; i++) volatility[i] = FortyDeviation(returns.Skip(i - 19).Take(20).Select(v => v.Value));
+				var smooth = FortySma(volatility, 5); var threshold = (decimal?)null; bool? regime = null; var refit = 0; decimal? beforeDifference = null;
+				for (var i = 73; i < n; i++)
+				{
+					ready[i] = true; if (threshold is null || refit++ >= 10) { threshold = smooth.Skip(i - 49).Take(50).Average(); refit = 0; }
+					var high = smooth[i] > threshold; var fast = FortySlope(prices.Skip(i - 9).Take(10)); var slow = FortySlope(prices.Skip(i - 29).Take(30)); var difference = fast - slow;
+					var regimeSignal = regime is not null && high != regime ? Math.Sign(high ? fast : slow) : 0; var cross = beforeDifference <= 0m && difference > 0m ? 1 : beforeDifference >= 0m && difference < 0m ? -1 : 0;
+					regime = high; beforeDifference = difference; var selected = mode == 1 ? regimeSignal : mode == 2 ? cross : regimeSignal != 0 ? regimeSignal : cross;
+					direction[i] = mode == 1 && selected < 0 ? 0 : selected; closeLong[i] = mode == 1 && selected < 0;
+				}
+				break;
+			}
+
+			case "0716":
+			{
+				var adjustedFast = prices.Select((p, i) => i < 4 ? (decimal?)null : 2m * p - prices[i - 4]).ToArray(); var adjustedSlow = prices.Select((p, i) => i < 14 ? (decimal?)null : 2m * p - prices[i - 14]).ToArray();
+				var first = SelectedEma(adjustedFast, 10); var second = SelectedEma(adjustedSlow, 30); var spanA = new decimal?[n]; var spanB = new decimal?[n];
+				for (var i = 51; i < n; i++)
+				{
+					decimal Mid(int period) => (bars.Skip(i + 1 - period).Take(period).Max(b => b.high) + bars.Skip(i + 1 - period).Take(period).Min(b => b.low)) / 2m;
+					spanA[i] = (Mid(9) + Mid(26)) / 2m; spanB[i] = Mid(52);
+					if (i < 77) continue; ready[i] = true; var upper = Math.Max(spanA[i - 26].Value, spanB[i - 26].Value); var lower = Math.Min(spanA[i - 26].Value, spanB[i - 26].Value);
+					var score = (prices[i] > upper ? 1 : prices[i] < lower ? -1 : 0) + Math.Sign((prices[i] - first[i]).Value) + Math.Sign((prices[i] - second[i]).Value); direction[i] = Math.Sign(score);
+				}
+				break;
+			}
+
+			case "0715":
+			{
+				var ma1 = mode == 0 ? BatchEma(prices, 20) : FortySma(prices.Select(v => (decimal?)v).ToArray(), 20); var ma2 = mode == 0 ? BatchEma(prices, 50) : FortySma(prices.Select(v => (decimal?)v).ToArray(), 50); var rsi = BatchRsi(prices, 14); var side = 0; var level = 0m;
+				configuration.Add(("Ma1IsEma", mode == 0)); configuration.Add(("Ma2IsEma", mode == 0));
+				for (var i = 49; i < n; i++)
+				{
+					ready[i] = true; stop[i] = 2m * atr[i].Value; profit[i] = 4m * atr[i].Value; trailing[i] = 2m * atr[i].Value;
+					var upper = bars.Skip(i - 20).Take(20).Max(b => b.high); var lower = bars.Skip(i - 20).Take(20).Min(b => b.low); var up = prices[i] > upper; var down = prices[i] < lower;
+					if (up) { side = 1; level = upper; } else if (down) { side = -1; level = lower; }
+					closeLong[i] = rsi[i] >= 70m || ma1[i] < ma2[i]; closeShort[i] = rsi[i] <= 30m || ma1[i] > ma2[i];
+					if (rsi[i] <= 30m || rsi[i] >= 70m || bars[i].volume <= bars.Skip(i - 20).Take(20).Average(b => b.volume)) continue;
+					direction[i] = (up || side == 1 && bars[i].low <= level && prices[i] > level) && ma1[i] > ma2[i] ? 1 : (down || side == -1 && bars[i].high >= level && prices[i] < level) && ma1[i] < ma2[i] ? -1 : 0;
+					quantities[i] = Math.Floor(Math.Min(1000m / (2m * atr[i].Value), fixture.data.Primary.MaxVolume.Value) / .001m) * .001m;
+				}
+				break;
+			}
+
+			case "0725":
+			{
+				var alpha = 2m / 21m; var angle = Math.PI * Math.Sqrt(2d) / 20d; var highAngle = .707d * Math.PI * 2d / 20d;
+				var highAlpha = Convert.ToDecimal((Math.Cos(highAngle) + Math.Sin(highAngle) - 1d) / Math.Cos(highAngle)); var exp = Convert.ToDecimal(Math.Exp(-angle)); var c2 = Convert.ToDecimal(2d * Math.Exp(-angle) * Math.Cos(angle)); var c3 = -exp * exp;
+				var highPass = new decimal[n]; var trend = new decimal[n]; var decycle = new decimal[n]; var derivative = new decimal[n]; var noise = new decimal[n]; var fish = 0m; var osc1 = 0m; var osc2 = 0m; trend[0] = prices[0]; trend[1] = prices[1]; minimumHold = 5;
+				for (var i = 2; i < n; i++)
+				{
+					var oneMinus = 1m - highAlpha;
+					highPass[i] = (1m - highAlpha / 2m) * (1m - highAlpha / 2m) * (prices[i] - 2m * prices[i - 1] + prices[i - 2]) + 2m * oneMinus * highPass[i - 1] - oneMinus * oneMinus * highPass[i - 2]; decycle[i] = prices[i] - highPass[i]; noise[i] = highPass[i] * highPass[i];
+					trend[i] = (alpha - alpha * alpha / 4m) * prices[i] + alpha * alpha / 2m * prices[i - 1] - (alpha - .75m * alpha * alpha) * prices[i - 2] + 2m * (1m - alpha) * trend[i - 1] - (1m - alpha) * (1m - alpha) * trend[i - 2]; derivative[i] = prices[i] - prices[i - 2];
+					if (i < 11) continue; ready[i] = true; var rms = Math.Sqrt((double)derivative.Skip(i - 9).Take(10).Average(v => v * v)); var currentFish = rms == 0d ? 0m : Convert.ToDecimal(Math.Tanh((double)derivative[i] / rms));
+					var osc = (1m - c2 - c3) * (currentFish + fish) / 2m + c2 * osc1 + c3 * osc2; osc2 = osc1; osc1 = osc; fish = currentFish;
+					var d = decycle.Skip(i - 9).Take(10).ToArray(); var variance = d.Average(v => (v - d.Average()) * (v - d.Average())); var nvar = noise.Skip(i - 9).Take(10).Average(); var snr = nvar == 0m ? variance > 0m ? decimal.MaxValue : 0m : variance / nvar; var trigger = 2m * trend[i] - trend[i - 2];
+					closeLong[i] = trigger < trend[i]; closeShort[i] = trigger > trend[i]; direction[i] = snr >= 1m && osc > 0m && prices[i] > decycle[i] && trigger > trend[i] ? 1 : snr >= 1m && osc < 0m && prices[i] < decycle[i] && trigger < trend[i] ? -1 : 0;
+				}
+				break;
+			}
+
+			case "0711":
+			{
+				configuration.Add(("UseVixFilter", false)); var first = FortySupertrend(bars, 13, _ => 3.5m); var second = FortySupertrend(bars, 8, _ => 5m);
+				for (var i = 0; i < n; i++) { ready[i] = first[i].line is not null && second[i].line is not null; closeLong[i] = !first[i].up || !second[i].up; closeShort[i] = first[i].up || second[i].up; direction[i] = first[i].up && second[i].up ? 1 : !first[i].up && !second[i].up ? -1 : 0; }
+				break;
+			}
+			default: Fail("A selected strategy needs an independent oracle."); break;
+		}
+		var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		NextNativeFillReference fills = null; var best = 0m; var previousPosition = 0m; var held = 0; var cooling = 0; var wasPartial = false; var enteredAt = DateTime.MinValue;
+		var enters = 0; var exits = 0; var longs = 0; var shorts = 0; var protectedExits = 0; var waitingPartial = false;
+		await VerifyBatchTargets(key, fixture.data, (s, _) =>
+		{
+			foreach (var (name, value) in configuration) SetParam(s, name, value);
+			fills = new(s);
+			// The fixture stores explicit Level1 liquidity; candle-only replay must not be asked to invent a final bid/ask.
+			SubscribeReplayQuotes(s);
+			s.OrderRegisterFailReceived += (_, failure) => TestContext.WriteLine($"{key}: order #{failure.Order.TransactionId} registration failed at {s.CurrentTime:O}: {failure.Error}");
+			s.OwnTradeReceived += (_, trade) =>
+			{
+				if (s.Position == 0m && previousPosition != 0m) { cooling = cooldown; held = 0; wasPartial = false; }
+				if (Math.Sign(s.Position) != Math.Sign(previousPosition) || Math.Abs(s.Position) > Math.Abs(previousPosition)) { best = fills.AveragePrice; held = 0; enteredAt = s.CurrentTime; }
+				if (waitingPartial && s.Position != 0m && Math.Abs(s.Position) < Math.Abs(previousPosition)) { wasPartial = true; waitingPartial = false; }
+				previousPosition = s.Position;
+			};
+		}, (s, candle) =>
+		{
+			var i = indices[candle.OpenTime]; if (s.Position != 0m) { held++; best = s.Position > 0m ? Math.Max(best, candle.ClosePrice) : Math.Min(best, candle.ClosePrice); } else if (cooling > 0) cooling--;
+			if (!ready[i]) return (true, null);
+			var side = Math.Sign(s.Position); var entry = fills.AveragePrice; var gain = (candle.ClosePrice - entry) * side;
+			var stopSize = stop[i] > 0m ? stop[i] : entry * stopPercent / 100m; var targetSize = profit[i] > 0m ? profit[i] : entry * profitPercent / 100m;
+			var trailSize = trailing[i]; var priceStep = s.Security.PriceStep ?? .01m;
+			if (trailTicks > 0m && (best - entry) * side >= activationTicks * priceStep) trailSize = trailTicks * priceStep;
+			if (activationPercent > 0m && (best - entry) * side < entry * activationPercent / 100m) trailSize = 0m;
+			var riskExit = side != 0 && (stopSize > 0m && gain <= -stopSize || targetSize > 0m && gain >= targetSize || trailSize > 0m && (best - candle.ClosePrice) * side >= trailSize);
+			if (key.StartsWith("0696") && mode != 0 && side != 0 && s.CurrentTime - enteredAt >= TimeSpan.FromDays(1)) riskExit = true;
+			if (key.StartsWith("0710") && mode == 1 && side > 0 && best >= entry * 1.0001m && candle.ClosePrice <= best * .9999m) riskExit = true;
+			if (key.StartsWith("0747")) { trailSize = (best - entry) * side >= entry * activationPercent / 100m ? entry * .0001m : 0m; riskExit = side != 0 && (gain <= -entry * stopPercent / 100m || trailSize > 0m && (best - candle.ClosePrice) * side >= trailSize); }
+			if (key.StartsWith("0739") && side != 0 && gain >= lastRange) riskExit = true;
+			if (key.StartsWith("0720")) { if (side != 0 && (candle.ClosePrice - lastRange) * side >= 0m) riskExit = true; if (side != 0) direction[i] = 0; }
+			if (side != 0 && (riskExit || held >= maximumHold || held >= minimumHold && (side > 0 ? closeLong[i] : closeShort[i])))
+			{ exits++; if (riskExit) protectedExits++; return (true, 0m); }
+			if (partial && side > 0 && !wasPartial && gain >= entry * .0001m)
+			{
+				var remaining = Math.Floor(s.Position * (1m - partialPercent / 100m) / s.Security.VolumeStep.Value) * s.Security.VolumeStep.Value;
+				if (remaining >= s.Security.MinVolume && remaining < s.Position) { waitingPartial = true; return (true, remaining); }
+			}
+			if (cooling > 0 || direction[i] == 0 || side == direction[i]) return (true, null);
+			if (direction[i] > 0) longs++; else shorts++; enters++;
+			if (key.StartsWith("0739")) lastRange = bars[i].high - bars[i].low;
+			if (key.StartsWith("0720")) lastRange = direction[i] > 0 ? bars[i - 3].high + bars[i - 3].high - bars[i - 3].low : bars[i - 3].low - (bars[i - 3].high - bars[i - 3].low);
+			return (true, direction[i] * quantities[i]);
+		});
+		IsTrue(enters > 0); TestContext.WriteLine($"{key} mode {mode}: entries={enters}, exits={exits}, long={longs}, short={shorts}, protected={protectedExits}.");
+	}
+
+	private static decimal?[] FortyAdx((DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume)[] bars, int length)
+	{
+		var di = FortyDirectionalIndex(bars, length); var dx = di.Select(d => d.plus is null ? (decimal?)null : d.plus + d.minus == 0m ? 0m : 100m * Math.Abs((d.plus - d.minus).Value) / (d.plus + d.minus)).ToArray();
+		var formed = dx.Select((v, i) => (v, i)).Where(x => x.v is not null).ToArray(); var result = new decimal?[bars.Length]; var current = 0m;
+		for (var i = 0; i < formed.Length; i++) { current = i < length ? current + formed[i].v.Value / length : (current * (length - 1) + formed[i].v.Value) / length; if (i >= length - 1) result[formed[i].i] = current; }
+		return result;
+	}
+
+	private static decimal?[] FortyAdaptive(decimal[] prices, int length, int fast, int slow)
+	{
+		var result = new decimal?[prices.Length]; if (prices.Length <= length) return result; var value = prices[length]; result[length] = value;
+		for (var i = length + 1; i < prices.Length; i++) { var volatility = Enumerable.Range(i - length + 1, length).Sum(j => Math.Abs(prices[j] - prices[j - 1])); var ratio = volatility == 0m ? 0m : Math.Abs(prices[i] - prices[i - length]) / volatility; var coefficient = ratio * (2m / (fast + 1m) - 2m / (slow + 1m)) + 2m / (slow + 1m); value += (prices[i] - value) * coefficient * coefficient; result[i] = value; }
+		return result;
+	}
+	[TestMethod, TestCategory("Shard03")]
+	[DataRow(0)]
+	public async Task S0675_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0675_Demo_GPT_Day_Trading_Scalping", mode);
+
+	[TestMethod, TestCategory("Shard07")]
+	[DataRow(0)]
+	public async Task S0735_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0735_EMA_Dow_Theory", mode);
+
+	[TestMethod, TestCategory("Shard00")]
+	[DataRow(0)]
+	[DataRow(1)]
+	public async Task S0736_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0736_Ema_Cross_Macd_Session_Start", mode);
+
+	[TestMethod, TestCategory("Shard01")]
+	[DataRow(0)]
+	public async Task S0737_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0737_EMA_Crossover_Short_Focus_Trailing_Stop", mode);
+
+	[TestMethod, TestCategory("Shard03")]
+	[DataRow(0)]
+	[DataRow(1)]
+	public async Task S0747_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0747_EMA_Shift_Parallel", mode);
+
+	[TestMethod, TestCategory("Shard04")]
+	[DataRow(0)]
+	public async Task S0724_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0724_Efficient_Work", mode);
+
+	[TestMethod, TestCategory("Shard04")]
+	[DataRow(0)]
+	public async Task S0732_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0732_EMA_10_55_200_Long_Only_MTF", mode);
+
+	[TestMethod, TestCategory("Shard03")]
+	[DataRow(0)]
+	public async Task S0691_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0691_Double_AI_Super_Trend_Trading", mode);
+
+	[TestMethod, TestCategory("Shard03")]
+	[DataRow(0)]
+	[DataRow(1)]
+	public async Task S0699_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0699_Dskyz_AI_Adaptive_Regime_Beginners", mode);
+
+	[TestMethod, TestCategory("Shard00")]
+	[DataRow(0)]
+	[DataRow(1)]
+	public async Task S0704_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0704_Dskyz_Adaptive_Futures_Elite", mode);
+
+	[TestMethod, TestCategory("Shard06")]
+	[DataRow(0)]
+	[DataRow(1)]
+	public async Task S0702_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0702_Dskyz_DAFE_MAtrix_ATR_Precision", mode);
+
+	[TestMethod, TestCategory("Shard02")]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	public async Task S0714_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0714_Dubic_Ema", mode);
+
+	[TestMethod, TestCategory("Shard03")]
+	[DataRow(0)]
+	public async Task S0739_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0739_EMA_Crossover_Take_Profit", mode);
+
+	[TestMethod, TestCategory("Shard00")]
+	[DataRow(0)]
+	public async Task S0720_IndependentSignalsUseActualFillsAndFullTargetVolume(int mode)
+		=> await CheckFortySingleAlgorithm("0720_E9_Shark_32_Pattern", mode);
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0684_DominanceBoxesPreserveAreaRatiosNeverOverlapAndRenderEscapedSvg()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 1); var strategy = await CompileContractStrategy("0684_Dominance_Tagcloud"); strategy.Security = fixture.data.Primary;
+		var securities = new[] { fixture.data.Primary, fixture.data.Secondary }; SetParam(strategy, "Securities", securities); AreEqual(2, strategy.GetWorkingSecurities().Count());
+		fixture.data.Primary.Code = "BTC<&>";
+		var count = 0; strategy.OrderRegistering += _ => count++; dynamic model = strategy; var b = fixture.bars[20];
+		var first = TwentyCandle(securities[0], b); var second = TwentyCandle(securities[1], b); first.ClosePrice = 60m; second.ClosePrice = 30m;
+		first.State = CandleStates.Active; IsFalse(Convert.ToBoolean(model.Evaluate(securities[0], first))); first.State = CandleStates.Finished;
+		IsFalse(Convert.ToBoolean(model.Evaluate(securities[0], first))); IsTrue(Convert.ToBoolean(model.Evaluate(securities[1], second))); IsFalse(Convert.ToBoolean(model.Evaluate(securities[1], second)));
+		var boxes = securities.Select(s => ((IEnumerable)model.GetBox(s)).Cast<object>().Select(Convert.ToDecimal).ToArray()).ToArray();
+		foreach (var box in boxes) { AreEqual(4, box.Length); IsTrue(box[0] >= 0m && box[1] >= 0m && box[2] > 0m && box[3] > 0m && box[0] + box[2] <= 1000m && box[1] + box[3] <= 600m); }
+		var a = boxes[0]; var c = boxes[1]; IsFalse(a[0] < c[0] + c[2] && a[0] + a[2] > c[0] && a[1] < c[1] + c[3] && a[1] + a[3] > c[1]);
+		IsTrue(Math.Abs(a[2] * a[3] / (c[2] * c[3]) - 2m) < .00000001m);
+		var svg = System.Xml.Linq.XDocument.Parse((string)model.RenderSvg()); AreEqual(2, svg.Descendants().Count(e => e.Name.LocalName == "rect")); AreEqual(2, svg.Descendants().Count(e => e.Name.LocalName == "text"));
+		IsTrue(svg.Descendants().Any(e => e.Name.LocalName == "text" && e.Value.Contains("BTC<&>")), "Labels must survive XML escaping without becoming markup.");
+		var clone = (Strategy)await strategy.CloneAsync(CancellationToken); dynamic again = clone;
+		IsFalse(Convert.ToBoolean(again.Evaluate(securities[0], first))); IsTrue(Convert.ToBoolean(again.Evaluate(securities[1], second)));
+		CollectionAssert.AreEqual(boxes[0], ((IEnumerable)again.GetBox(securities[0])).Cast<object>().Select(Convert.ToDecimal).ToArray());
+		AreEqual(0, count); AreEqual(0m, strategy.Position); strategy.Reset(); AreEqual(DateTime.MinValue, (DateTime)model.SnapshotTime);
+	}
+
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0722_CorporateNewsFilteringDeduplicatesAndNeverTrades()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 1); var strategy = await CompileContractStrategy("0722_Earnings_Splits_Dividends"); strategy.Security = fixture.data.Primary;
+		dynamic model = strategy; var orders = 0; strategy.OrderRegistering += _ => orders++;
+		var headlines = new[] { "Annual EARNINGS announced", "Board approves stock split", "Regular dividend announced", "A splitting headache", "Forecast update" };
+		for (var i = 0; i < headlines.Length; i++)
+		{
+			var news = new News { Id = i.ToString(), Headline = headlines[i], Security = fixture.data.Primary, ServerTime = fixture.data.From };
+			AreEqual(i < 3, Convert.ToBoolean(model.EvaluateNews(news))); IsFalse(Convert.ToBoolean(model.EvaluateNews(news)));
+		}
+		AreEqual(3, Convert.ToInt32(model.AnnouncementCount)); AreEqual(headlines[2], (string)model.LastHeadline);
+		IsFalse(Convert.ToBoolean(model.EvaluateNews(new News { Id = "other", Headline = "earnings", Security = fixture.data.Secondary })));
+		SetParam(strategy, "IsDividendsEnabled", false); IsFalse(Convert.ToBoolean(model.EvaluateNews(new News { Id = "disabled", Headline = "dividends" })));
+		IsTrue(Convert.ToBoolean(model.EvaluateNews(new News { Id = "market", Headline = "Market earnings update" })));
+		AreEqual(0, orders); AreEqual(0m, strategy.Position); strategy.Reset(); AreEqual(0, Convert.ToInt32(model.AnnouncementCount)); AreEqual(string.Empty, (string)model.LastHeadline);
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	[DataRow("0708_Dual_Momentum", "SafeSecurity")]
+	[DataRow("0711_Dual_SuperTrend_VIX_Filter", "VixSecurity")]
+	[DataRow("0719_Dynamic_Volatility_Differential_Model", "VolatilitySecurity")]
+	[DataRow("0723_Economic_Policy_Uncertainty", "PolicySecurity")]
+	public async Task S0708_PublishedExternalInputsMustBeExplicitDistinctAndCloneable(string key, string parameter)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 1); var strategy = await CompileContractStrategy(key); strategy.Security = fixture.data.Primary;
+		Exception missing = null; try { strategy.GetWorkingSecurities().ToArray(); } catch (InvalidOperationException e) { missing = e; } IsNotNull(missing);
+		SetParam(strategy, parameter, fixture.data.Primary); Exception same = null; try { strategy.GetWorkingSecurities().ToArray(); } catch (InvalidOperationException e) { same = e; } IsNotNull(same);
+		SetParam(strategy, parameter, fixture.data.Secondary); AreEqual(2, strategy.GetWorkingSecurities().Count()); var clone = (Strategy)await strategy.CloneAsync(CancellationToken); AreEqual(2, clone.GetWorkingSecurities().Count());
+	}
+
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0701_ThreeIndependentFiltersGateEntriesAndEmaClosesThePosition()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars; var prices = bars.Select(b => b.close).ToArray();
+		var fast = BatchEma(prices, 8); var slow = BatchEma(prices, 21); var rsi = BatchRsi(prices, 9); var index = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		var filtered = 0; var exits = 0;
+		await VerifyBatchTargets("0701_Dskyz_DAFE_GENESIS", fixture.data, (_, _) => { }, (s, c) =>
+		{
+			var i = index[c.OpenTime]; if (i < 29) return (true, null);
+			var fastMa = prices.Skip(i - 8).Take(9).Average(); var slowMa = prices.Skip(i - 29).Take(30).Average();
+			if (s.Position > 0m && fast[i] < slow[i] || s.Position < 0m && fast[i] > slow[i]) { exits++; return (true, 0m); }
+			if (s.Position != 0m) return (true, null);
+			if (fastMa > slowMa && rsi[i] > 55m && fast[i] > slow[i]) return (true, s.Volume);
+			if (fastMa < slowMa && rsi[i] < 45m && fast[i] < slow[i]) return (true, -s.Volume);
+			filtered++; return (true, null);
+		}); IsTrue(filtered > 0 && exits > 0);
+	}
+
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0729_EmaOfTheMovingAverageCrossesInTheDocumentedDirection()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars; var prices = bars.Select(b => b.close).ToArray();
+		var ma = prices.Select((_, i) => i < 19 ? (decimal?)null : prices.Skip(i - 19).Take(20).Average()).ToArray(); var ema = SelectedEma(ma, 10);
+		var index = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		await VerifyBatchTargets("0729_EMA_MA_Crossover", fixture.data, (_, _) => { }, (s, c) =>
+		{
+			var i = index[c.OpenTime]; if (i < 1 || ema[i - 1] is null) return (true, null);
+			return (true, ema[i - 1] >= ma[i - 1] && ema[i] < ma[i] && s.Position <= 0m ? s.Volume
+				: ema[i - 1] <= ma[i - 1] && ema[i] > ma[i] && s.Position >= 0m ? -s.Volume : null);
+		});
+	}
+
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0738_EntryFilterAndDistinctExitCrossAreBothRequired()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars; var prices = bars.Select(b => b.close).ToArray();
+		var a = BatchEma(prices, 9); var b = BatchEma(prices, 50); var c = BatchEma(prices, 100); var d = BatchEma(prices, 200);
+		var index = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i); var exits = 0;
+		await VerifyBatchTargets("0738_Ema_Crossover_Filters", fixture.data, (_, _) => { }, (s, candle) =>
+		{
+			var i = index[candle.OpenTime]; if (i < 200) return (true, null);
+			if (s.Position > 0m && c[i - 1] >= b[i - 1] && c[i] < b[i] || s.Position < 0m && c[i - 1] <= b[i - 1] && c[i] > b[i]) { exits++; return (true, 0m); }
+			return (true, c[i - 1] <= d[i - 1] && c[i] > d[i] && a[i] > b[i] && s.Position <= 0m ? s.Volume
+				: c[i - 1] >= d[i - 1] && c[i] < d[i] && a[i] < b[i] && s.Position >= 0m ? -s.Volume : null);
+		}); IsTrue(exits > 0);
+	}
+
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0746_SixIndependentVotesReachFourAndReverseTheActualPosition()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars; var prices = bars.Select(b => b.close).ToArray();
+		var a = BatchEma(prices, 21); var b = BatchEma(prices, 50); var c = BatchEma(prices, 100); var scores = new int?[prices.Length];
+		for (var i = 100; i < prices.Length; i++) scores[i] = Math.Sign((a[i] - b[i]).Value) + Math.Sign((a[i] - c[i]).Value) + Math.Sign((b[i] - c[i]).Value)
+			+ Math.Sign((a[i] - a[i - 1]).Value) + Math.Sign((b[i] - b[i - 1]).Value) + Math.Sign((c[i] - c[i - 1]).Value);
+		var index = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i);
+		IsTrue(scores.Any(v => v >= 4) && scores.Any(v => v <= -4));
+		await VerifyBatchTargets("0746_EMA_Scoring", fixture.data, (_, _) => { }, (s, candle) =>
+		{
+			var i = index[candle.OpenTime]; if (i < 101) return (true, null);
+			return (true, scores[i - 1] < 4 && scores[i] >= 4 && s.Position <= 0m ? s.Volume
+				: scores[i - 1] > -4 && scores[i] <= -4 && s.Position >= 0m ? -s.Volume : null);
+		});
+	}
+
+	private static (decimal? plus, decimal? minus)[] FortyDirectionalIndex((DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume)[] bars, int length)
+	{
+		var result = new (decimal? plus, decimal? minus)[bars.Length]; var atr = BatchAtr(bars.Select(v => (v.high, v.low, v.close)).ToArray(), length); var plus = 0m; var minus = 0m;
+		for (var i = 1; i < bars.Length; i++)
+		{
+			var up = bars[i].high - bars[i - 1].high; var down = bars[i - 1].low - bars[i].low; var count = Math.Min(i, length);
+			plus = (plus * (count - 1m) + (up > 0m && up > down ? up : 0m)) / count;
+			minus = (minus * (count - 1m) + (down > 0m && down > up ? down : 0m)) / count;
+			if (i > length) result[i] = atr[i] == 0m ? (0m, 0m) : (100m * plus / atr[i], 100m * minus / atr[i]);
+		}
+		return result;
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0676_DirectionalMovementThresholdEntersAndWeakeningFlattens()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars; var di = FortyDirectionalIndex(bars, 14);
+		var index = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i); var exits = 0;
+		await VerifyBatchTargets("0676_Directional_Index_K_xDMI", fixture.data, (_, _) => { }, (s, candle) =>
+		{
+			var i = index[candle.OpenTime]; if (i < 1 || di[i - 1].plus is null) return (true, null);
+			var before = di[i - 1].plus - di[i - 1].minus; var current = di[i].plus - di[i].minus;
+			if (s.Position != 0m && Math.Abs(current.Value) < 10m) { exits++; return (true, 0m); }
+			return (true, before <= 10m && current > 10m && s.Position <= 0m ? s.Volume : before >= -10m && current < -10m && s.Position >= 0m ? -s.Volume : null);
+		}); IsTrue(exits > 0);
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0687_DefaultYearIsPreservedAndCalendarMappedMechanicsUseActualFills()
+	{
+		var original = await CreateNextArchivedFixture(TimeSpan.FromMinutes(5), 10); var bars = original.bars.Select(b => (time: b.time.AddYears(1), b.open, b.high, b.low, b.close, b.volume)).ToArray();
+		var data = CreateContractMarket(original.data.From.AddYears(1), original.data.To.AddYears(1), false); await SaveContractCandles(data, TimeSpan.FromMinutes(5), bars);
+		var wma = bars.Select((_, i) => i < 61 ? (decimal?)null : bars.Skip(i - 61).Take(62).Select((b, j) => b.close * (j + 1)).Sum() / (62m * 63m / 2m)).ToArray();
+		var lows = bars.Select((_, i) => i < 6 ? (decimal?)null : bars.Skip(i - 6).Take(7).Min(b => b.low)).ToArray(); var index = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i); NextNativeFillReference fills = null; var profits = 0;
+		await VerifyBatchTargets("0687_Donchian_WMA_Crossover", data, (s, _) => fills = new(s), (s, candle) =>
+		{
+			var i = index[candle.OpenTime]; if (i < 62) return (true, null);
+			if (s.Position > 0m && (candle.ClosePrice >= fills.AveragePrice * 1.0001m || lows[i - 1] >= wma[i - 1] && lows[i] < wma[i] && wma[i] < wma[i - 1])) { profits++; return (true, 0m); }
+			return (true, s.Position == 0m && lows[i - 1] <= wma[i - 1] && lows[i] > wma[i] ? s.Volume : null);
+		}); IsTrue(profits > 0);
+	}
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0675_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0675_Demo_GPT_Day_Trading_Scalping",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("EmaLength", 20),
+			("VolumeLookback", 20));
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0676_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0676_Directional_Index_K_xDMI",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("DiLength", 14),
+			("KeyLevel", 10m));
+
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0678_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0678_Divergence_For_Many_Indicators",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("RsiPeriod", 14),
+			("MacdFastPeriod", 12),
+			("MacdSlowPeriod", 26),
+			("MacdSignalPeriod", 9),
+			("MinDivergence", 2),
+			("PivotLeft", 3),
+			("PivotRight", 3));
+
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0679_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0679_Divergence_for_Many_Indicators_v4",
+			("CandleType", TimeSpan.FromMinutes(5).TimeFrame()),
+			("PivotLeft", 5),
+			("PivotRight", 5),
+			("MinDivergence", 2),
+			("RsiPeriod", 14),
+			("MacdFastPeriod", 12),
+			("MacdSlowPeriod", 26),
+			("MacdSignalPeriod", 9),
+			("StochasticPeriod", 14),
+			("CciPeriod", 20),
+			("MomentumPeriod", 10),
+			("MfiPeriod", 14),
+			("TakeProfitPercent", 4m),
+			("StopLossPercent", 2m));
+
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0680_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0680_Divergence_Indicator_Any_Oscillator",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("PivotLeft", 5),
+			("PivotRight", 5),
+			("MinRange", 5),
+			("MaxRange", 60),
+			("RsiLength", 14),
+			("IsHiddenEnabled", true));
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0684_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0684_Dominance_Tagcloud",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("Seed", 17),
+			("CanvasWidth", 1000m),
+			("CanvasHeight", 600m),
+			("FillRatio", 0.65m));
+
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0687_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0687_Donchian_WMA_Crossover",
+			("CandleType", TimeSpan.FromMinutes(5).TimeFrame()),
+			("DonchianLength", 7),
+			("WmaLength", 62),
+			("TakeProfitPercent", 0.01m),
+			("TradingYear", 2025));
+
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0688_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0688_Donchian_Zig_Zag_LuxAlgo",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("DonchianLength", 20),
+			("BounceSpeed", 3));
+
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0691_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0691_Double_AI_Super_Trend_Trading",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("AtrPeriod1", 10),
+			("Multiplier1", 3m),
+			("AtrPeriod2", 20),
+			("Multiplier2", 4m),
+			("WmaLength1", 10),
+			("WmaLength2", 20));
+
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0696_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0696_Double_Vegas_SuperTrend_Enhanced",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("AtrPeriod1", 10),
+			("VegasWindow1", 20),
+			("Multiplier1", 3m),
+			("VolatilityAdjustment1", 1m),
+			("AtrPeriod2", 20),
+			("VegasWindow2", 40),
+			("Multiplier2", 4m),
+			("VolatilityAdjustment2", 1m),
+			("TradeDirection", "Both"),
+			("UseHoldDays", false),
+			("HoldDays", 5),
+			("TPSLCondition", "Both"),
+			("TakeProfitPercent", 4m),
+			("StopLossPercent", 2m));
+
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0698_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0698_Dskyz_DAFE_Adaptive_Regime_Quant_Machine_Pro",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("MaLength", 50),
+			("AtrPeriod", 14),
+			("BollingerLength", 20),
+			("BollingerMultiplier", 2m),
+			("AdxPeriod", 14),
+			("AdxThreshold", 25m),
+			("SupportResistanceLength", 20),
+			("NearAtr", 1m),
+			("StopAtrMultiplier", 2m),
+			("ProfitAtrMultiplier", 3m));
+
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0699_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0699_Dskyz_AI_Adaptive_Regime_Beginners",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("FastEmaLength", 9),
+			("SlowEmaLength", 21),
+			("AdxPeriod", 14),
+			("AdxThreshold", 20m),
+			("AtrPeriod", 14),
+			("StopAtrMultiplier", 2m),
+			("ProfitAtrMultiplier", 3m));
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0700_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0700_Aurora_Divergence",
+			("IsHtfFilterEnabled", true),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("Lookback", 20),
+			("ZLength", 20),
+			("ZThreshold", 1m),
+			("UseZFilter", false),
+			("HtfCandleType", TimeSpan.FromHours(1).TimeFrame()),
+			("HtfMaLength", 20),
+			("AtrLength", 14),
+			("AtrThreshold", 0m),
+			("StopAtrMultiplier", 2m),
+			("ProfitAtrMultiplier", 3m),
+			("MaxBarsInTrade", 50),
+			("CooldownBars", 5));
+
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0701_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0701_Dskyz_DAFE_GENESIS",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("FastSmaLength", 9),
+			("SlowSmaLength", 30),
+			("RsiLength", 9),
+			("LongRsi", 55m),
+			("ShortRsi", 45m),
+			("FastEmaLength", 8),
+			("SlowEmaLength", 21));
+
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0702_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0702_Dskyz_DAFE_MAtrix_ATR_Precision",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("FastMaType", "EMA"),
+			("FastMaLength", 9),
+			("SlowMaType", "SMA"),
+			("SlowMaLength", 30),
+			("AtrPeriod", 14),
+			("AtrMultiplier", 1m),
+			("UseTrendFilter", true),
+			("TrendMaLength", 100),
+			("MinimumVolume", 0m),
+			("VolatilityThreshold", 0m),
+			("TradingStartHour", 0),
+			("TradingEndHour", 24),
+			("TrailingStopAtrMultiplier", 2m),
+			("ProfitTargetAtrMultiplier", 3m),
+			("FixedStopAtrMultiplier", 2m),
+			("TradeQuantity", 1m));
+
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0704_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0704_Dskyz_Adaptive_Futures_Elite",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("FastLength", 10),
+			("SlowLength", 30),
+			("FastSmoothing", 2),
+			("SlowSmoothing", 30),
+			("IsRsiFilterEnabled", true),
+			("RsiLength", 14),
+			("RsiThreshold", 50m),
+			("IsTrendFilterEnabled", true),
+			("TrendLength", 100));
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0708_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0708_Dual_Momentum",
+			("CandleType", TimeSpan.FromDays(30).TimeFrame()),
+			("Period", 12));
+
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0710_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0710_Dual_Selector_V2_Cryptogyani",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("StrategySelector", 1),
+			("FastLength", 10),
+			("SlowLength", 30),
+			("HtfCandleType", TimeSpan.FromHours(1).TimeFrame()),
+			("HtfMaLength", 20),
+			("IsTrailingProfitEnabled", false),
+			("TakeProfitPercent", 2m),
+			("TrailingProfitPercent", 1m),
+			("PartialProfitPercent", 50m),
+			("AtrPeriod", 14),
+			("StopAtrMultiplier", 2m));
+
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0711_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0711_Dual_SuperTrend_VIX_Filter",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("SupertrendLength1", 13),
+			("SupertrendMultiplier1", 3.5m),
+			("SupertrendLength2", 8),
+			("SupertrendMultiplier2", 5m),
+			("UseVixFilter", true),
+			("Lookback", 252),
+			("TrendPeriod", 10),
+			("StdDevMultiplier", 1m),
+			("EnableLong", true),
+			("EnableShort", true));
+
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0712_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0712_Dual_Phase_Trend_Regime",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("VolatilityPeriod", 20),
+			("CurrentPeriod", 50),
+			("RefitInterval", 10),
+			("Smoothing", 5),
+			("FastLength", 10),
+			("SlowLength", 30),
+			("SignalSource", "Both"),
+			("TradeDirection", "Both"));
+
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0714_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0714_Dubic_Ema",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("EmaLength", 20),
+			("RangeLength", 20),
+			("MinimumRangeAtr", 1m),
+			("MinimumAtrPercent", 0m),
+			("AtrPeriod", 14),
+			("IsSarEnabled", false),
+			("StopMode", "ATR"),
+			("StopAtrMultiplier", 2m),
+			("StopLossPercent", 2m),
+			("TakeProfitPercent", 4m));
+
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0715_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0715_Dynamic_Breakout_Master",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("DonchianLength", 20),
+			("Ma1Length", 20),
+			("Ma2Length", 50),
+			("Ma1IsEma", true),
+			("Ma2IsEma", true),
+			("RsiPeriod", 14),
+			("RsiOversold", 30m),
+			("RsiOverbought", 70m),
+			("AtrPeriod", 14),
+			("AtrMultiplier", 0m),
+			("VolumeLength", 20),
+			("TradingStartHour", 0),
+			("TradingEndHour", 24),
+			("RiskPerTrade", 1m),
+			("RewardRatio", 2m),
+			("AccountSize", 100000m),
+			("StopAtrMultiplier", 2m),
+			("TrailingStopAtrMultiplier", 2m));
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0716_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0716_Dynamic_Dots_Dashboard",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("TenkanLength", 9),
+			("KijunLength", 26),
+			("SenkouLength", 52),
+			("Displacement", 26),
+			("ZeroLagFastLength", 10),
+			("ZeroLagSlowLength", 30));
+
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0719_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0719_Dynamic_Volatility_Differential_Model",
+			("CandleType", TimeSpan.FromMinutes(5).TimeFrame()),
+			("Length", 5),
+			("StdevMultiplier", 7.1m),
+			("VolatilitySymbol", "TVC:VIX"),
+			("AnnualizationPeriods", 105120));
+
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0720_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0720_E9_Shark_32_Pattern",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("StopLossLong", 2m),
+			("StopLossShort", 2m),
+			("TargetMultiplier", 1m));
+
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0721_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0721_Earnings_Trading",
+			("CandleType", TimeSpan.FromDays(1).TimeFrame()),
+			("EntryDate1", DateTime.MaxValue),
+			("ExitDate1", DateTime.MaxValue),
+			("EntryDate2", DateTime.MaxValue),
+			("ExitDate2", DateTime.MaxValue),
+			("Direction", "Long"));
+
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0722_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0722_Earnings_Splits_Dividends",
+			("IsEarningsEnabled", true),
+			("IsSplitsEnabled", true),
+			("IsDividendsEnabled", true));
+
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0723_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0723_Economic_Policy_Uncertainty",
+			("CandleType", TimeSpan.FromDays(1).TimeFrame()),
+			("SmaLength", 2),
+			("Threshold", 187m),
+			("ExitPeriods", 10));
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0724_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0724_Efficient_Work",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("MaPeriod", 20),
+			("MediumTfMultiplier", 5),
+			("HighTfMultiplier", 10));
+
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0725_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0725_Ehlers_Combo",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("Length", 20),
+			("RmsLength", 10),
+			("SnrThreshold", 1m),
+			("ExitLength", 5));
+
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0729_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0729_EMA_MA_Crossover",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("MaLength", 20),
+			("EmaLength", 10));
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0732_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0732_EMA_10_55_200_Long_Only_MTF",
+			("CandleType", TimeSpan.FromHours(4).TimeFrame()),
+			("EmaLength1", 10),
+			("EmaLength2", 55),
+			("EmaLength3", 200),
+			("EmaLength4", 500),
+			("DailyCandleType", TimeSpan.FromDays(1).TimeFrame()),
+			("WeeklyCandleType", TimeSpan.FromDays(7).TimeFrame()),
+			("StopLossPercent", 5m));
+
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0735_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0735_EMA_Dow_Theory",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("FastEmaLength", 47),
+			("SlowEmaLength", 50),
+			("SwingLength", 6));
+
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0736_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0736_Ema_Cross_Macd_Session_Start",
+			("CandleType", TimeSpan.FromMinutes(5).TimeFrame()),
+			("FastEmaLength", 9),
+			("SlowEmaLength", 21),
+			("MacdFastPeriod", 12),
+			("MacdSlowPeriod", 26),
+			("MacdSignalPeriod", 9),
+			("SessionStartHour", 9),
+			("SessionEndHour", 18));
+
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0737_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0737_EMA_Crossover_Short_Focus_Trailing_Stop",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("ShortEmaLength", 13),
+			("MidEmaLength", 25),
+			("LongEmaLength", 33),
+			("TrailDistance", 10m),
+			("TrailOffset", 2m));
+
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0738_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0738_Ema_Crossover_Filters",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("FastEmaLength", 9),
+			("FilterEmaLength", 50),
+			("MediumEmaLength", 100),
+			("SlowEmaLength", 200));
+
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0739_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0739_EMA_Crossover_Take_Profit",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("FastEmaLength", 20),
+			("SlowEmaLength", 50),
+			("ReferenceEmaLength", 200),
+			("TargetMultiplier1", 1m),
+			("TargetMultiplier2", 2m),
+			("TargetMultiplier3", 3m),
+			("TargetMultiplier4", 4m),
+			("StopLossPercent", 3m));
+
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0743_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0743_Ema_Grid_Martingale_Cooldown",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("FastEmaLength1", 9),
+			("SlowEmaLength1", 21),
+			("FastEmaLength2", 20),
+			("SlowEmaLength2", 50),
+			("GridStepPips", 100m),
+			("PipSize", 0m),
+			("IsMartingaleEnabled", false),
+			("MartingaleMultiplier", 2m),
+			("MaxLevels", 5),
+			("CooldownBars", 10),
+			("ExitBufferPips", 20m));
+
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0746_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0746_EMA_Scoring",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("EmaLength1", 21),
+			("EmaLength2", 50),
+			("EmaLength3", 100),
+			("ScoreThreshold", 4));
+
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0747_AlgorithmDefaultsAndCloneArePreserved()
+		=> await CheckRemainingStrategyContract("0747_EMA_Shift_Parallel",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("IsLongEnabled", true),
+			("IsShortEnabled", true),
+			("FastEmaLength", 10),
+			("SlowEmaLength", 30),
+			("LongShiftPercent", 0.1m),
+			("ShortShiftPercent", 0.1m),
+			("LongStopPercent", 2m),
+			("ShortStopPercent", 2m),
+			("LongTrailingActivationPercent", 1m),
+			("ShortTrailingActivationPercent", 1m),
+			("LongTrailingOffsetPercent", 0.5m),
+			("ShortTrailingOffsetPercent", 0.5m),
+			("IsCloseSignalEnabled", true));
+
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0654_DailyDefaultAvailabilityIsVerifiedIndependentlyOnBothArchives()
+	{
+		foreach (var useTon in new[] { false, true })
+		{
+			(ReplayMarketData data, (DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume)[] bars) fixture;
+			if (!useTon) fixture = await CreateNextArchivedFixture(TimeSpan.FromDays(1), 31);
+			else
+			{
+				var archive = await AsmInit.CreateArchiveMarketData(CancellationToken); var minutes = new List<ICandleMessage>();
+				var storage = archive.Storage.GetCandleMessageStorage(archive.Secondary.ToSecurityId(), TimeSpan.FromMinutes(1).TimeFrame());
+				for (var date = archive.From; date < archive.From.AddDays(30); date = date.AddDays(1))
+					await foreach (var candle in storage.LoadAsync(date).WithCancellation(CancellationToken)) minutes.Add(candle);
+				// TON has sparse minute observations. Aggregate closed UTC calendar days without inventing missing minute candles.
+				var daily = minutes.GroupBy(c => c.OpenTime.Date).Select(g =>
+					(time: g.Key, open: g.First().OpenPrice, high: g.Max(c => c.HighPrice), low: g.Min(c => c.LowPrice), close: g.Last().ClosePrice, volume: g.Sum(c => c.TotalVolume))).ToArray();
+				var data = CreateContractMarket(archive.From, archive.From.AddDays(30), false);
+				data = data with { Primary = data.Secondary, Secondary = data.Primary };
+				await SaveContractCandles(data, TimeSpan.FromDays(1), daily); fixture = (data, daily);
+			}
+			var bars = fixture.bars;
+			var prices = bars.Select(v => v.close).ToArray(); var bands = SelectedBands(prices, 20);
+			var atr = BatchAtr(bars.Select(v => (v.high, v.low, v.close)).ToArray(), 14);
+			var candidates = new int[bars.Length]; var formed = 0;
+			for (var i = 20; i < bars.Length; i++)
+			{
+				if (atr[i] is not > 0m) continue; formed++;
+				var mid = bands[i].mean.Value; var priorMid = bands[i - 1].mean.Value;
+				var upper = mid + 2m * bands[i].sd.Value; var priorUpper = priorMid + 2m * bands[i - 1].sd.Value;
+				var lower = mid - 2m * bands[i].sd.Value; var priorLower = priorMid - 2m * bands[i - 1].sd.Value;
+				candidates[i] = prices[i - 1] <= priorUpper && prices[i] > upper && mid > priorMid && upper > priorUpper && lower > priorLower ? 1
+					: prices[i - 1] >= priorLower && prices[i] < lower && mid < priorMid && upper < priorUpper && lower < priorLower ? -1 : 0;
+			}
+			var signals = candidates.Count(v => v != 0);
+			TestContext.WriteLine($"Daily default {(useTon ? "TON" : "BTC")}: finished days={bars.Length}, formed decisions={formed}, confirmed slope breakouts={signals}");
+			IsTrue(bars.Length >= 20 && bars.Length <= 31 && formed > 0);
+			if (!useTon) AreEqual(0, signals, "The unchanged BTC archive has no default daily signal; adding unrelated trades would violate the contract.");
+			if (signals == 0) continue;
+			var index = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+			await VerifyBatchTargets("0654_Daily_Bollinger_Band", fixture.data, (_, _) => { }, (s, c) =>
+			{
+				var i = index[c.OpenTime]; if (i < 20 || atr[i] is not decimal a || a <= 0m) return (false, null);
+				if (s.Position > 0m && prices[i - 1] >= bands[i - 1].mean && c.ClosePrice < bands[i].mean
+					|| s.Position < 0m && prices[i - 1] <= bands[i - 1].mean && c.ClosePrice > bands[i].mean) return (true, 0m);
+				if (s.Position != 0m || candidates[i] == 0) return (true, null);
+				var quantity = Math.Floor(Math.Min(1000m / (2m * a), s.Security.MaxVolume.Value) / s.Security.VolumeStep.Value) * s.Security.VolumeStep.Value;
+				return (true, quantity >= s.Security.MinVolume ? candidates[i] * quantity : null);
+			});
+		}
+	}
+
+	[TestMethod, TestCategory("Shard02")]
+	[DataRow("0642_Crypto_MVRV_ZScore", "RealizedValueSecurity")]
+	[DataRow("0644_Crypto_Volatility_Bitcoin_Correlation", "VolatilitySecurity")]
+	public async Task S0642_ExternalInputMustBeExplicitAndDistinct(string key, string parameter)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 1); var strategy = await CompileContractStrategy(key); strategy.Security = fixture.data.Primary;
+		Exception missing = null; try { strategy.GetWorkingSecurities().ToArray(); } catch (InvalidOperationException e) { missing = e; }
+		IsNotNull(missing, "An external economic series must never silently fall back to the traded price.");
+		SetParam(strategy, parameter, fixture.data.Primary);
+		Exception same = null; try { strategy.GetWorkingSecurities().ToArray(); } catch (InvalidOperationException e) { same = e; }
+		IsNotNull(same);
+		SetParam(strategy, parameter, fixture.data.Secondary); AreEqual(2, strategy.GetWorkingSecurities().Count());
+	}
+
+	[TestMethod, TestCategory("Shard02")]
+	[DataRow(false), DataRow(true)]
+	public async Task S0674_EnabledNativeTickProfitOrTrailingStopActuallyClosesFilledExposure(bool trailing)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars; var strategy = await CompileContractStrategy("0674_Dema_RSI");
+		var first = BatchEma(bars.Select(v => v.close).ToArray(), 20); var second = SelectedEma(first, 20);
+		var densePrices = bars.Select((_, i) => first[i] is decimal a && second[i] is decimal b ? (decimal?)(2m * a - b) : null).ToArray();
+		var denseRsi = BatchRsi(densePrices.Where(v => v is not null).Select(v => v.Value).ToArray(), 14); var rsi = new decimal?[bars.Length]; var cursor = 0;
+		for (var i = 0; i < bars.Length; i++) if (densePrices[i] is not null) rsi[i] = denseRsi[cursor++];
+		var smooth = rsi.Select((_, i) => i >= 4 && rsi.Skip(i - 4).Take(5).All(v => v is not null) ? rsi.Skip(i - 4).Take(5).Average() : null).ToArray();
+		var index = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i); var due = false; var delta = 0m; var pos = 0m; var entryTime = DateTime.MinValue; var entryPrice = 0m;
+		var native = new List<(DateTime start, DateTime end, decimal entry, decimal position, Order order)>(); var marks = new List<(DateTime time, decimal price)>(); var allOrders = new List<Order>(); var filled = 0;
+		await AsmInit.RunScenario(strategy, CancellationToken, fixture.data, (s, _) =>
+		{
+			s.Volume = 4m; SetParam(s, "TakeProfitPoints", trailing ? 0m : 100m); SetParam(s, "TrailStopPoints", trailing ? 100m : 0m);
+			s.Level1Received += (_, q) =>
+			{
+				foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice, Level1Fields.LastTradePrice })
+					if (q.Changes.TryGetValue(field, out var value) && value is decimal price) marks.Add((s.CurrentTime, price));
+			};
+			s.CandleReceived += (_, c) =>
+			{
+				if (c.State != CandleStates.Finished) return; marks.Add((s.CurrentTime, c.ClosePrice)); IsFalse(due);
+				var i = index[c.OpenTime]; if (i < 1 || smooth[i - 1] is null || rsi[i] is null || !s.IsOnline) return;
+				decimal? target = rsi[i - 1] <= smooth[i - 1] && rsi[i] > smooth[i] && s.Position <= 0m ? s.Volume
+					: rsi[i - 1] >= smooth[i - 1] && rsi[i] < smooth[i] && s.Position >= 0m ? -s.Volume : null;
+				if (target is decimal t && t != s.Position) { due = true; delta = t - s.Position; }
+			};
+			s.OrderRegistering += order =>
+			{
+				allOrders.Add(order); AreEqual(OrderTypes.Market, order.Type);
+				if (due) { AreEqual(delta > 0m ? Sides.Buy : Sides.Sell, order.Side); AreEqual(Math.Abs(delta), order.Volume); due = false; return; }
+				IsTrue(s.Position != 0m); AreEqual(s.Position > 0m ? Sides.Sell : Sides.Buy, order.Side); AreEqual(Math.Abs(s.Position), order.Volume);
+				native.Add((entryTime, s.CurrentTime, entryPrice, s.Position, order));
+			};
+			s.OwnTradeReceived += (_, trade) =>
+			{
+				if (s.Position != 0m && Math.Sign(s.Position) != Math.Sign(pos)) { entryTime = s.CurrentTime; entryPrice = trade.Trade.Price; }
+				pos = s.Position; filled++;
+			};
+		}, null, null, true, TimeSpan.FromSeconds(90));
+		IsFalse(due); IsTrue(native.Count > 0 && filled >= allOrders.Count);
+		foreach (var exit in native)
+		{
+			var prices = marks.Where(v => v.time >= exit.start && v.time <= exit.end).ToArray(); var distance = 100m * fixture.data.Primary.PriceStep.Value;
+			var endPrices = prices.Where(v => v.time == exit.end).Select(v => v.price).ToArray();
+			var extreme = exit.position > 0m ? Math.Max(exit.entry, prices.Max(v => v.price)) : Math.Min(exit.entry, prices.Min(v => v.price));
+			IsTrue(endPrices.Any(p => trailing ? exit.position > 0m ? p <= extreme - distance : p >= extreme + distance
+				: exit.position > 0m ? p >= exit.entry + distance : p <= exit.entry - distance), "A native exit must have an observed activating price at its actual decision time.");
+		}
+		foreach (var order in allOrders) { AreEqual(OrderStates.Done, order.State); AreEqual(0m, order.Balance); }
+	}
+
+	[TestMethod, TestCategory("Shard06")]
+	[DataRow(false, true, true), DataRow(true, true, true), DataRow(true, false, true), DataRow(false, true, false)]
+	public async Task S0662_ActualFillCostBudgetsSafetyPeriodicOrdersAndProfitExit(bool trailing, bool periodic, bool safety)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 4, true); NextNativeFillReference ledger = null;
+		var bar = 0; var entryBar = 0; var peak = 0m; var profitPeak = 0m; var armed = false;
+		var bases = 0; var dca = 0; var safeties = 0; var exits = 0;
+		await VerifyBatchTargets("0662_DCA_Simulation_for_CryptoCommunity", fixture.data, (s, _) =>
+		{
+			ledger = new NextNativeFillReference(s); SetParam(s, "IsTrailingEnabled", trailing); SetParam(s, "IsDcaEnabled", periodic); SetParam(s, "IsSafetyEnabled", safety);
+			SetParam(s, "SafetyDeviationPercent", .3m); SetParam(s, "TakeProfitPercent", 1m); SetParam(s, "TrailPercent", .2m); SetParam(s, "EndDate", fixture.bars[0].time.Date.AddDays(3));
+		}, (s, c) =>
+		{
+			bar++; var end = fixture.bars[0].time.Date.AddDays(3);
+			if (c.OpenTime.Date >= end) { if (s.Position > 0m) { exits++; return (true, 0m); } return (true, null); }
+			var budget = 0m;
+			if (s.Position == 0m) { peak = c.ClosePrice; profitPeak = 0m; armed = false; entryBar = bar; budget = 100m; bases++; }
+			else
+			{
+				peak = Math.Max(peak, c.ClosePrice);
+				if (c.ClosePrice >= ledger.AveragePrice * 1.01m) { armed = true; profitPeak = Math.Max(profitPeak, c.ClosePrice); }
+				if (armed && (!trailing || c.ClosePrice <= profitPeak * .998m)) { exits++; return (true, 0m); }
+				if (safety && c.ClosePrice <= peak * .997m) { budget = 100m; peak = c.ClosePrice; safeties++; }
+				else if (periodic && (bar - entryBar) % 30 == 0) { budget = 10m; dca++; }
+			}
+			if (budget == 0m) return (true, null);
+			var quantity = Math.Floor(Math.Min(budget / c.ClosePrice, s.Security.MaxVolume.Value) / s.Security.VolumeStep.Value) * s.Security.VolumeStep.Value;
+			return (true, quantity >= s.Security.MinVolume ? s.Position + quantity : null);
+		});
+		IsTrue(bases > 0 && exits > 0); if (periodic) IsTrue(dca > 0); if (safety) IsTrue(safeties > 0);
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	[DataRow(50), DataRow(100)]
+	public async Task S0663_HeikinAshiRedToGreenAccumulatesAndRsiCrossReducesActualHoldings(int percent)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars;
+		var rsi = BatchRsi(bars.Select(v => v.close).ToArray(), 14); var index = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		var colors = new int[bars.Length]; var open = 0m; var close = 0m;
+		for (var i = 0; i < bars.Length; i++)
+		{
+			open = i == 0 ? (bars[i].open + bars[i].close) / 2m : (open + close) / 2m;
+			close = (bars[i].open + bars[i].high + bars[i].low + bars[i].close) / 4m; colors[i] = Math.Sign(close - open);
+		}
+		var buys = 0; var partial = 0;
+		await VerifyBatchTargets("0663_DCA_2", fixture.data, (s, _) =>
+		{
+			SubscribeReplayQuotes(s);
+			SetParam(s, "ExitPercent", (decimal)percent);
+		}, (s, c) =>
+		{
+			var i = index[c.OpenTime]; if (i == 0 || rsi[i - 1] is null || rsi[i] is null) return (false, null);
+			if (s.Position > 0m && rsi[i - 1] >= 70m && rsi[i] < 70m)
+			{
+				var step = s.Security.VolumeStep.Value; var quantity = Math.Floor(s.Position * percent / 100m / step) * step;
+				if (quantity > 0m) { partial++; return (true, s.Position - quantity); } return (true, null);
+			}
+			if (colors[i - 1] < 0 && colors[i] > 0) { buys++; return (true, s.Position + s.Volume); }
+			return (true, null);
+		});
+		IsTrue(buys > 0 && partial > 0);
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0663_EndYearReducesOnceAndNeverReenters()
+	{
+		var fixture = await CreateNextCalendarFixture(new DateTime(2023, 12, 1, 0, 0, 0, DateTimeKind.Utc), 90);
+		var strategy = await CompileContractStrategy("0663_DCA_2"); var endExits = 0; var before = 0m; var after = 0m;
+		await AsmInit.RunScenario(strategy, CancellationToken, fixture.data, (s, _) =>
+		{
+			SetParam(s, "CandleType", TimeSpan.FromDays(1).TimeFrame()); SetParam(s, "EndYear", 2023);
+			s.OrderRegistering += order =>
+			{
+				if (s.CurrentTime.Year <= 2023) return;
+				AreEqual(Sides.Sell, order.Side); before = s.Position;
+				AreEqual(Math.Floor(before * .5m / s.Security.VolumeStep.Value) * s.Security.VolumeStep.Value, order.Volume); endExits++;
+			};
+			s.OwnTradeReceived += (_, _) => { if (s.CurrentTime.Year > 2023) after = s.Position; };
+		}, null, null, true, TimeSpan.FromSeconds(90));
+		AreEqual(1, endExits); IsTrue(after > 0m && after < before);
+	}
+
+	[TestMethod, TestCategory("Shard00")]
+	[DataRow("Archive"), DataRow("Long"), DataRow("Short")]
+	public async Task S0664_ThreeBarsDcaUsesLatestFillAndTakeProfitUsesActualWeightedCost(string path)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 4);
+		if (path != "Archive")
+		{
+			// Reorder whole archived OHLC records to force each initial direction, additions and recovery.
+			// These controlled mechanics paths preserve recorded prices; they are not chronological performance runs.
+			var sorted = fixture.bars.OrderBy(b => b.close).ToArray();
+			var reordered = fixture.bars.Take(1440).Select((b, i) =>
+			{
+				var phase = i % 240; var rank = phase < 120 ? phase : 239 - phase;
+				if (path == "Short") rank = 119 - rank;
+				var sample = sorted[rank * (sorted.Length - 1) / 119];
+				return (b.time, sample.open, sample.high, sample.low, sample.close, sample.volume);
+			}).ToArray();
+			var data = CreateContractMarket(reordered[0].time, reordered[0].time.AddDays(1), false);
+			await SaveContractCandles(data, TimeSpan.FromMinutes(1), reordered); fixture = (data, reordered);
+		}
+		var bars = fixture.bars;
+		var ema = BatchEma(bars.Select(v => v.close).ToArray(), 50); var index = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		NextNativeFillReference ledger = null; var lastFill = 0m; var above = 0; var below = 0; var longs = 0; var shorts = 0; var additions = 0; var exits = 0;
+		await VerifyBatchTargets("0664_DCA_with_Hedging", fixture.data, (s, _) =>
+		{
+			SubscribeReplayQuotes(s);
+			ledger = new NextNativeFillReference(s); SetParam(s, "DcaIntervalPercent", .1m); SetParam(s, "TakeProfitPercent", .2m);
+			s.OwnTradeReceived += (_, t) => { if (s.Position != 0m) lastFill = t.Trade.Price; };
+		}, (s, c) =>
+		{
+			var i = index[c.OpenTime]; if (ema[i] is not decimal avg) return (false, null);
+			above = c.ClosePrice > avg ? above + 1 : 0; below = c.ClosePrice < avg ? below + 1 : 0;
+			if (s.Position != 0m)
+			{
+				var sign = Math.Sign(s.Position);
+				if (sign > 0 ? c.ClosePrice >= ledger.AveragePrice * 1.002m : c.ClosePrice <= ledger.AveragePrice * .998m) { exits++; return (true, 0m); }
+				if (sign > 0 ? c.ClosePrice <= lastFill * .999m : c.ClosePrice >= lastFill * 1.001m) { additions++; return (true, s.Position + sign); }
+				return (true, null);
+			}
+			if (above >= 3) { longs++; return (true, 1m); } if (below >= 3) { shorts++; return (true, -1m); }
+			return (true, null);
+		});
+		IsTrue((path == "Short" ? shorts > 0 : longs > 0) && additions > 0 && exits > 0, $"path={path}, long={longs}, short={shorts}, DCA={additions}, TP={exits}");
+	}
+
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0638_CasesPublicationIsCausalRegionalAndUsesTwoGrowthWindows()
+	{
+		var strategy = await CompileContractStrategy("0638_Covid_Statistics_Tracker"); dynamic model = strategy;
+		var t = new DateTime(2024, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+		var cases = new[] { 100m, 110m, 130m, 170m, 250m, 290m, 310m };
+		for (var i = 0; i < cases.Length; i++) { model.PublishCases("US", t.AddDays(i), cases[i]); model.PublishCases("GB", t.AddDays(i), 1000m + i); }
+		IsNull((object)model.GetGrowth(t.AddDays(3))); AreEqual(4m, Convert.ToDecimal(model.GetGrowth(t.AddDays(4))));
+		AreEqual(2m, Convert.ToDecimal(model.GetGrowth(t.AddDays(5)))); AreEqual(.5m, Convert.ToDecimal(model.GetGrowth(t.AddDays(6))));
+		IsNull((object)model.GetGrowth(t.AddDays(-1)));
+	}
+
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0638_PublishedCasesDriveEveryTradeWithoutUsingMarketReturnsAsCases()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 1); var increments = new[] { 10m, 20m, 40m, 80m, 40m, 20m, 10m, 5m };
+		var observations = new List<decimal>(); var cases = 100m; var i = 0; var buys = 0; var sells = 0;
+		await VerifyBatchTargets("0638_Covid_Statistics_Tracker", fixture.data, (s, _) => SetParam(s, "CandleType", TimeSpan.FromMinutes(1).TimeFrame()), (s, c) =>
+		{
+			cases += increments[i++ % increments.Length]; observations.Add(cases); dynamic model = s;
+			model.PublishCases("US", c.OpenTime, cases); model.PublishCases("GB", c.OpenTime, cases * 100m);
+			if (observations.Count < 5) return (false, null);
+			var n = observations.Count; var old = observations[n - 3] - observations[n - 5]; var recent = observations[n - 1] - observations[n - 3];
+			if (old == 0m) return (true, null); var growth = recent / old;
+			if (growth < 1m) { buys++; return (true, s.Volume); }
+			if (growth > 1m) { sells++; return (true, -s.Volume); }
+			return (true, null);
+		});
+		IsTrue(buys > 0 && sells > 0);
+	}
+
+	[TestMethod, TestCategory("Shard02")]
+	[DataRow("Both"), DataRow("Long"), DataRow("Short")]
+	public async Task S0642_OnlySynchronizedExternalRealizedValuesEnterRollingSpreadZScore(string direction)
+	{
+		var data = await CreateBatchPairArchive(true); var latest = new Dictionary<SecurityId, ICandleMessage>(); var spread = new List<decimal>();
+		decimal? previous = null; var paired = DateTime.MinValue; var entries = 0; var closes = 0; var excluded = 0;
+		await VerifyBatchTargets("0642_Crypto_MVRV_ZScore", data, (s, other) =>
+		{
+			SetParam(s, "RealizedValueSecurity", other); SetParam(s, "CandleType", TimeSpan.FromMinutes(1).TimeFrame()); SetParam(s, "ZScoreCalculationPeriod", 20);
+			if (direction != "Both") SetParam(s, "TradeDirection", direction == "Long" ? Sides.Buy : Sides.Sell);
+		}, (s, c) =>
+		{
+			latest[c.SecurityId] = c; if (latest.Count < 2 || latest.Values.Any(v => v.OpenTime != c.OpenTime) || c.OpenTime <= paired) { excluded++; return (false, null); }
+			paired = c.OpenTime; var market = latest[s.Security.ToSecurityId()]; var realized = latest[((Security)s.Parameters["RealizedValueSecurity"].Value).ToSecurityId()];
+			spread.Add(market.ClosePrice - realized.ClosePrice); if (spread.Count < 20) return (false, null);
+			var sample = spread.TakeLast(20).ToArray(); var mean = sample.Average(); var deviation = (decimal)Math.Sqrt((double)sample.Average(v => (v - mean) * (v - mean)));
+			if (deviation == 0m) { previous = null; return (true, null); } var z = (sample[^1] - mean) / deviation;
+			var up = previous <= .382m && z > .382m; var down = previous >= -.382m && z < -.382m; previous = z;
+			if (up) { if (direction != "Short") { entries++; return (true, s.Volume); } if (s.Position < 0m) { closes++; return (true, 0m); } }
+			if (down) { if (direction != "Long") { entries++; return (true, -s.Volume); } if (s.Position > 0m) { closes++; return (true, 0m); } }
+			return (true, null);
+		});
+		IsTrue(entries > 0 && excluded > 0); if (direction != "Both") IsTrue(closes > 0);
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0644_BothVolatilityIncreasesAndPriceEmaAreRequired()
+	{
+		var data = await CreateBatchPairArchive(true); var latest = new Dictionary<SecurityId, ICandleMessage>(); var prices = new List<decimal>();
+		decimal? oldVix = null, oldExternal = null; var paired = DateTime.MinValue; var buys = 0; var exits = 0; var excluded = 0;
+		await VerifyBatchTargets("0644_Crypto_Volatility_Bitcoin_Correlation", data, (s, other) => SetParam(s, "VolatilitySecurity", other), (s, c) =>
+		{
+			latest[c.SecurityId] = c; if (latest.Count < 2 || latest.Values.Any(v => v.OpenTime != c.OpenTime) || c.OpenTime <= paired) return (false, null);
+			paired = c.OpenTime; var primary = latest[s.Security.ToSecurityId()]; var external = latest[((Security)s.Parameters["VolatilitySecurity"].Value).ToSecurityId()].ClosePrice;
+			prices.Add(primary.ClosePrice); if (prices.Count < 22) return (false, null);
+			var high = prices.TakeLast(22).Max(); var vix = 100m * (high - primary.LowPrice) / high;
+			var rising = oldVix is decimal v && vix > v && oldExternal is decimal b && external > b; oldVix = vix; oldExternal = external;
+			var ema = BatchEma(prices, 50)[^1]; if (ema is null) return (false, null);
+			if (s.Position > 0m && primary.ClosePrice < ema) { exits++; return (true, 0m); }
+			if (s.Position == 0m && primary.ClosePrice > ema && rising) { buys++; return (true, s.Volume); }
+			if (primary.ClosePrice > ema && !rising) excluded++; return (true, null);
+		});
+		IsTrue(buys > 0 && exits > 0 && excluded > 0);
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	[DataRow(false), DataRow(true)]
+	public async Task S0652_ShortRsiCrossSmaFilterAndEveryTrailingOrRsiExit(bool tightTrail)
+		=> await CheckAlphaRsiContract(false, tightTrail);
+
+	[TestMethod, TestCategory("Shard05")]
+	[DataRow(false), DataRow(true)]
+	public async Task S0653_LongRsiCrossSmaFilterAndActivatedTrail(bool trailing)
+		=> await CheckAlphaRsiContract(true, trailing);
+
+	private async Task CheckAlphaRsiContract(bool isLong, bool option)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 5); var bars = fixture.bars; var closes = bars.Select(v => v.close).ToArray();
+		var bands = SelectedBands(closes, 200); var rsi = BatchRsi(closes, 14); var index = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		NextNativeFillReference ledger = null; var extreme = 0m; var armed = false; var entries = 0; var exits = 0; var blocked = 0;
+		var trail = !isLong && option ? .1m : 1m;
+		await VerifyBatchTargets(isLong ? "0653_DBot_Alpha_RSI_Breakout" : "0652_D-BoT_Alpha_Short_SMA_and_RSI", fixture.data, (s, _) =>
+		{ ledger = new NextNativeFillReference(s); if (isLong) SetParam(s, "IsTrailingEnabled", option); else SetParam(s, "TrailPercent", trail); }, (s, c) =>
+		{
+			var i = index[c.OpenTime]; if (i == 0 || bands[i].mean is null || rsi[i - 1] is null || rsi[i] is not decimal r) return (false, null);
+			if (s.Position != 0m)
+			{
+				if (extreme == 0m) extreme = ledger.AveragePrice;
+				extreme = isLong ? Math.Max(extreme, c.ClosePrice) : Math.Min(extreme, c.ClosePrice);
+				if (isLong && r >= 75m) armed = true;
+				var exit = isLong ? r < 40m || (!option && r >= 75m) || (option && armed && c.ClosePrice <= extreme * (1m - trail / 100m))
+					: r >= 80m || r <= 30m || c.ClosePrice >= extreme * (1m + trail / 100m);
+				if (exit) { exits++; extreme = 0m; armed = false; return (true, 0m); }
+				return (true, null);
+			}
+			extreme = 0m; armed = false; var cross = rsi[i - 1] <= 60m && r > 60m;
+			if (cross && (isLong ? c.ClosePrice > bands[i].mean : c.ClosePrice < bands[i].mean)) { entries++; return (true, isLong ? s.Volume : -s.Volume); }
+			if (cross) blocked++; return (true, null);
+		});
+		IsTrue(entries > 0 && exits > 0 && blocked > 0);
+	}
+
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0654_BandCrossNeedsAllThreeSlopesAndAtrDeterminesTheExactQuantity()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(5), 8); var bars = fixture.bars; var prices = bars.Select(v => v.close).ToArray();
+		var bands = SelectedBands(prices, 20); var atr = BatchAtr(bars.Select(v => (v.high, v.low, v.close)).ToArray(), 14);
+		var index = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i); var entries = 0; var exits = 0; var blocked = 0;
+		await VerifyBatchTargets("0654_Daily_Bollinger_Band", fixture.data, (s, _) =>
+		{ SetParam(s, "CandleType", TimeSpan.FromMinutes(5).TimeFrame()); SetParam(s, "BollingerMultiplier", 1.2m); SetParam(s, "AccountCapital", 10000m); }, (s, c) =>
+		{
+			var i = index[c.OpenTime]; if (i < 20 || atr[i] is not decimal a || a <= 0m) return (false, null);
+			var mid = bands[i].mean.Value; var oldMid = bands[i - 1].mean.Value; var up = mid + 1.2m * bands[i].sd.Value; var oldUp = oldMid + 1.2m * bands[i - 1].sd.Value;
+			var low = mid - 1.2m * bands[i].sd.Value; var oldLow = oldMid - 1.2m * bands[i - 1].sd.Value;
+			if (s.Position > 0m && prices[i - 1] >= oldMid && c.ClosePrice < mid || s.Position < 0m && prices[i - 1] <= oldMid && c.ClosePrice > mid)
+			{ exits++; return (true, 0m); }
+			if (s.Position != 0m) return (true, null);
+			var crossUp = prices[i - 1] <= oldUp && c.ClosePrice > up; var crossDown = prices[i - 1] >= oldLow && c.ClosePrice < low;
+			var sign = crossUp && mid > oldMid && up > oldUp && low > oldLow ? 1 : crossDown && mid < oldMid && up < oldUp && low < oldLow ? -1 : 0;
+			if (sign == 0) { if (crossUp || crossDown) blocked++; return (true, null); }
+			var qty = Math.Floor(Math.Min(100m / (2m * a), s.Security.MaxVolume.Value) / s.Security.VolumeStep.Value) * s.Security.VolumeStep.Value;
+			if (qty < s.Security.MinVolume) return (true, null); entries++; return (true, sign * qty);
+		});
+		IsTrue(entries > 0 && exits > 0 && blocked > 0);
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0655_DailyBodyBreakoutsLiquidateThenReopenUsingOnlyFinishedDays()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromDays(1), 30); var bars = fixture.bars; var strategy = await CompileContractStrategy("0655_Daily_Breakout_Daily_Shadow");
+		var index = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		var expected = new Queue<(Sides side, decimal volume)>(); var orders = new List<Order>(); var entries = 0; var exits = 0; var fills = 0;
+		await AsmInit.RunScenario(strategy, CancellationToken, fixture.data, (s, _) =>
+		{
+			s.Volume = 4m; s.CandleReceived += (_, c) =>
+			{
+				if (c.State != CandleStates.Finished) return; AreEqual(0, expected.Count, "A complete daily plan must execute before the next decision.");
+				if (!s.IsOnline) return; var i = index[c.OpenTime]; if (i < 1) return;
+				if (s.Position != 0m) { expected.Enqueue((s.Position > 0m ? Sides.Sell : Sides.Buy, Math.Abs(s.Position))); exits++; }
+				var prior = bars[i - 1]; var high = Math.Max(prior.open, prior.close); var low = Math.Min(prior.open, prior.close);
+				if (c.OpenPrice < high && c.ClosePrice > high) { expected.Enqueue((Sides.Buy, 4m)); entries++; }
+				else if (c.OpenPrice > low && c.ClosePrice < low) { expected.Enqueue((Sides.Sell, 4m)); entries++; }
+			};
+			s.OrderRegistering += order =>
+			{ IsTrue(expected.TryDequeue(out var due), "No daily body breakout calls for this order."); AreEqual(due.side, order.Side); AreEqual(due.volume, order.Volume); AreEqual(OrderTypes.Market, order.Type); orders.Add(order); };
+			s.OwnTradeReceived += (_, trade) => { IsTrue(orders.Contains(trade.Order)); fills++; };
+		}, null, null, true, TimeSpan.FromSeconds(90));
+		AreEqual(0, expected.Count); IsTrue(entries > 0 && exits > 0 && fills >= orders.Count);
+		foreach (var order in orders) { AreEqual(OrderStates.Done, order.State); AreEqual(0m, order.Balance); }
+	}
+
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0656_SupertrendChangesAndRealizedDailyStatisticsMatchAnIndependentLedger()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars;
+		var atr = BatchAtr(bars.Select(v => (v.high, v.low, v.close)).ToArray(), 10); var trends = new int[bars.Length];
+		var upper = 0m; var lower = 0m; var formed = false; var sign = 1;
+		for (var i = 0; i < bars.Length; i++)
+		{
+			if (atr[i] is not decimal a) continue; var center = (bars[i].high + bars[i].low) / 2m; var u = center + 3m * a; var l = center - 3m * a;
+			if (!formed) { upper = u; lower = l; formed = true; }
+			else
+			{
+				u = u < upper || bars[i - 1].close > upper ? u : upper; l = l > lower || bars[i - 1].close < lower ? l : lower;
+				if (sign < 0 && bars[i].close > u) sign = 1; else if (sign > 0 && bars[i].close < l) sign = -1;
+				upper = u; lower = l;
+			}
+			trends[i] = sign;
+		}
+		var index = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i); var weekdays = new decimal[7]; var monthdays = new decimal[31];
+		var pos = 0m; var average = 0m; var buys = 0; var sells = 0;
+		var strategy = await VerifyBatchTargets("0656_Daily_Performance_Analysis", fixture.data, (s, _) =>
+		{
+			s.OwnTradeReceived += (_, trade) =>
+			{
+				var delta = trade.Order.Side == Sides.Buy ? trade.Trade.Volume : -trade.Trade.Volume; var quantity = Math.Abs(delta);
+				if (pos != 0m && Math.Sign(pos) != Math.Sign(delta))
+				{
+					var closed = Math.Min(Math.Abs(pos), quantity); var pnl = closed * (trade.Trade.Price - average) * Math.Sign(pos);
+					weekdays[(int)s.CurrentTime.DayOfWeek] += pnl; monthdays[s.CurrentTime.Day - 1] += pnl; quantity -= closed;
+				}
+				if (quantity > 0m) average = pos == 0m || Math.Sign(pos) != Math.Sign(delta) ? trade.Trade.Price : (average * Math.Abs(pos) + trade.Trade.Price * quantity) / (Math.Abs(pos) + quantity);
+				pos += delta;
+				dynamic report = s;
+				for (var day = 0; day < 7; day++) AreEqual(weekdays[day], Convert.ToDecimal(report.GetWeekdayProfit((DayOfWeek)day)));
+				for (var day = 1; day <= 31; day++) AreEqual(monthdays[day - 1], Convert.ToDecimal(report.GetMonthdayProfit(day)));
+			};
+		}, (s, c) =>
+		{
+			var i = index[c.OpenTime]; if (i < 1 || trends[i - 1] == 0) return (false, null);
+			if (trends[i] > trends[i - 1]) { buys++; return (true, s.Volume); }
+			if (trends[i] < trends[i - 1]) { sells++; return (true, -s.Volume); }
+			return (true, null);
+		});
+		dynamic model = strategy; for (var i = 0; i < 7; i++) AreEqual(0m, Convert.ToDecimal(model.GetWeekdayProfit((DayOfWeek)i)), "Replay cleanup must reset report state.");
+		for (var i = 1; i <= 31; i++) AreEqual(0m, Convert.ToDecimal(model.GetMonthdayProfit(i)));
+		IsTrue(buys > 0 && sells > 0);
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	[DataRow(false), DataRow(true)]
+	public async Task S0636_ExactTimestampPearsonLevelsNeverTrade(bool missing)
+	{
+		var data = await CreateBatchPairArchive(missing); var rows = (await ReadTwentyStreams(data)).Take(2400).ToArray();
+		var strategy = await CompileContractStrategy("0636_Correlation_Arrays"); strategy.Security = data.Primary;
+		SetParam(strategy, "Securities", new[] { data.Primary, data.Secondary }); SetParam(strategy, "LookbackPeriod", 10);
+		var clone = (Strategy)await strategy.CloneAsync(CancellationToken); AreEqual(2, clone.GetWorkingSecurities().Count());
+		var last = new Dictionary<string, (DateTime time, decimal close)>(); var samples = new List<(decimal x, decimal y)>();
+		var published = DateTime.MinValue; var count = 0; var ignored = 0; var orders = 0; dynamic model = strategy;
+		strategy.OrderRegistering += _ => orders++;
+		foreach (var row in rows)
+		{
+			var candle = TwentyCandle(row.security, row.bar); candle.State = CandleStates.Active;
+			IsFalse(Convert.ToBoolean(model.Evaluate(row.security, candle))); candle.State = CandleStates.Finished;
+			last[row.security.Id] = (row.bar.time, row.bar.close); var ready = false;
+			if (last.TryGetValue(data.Primary.Id, out var a) && last.TryGetValue(data.Secondary.Id, out var b) && a.time == b.time && a.time > published)
+			{ published = a.time; samples.Add((a.close, b.close)); ready = samples.Count >= 10; }
+			else ignored++;
+			AreEqual(ready, Convert.ToBoolean(model.Evaluate(row.security, candle)));
+			IsFalse(Convert.ToBoolean(model.Evaluate(row.security, candle)));
+			if (!ready) continue;
+			var x = samples.TakeLast(10).Select(v => (double)v.x).ToArray(); var y = samples.TakeLast(10).Select(v => (double)v.y).ToArray();
+			var expected = StatisticsCorrelation.Pearson(x, y); object actual = model.GetCorrelation(data.Primary, data.Secondary);
+			if (double.IsNaN(expected)) IsNull(actual);
+			else
+			{
+				IsTrue(Math.Abs(expected - Convert.ToDouble(actual)) < 0.000000001);
+				var level = expected >= .7 ? 3 : expected >= .5 ? 2 : expected >= .3 ? 1 : expected <= -.7 ? -3 : expected <= -.5 ? -2 : expected <= -.3 ? -1 : 0;
+				AreEqual(level, Convert.ToInt32(model.GetLevel(data.Primary, data.Secondary)));
+			}
+			AreEqual(published, (DateTime)model.SnapshotTime); count++;
+		}
+		IsTrue(count > 100 && ignored > 0); AreEqual(0, orders); AreEqual(0m, strategy.Position);
+		var six = Enumerable.Range(0, 6).Select(i => new Security { Id = $"ARRAY{i}@BNBFT" }).ToArray();
+		SetParam(strategy, "Securities", six); AreEqual(6, strategy.GetWorkingSecurities().Count());
+		SetParam(strategy, "Securities", six.Append(new Security { Id = "EXTRA@BNBFT" }).ToArray());
+		Exception failure = null; try { strategy.GetWorkingSecurities().ToArray(); } catch (InvalidOperationException e) { failure = e; }
+		IsNotNull(failure);
+	}
+
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0657_RollingOpenPriceSegmentsAreBoundedAndNeverTrade()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 1);
+		var strategy = await CompileContractStrategy("0657_Daily_Play_Ace_Spectrum"); strategy.Security = fixture.data.Primary;
+		var recorder = new ChartRecorder(); strategy.SetChart(recorder.Chart);
+		SetParam(strategy, "LookbackPeriod", 7); dynamic model = strategy; var orders = 0; var history = new List<(DateTime time, decimal open)>();
+		strategy.OrderRegistering += _ => orders++;
+		foreach (var bar in fixture.bars.Take(120))
+		{
+			var candle = TwentyCandle(fixture.data.Primary, bar); candle.State = CandleStates.Active;
+			IsFalse(Convert.ToBoolean(model.Evaluate(candle))); candle.State = CandleStates.Finished;
+			AreEqual(history.Count > 0, Convert.ToBoolean(model.Evaluate(candle)));
+			IsFalse(Convert.ToBoolean(model.Evaluate(candle)));
+			var window = history.TakeLast(7).ToArray(); AreEqual(window.Length, Convert.ToInt32(model.LineCount));
+			var lines = window.Length == 0 ? [] : recorder.ElementsOf(recorder.Areas.Single()).OfType<IChartLineElement>().ToArray();
+			AreEqual(window.Length, lines.Length);
+			for (var i = 0; i < window.Length; i++)
+			{
+				AreEqual(window[i].time, (DateTime)model.GetStartTime(i)); AreEqual(window[i].open, Convert.ToDecimal(model.GetStartPrice(i)));
+				AreEqual(bar.time, (DateTime)model.EndTime); AreEqual(bar.open, Convert.ToDecimal(model.EndPrice));
+				var drawn = recorder.DrawnOn(lines[i]).TakeLast(2).ToArray(); AreEqual(2, drawn.Length);
+				AreEqual(window[i].time, drawn[0].Time); AreEqual((double)window[i].open, Convert.ToDouble(drawn[0].Values[0]));
+				AreEqual(bar.time, drawn[1].Time); AreEqual((double)bar.open, Convert.ToDouble(drawn[1].Values[0]));
+			}
+			history.Add((bar.time, bar.open));
+		}
+		AreEqual(0, orders); AreEqual(0m, strategy.Position);
+	}
+
+	[TestMethod, TestCategory("Shard03")]
+	[DataRow("Percent"), DataRow("Absolute")]
+	public async Task S0659_DisplacementsMatchIndependentAtrOrPercentAndRetainOnlyLatestSamples(string mode)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 1); var bars = fixture.bars.Take(240).ToArray();
+		var atr = BatchAtr(bars.Select(b => (b.high, b.low, b.close)).ToArray(), 14);
+		var strategy = await CompileContractStrategy("0659_DataChart"); strategy.Security = fixture.data.Primary;
+		SetParam(strategy, "Normalization", mode); SetParam(strategy, "DisplacementPeriod", 20); SetParam(strategy, "MaxSamples", 7);
+		dynamic model = strategy; var values = new List<decimal>(); var orders = 0; strategy.OrderRegistering += _ => orders++;
+		for (var i = 0; i < bars.Length; i++)
+		{
+			var candle = TwentyCandle(fixture.data.Primary, bars[i]); candle.State = CandleStates.Active;
+			IsNull((object)model.Evaluate(candle)); candle.State = CandleStates.Finished;
+			object actual = model.Evaluate(candle); IsNull((object)model.Evaluate(candle));
+			if (i < 20 || mode == "Atr" && atr[i] is null) { IsNull(actual); continue; }
+			var expected = mode == "Percent" ? 100m * (bars[i].close / bars[i - 20].close - 1m) : (bars[i].close - bars[i - 20].close) / atr[i].Value;
+			IsTrue(Math.Abs(Convert.ToDecimal(actual) - expected) < 0.00000001m); values.Add(expected);
+			var window = values.TakeLast(7).ToArray(); AreEqual(window.Length, Convert.ToInt32(model.SampleCount));
+			for (var j = 0; j < window.Length; j++) IsTrue(Math.Abs(window[j] - Convert.ToDecimal(model.GetSample(j))) < 0.00000001m);
+		}
+		IsTrue(values.Count > 100); AreEqual(0, orders); AreEqual(0m, strategy.Position);
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0668_BoundedConsoleLogsEveryMessageAndIntrabarIsOptIn()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 1);
+		var strategy = await CompileContractStrategy("0668_DebugConsole"); strategy.Security = fixture.data.Primary;
+		SetParam(strategy, "MaxMessages", 3); dynamic model = strategy; var orders = 0; var logged = new List<string>();
+		strategy.OrderRegistering += _ => orders++;
+		strategy.Log += message => logged.Add(message.Message);
+		foreach (var text in new[] { "first", "second", "third", "fourth" }) model.WriteMessage(text);
+		AreEqual(3, Convert.ToInt32(model.MessageCount)); AreEqual("second", (string)model.GetMessage(0)); AreEqual("fourth", (string)model.GetMessage(2));
+		foreach (var text in new[] { "first", "second", "third", "fourth" }) IsTrue(logged.Contains(text), "The bounded history must not silently suppress output.");
+		var candle = TwentyCandle(fixture.data.Primary, fixture.bars[0]); candle.State = CandleStates.Active;
+		IsFalse(Convert.ToBoolean(model.Evaluate(candle))); SetParam(strategy, "IsIntrabarEnabled", true);
+		IsTrue(Convert.ToBoolean(model.Evaluate(candle))); candle.State = CandleStates.Finished;
+		IsTrue(Convert.ToBoolean(model.Evaluate(candle))); IsFalse(Convert.ToBoolean(model.Evaluate(candle)));
+		AreEqual(3, Convert.ToInt32(model.MessageCount)); AreEqual(0, orders); AreEqual(0m, strategy.Position);
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0660_EveryEmaRsiSignalAndNativeExitMatchesIndependentReference()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 4); var bars = fixture.bars; var prices = bars.Select(b => b.close).ToArray();
+		var fast = BatchEma(prices, 20); var slow = BatchEma(prices, 50); var rsi = BatchRsi(prices, 14);
+		var index = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i); var buys = 0; var sells = 0; var filtered = 0;
+		await VerifyBatchTargets("0660_Day_Trading_Risk_Management", fixture.data, (_, _) => { }, (s, c) =>
+		{
+			var i = index[c.OpenTime]; if (i == 0 || slow[i - 1] is null || rsi[i] is not decimal r) return (false, null);
+			var up = fast[i - 1] <= slow[i - 1] && fast[i] > slow[i]; var down = fast[i - 1] >= slow[i - 1] && fast[i] < slow[i];
+			if (up && r < 70m && s.Position <= 0m) { buys++; return (true, s.Volume); }
+			if (down && r > 30m && s.Position >= 0m) { sells++; return (true, -s.Volume); }
+			if (up || down) filtered++; return (true, null);
+		}, 1m, 2m);
+		IsTrue(buys > 0 && sells > 0 && filtered > 0);
+	}
+
+	[TestMethod, TestCategory("Shard05")]
+	[DataRow("VolumeWeighted"), DataRow("Simple")]
+	public async Task S0661_WickEntriesUseOnlyPrecedingBarsAndExitExactlyOnHoldingBar(string ma)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 2); var history = new List<(decimal wick, decimal volume)>();
+		var entry = 0; var i = 0; var entries = 0; var exits = 0;
+		await VerifyBatchTargets("0661_Daytrading_ES_Wick_Length", fixture.data, (s, _) => { SetParam(s, "MaType", ma); }, (s, c) =>
+		{
+			i++; var wick = c.HighPrice - Math.Max(c.OpenPrice, c.ClosePrice) + Math.Min(c.OpenPrice, c.ClosePrice) - c.LowPrice;
+			var window = history.TakeLast(20).ToArray(); history.Add((wick, c.TotalVolume));
+			if (window.Length < 20) return (false, null);
+			var total = window.Sum(v => v.volume);
+			var avg = ma == "VolumeWeighted" && total > 0m ? window.Sum(v => v.wick * v.volume) / total : window.Average(v => v.wick);
+			if (s.Position > 0m && i - entry >= 18) { exits++; entry = 0; return (true, 0m); }
+			if (s.Position == 0m && entry == 0 && wick > avg + 10m * s.Security.PriceStep && s.IsOnline) { entries++; entry = i; return (true, s.Volume); }
+			return (true, null);
+		});
+		IsTrue(entries > 0 && exits > 0);
+	}
+
+	[TestMethod, TestCategory("Shard02")]
+	[DataRow(false), DataRow(true)]
+	public async Task S0666_EveryScheduledPurchaseIsFlooredToQuoteBudgetAndOnlyOneEndLiquidation(bool weekday)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(5), 8); var start = fixture.bars[0].time.Date; var end = start.AddDays(5);
+		var eligible = 0; DateTime? purchased = null; var buys = 0; var exits = 0;
+		await VerifyBatchTargets("0666_DCA", fixture.data, (s, _) =>
+		{
+			SetParam(s, "EveryXCandles", 7); SetParam(s, "UseDayOfWeek", weekday); SetParam(s, "DayOfWeek", DayOfWeek.Friday);
+			SetParam(s, "StartDate", start); SetParam(s, "EndDate", end); SetParam(s, "CloseAllOnLastCandle", true);
+		}, (s, c) =>
+		{
+			if (c.OpenTime.Date < start) return (true, null);
+			if (c.OpenTime.Date >= end) { if (s.Position > 0m) { exits++; return (true, 0m); } return (true, null); }
+			if (!s.IsOnline) return (true, null);
+			var signal = weekday ? c.OpenTime.DayOfWeek == DayOfWeek.Friday && purchased != c.OpenTime.Date : ++eligible % 7 == 0;
+			if (!signal) return (true, null);
+			var quantity = Math.Floor(Math.Min(200m / c.ClosePrice, s.Security.MaxVolume.Value) / s.Security.VolumeStep.Value) * s.Security.VolumeStep.Value;
+			if (quantity < s.Security.MinVolume) return (true, null);
+			purchased = c.OpenTime.Date; buys++; return (true, s.Position + quantity);
+		});
+		IsTrue(buys > 0); AreEqual(1, exits);
+	}
+
+	[TestMethod, TestCategory("Shard01")]
+	[DataRow("Bollinger"), DataRow("Monthly"), DataRow("Combined")]
+	public async Task S0665_IndependentBandsCalendarBudgetAndExitMatchEveryOrder(string mode)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(5), 5); var bars = fixture.bars;
+		var bands = SelectedBands(bars.Select(b => b.close).ToArray(), 20); var end = bars[0].time.Date.AddDays(3);
+		var index = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i); (int year, int month)? month = null; var buys = 0; var exits = 0;
+		await VerifyBatchTargets("0665_DCA_Mean_Reversion_Bollinger_Band", fixture.data, (s, _) =>
+		{ SetParam(s, "StrategyMode", mode); SetParam(s, "CloseDate", end); }, (s, c) =>
+		{
+			if (c.OpenTime.Date >= end) { if (s.Position > 0m) { exits++; return (true, 0m); } return (true, null); }
+			var i = index[c.OpenTime]; if (i < 19 || bands[i].mean is null || !s.IsOnline) return (false, null);
+			var monthly = mode != "Bollinger" && month != (c.OpenTime.Year, c.OpenTime.Month);
+			var cross = mode != "Monthly" && bars[i - 1].close >= bands[i - 1].mean - 2m * bands[i - 1].sd && c.ClosePrice < bands[i].mean - 2m * bands[i].sd;
+			if (!monthly && !cross) return (true, null);
+			var quantity = Math.Floor(200m / c.ClosePrice / s.Security.VolumeStep.Value) * s.Security.VolumeStep.Value;
+			if (quantity < s.Security.MinVolume) return (true, null);
+			if (monthly) month = (c.OpenTime.Year, c.OpenTime.Month); buys++; return (true, s.Position + quantity);
+		});
+		IsTrue(buys > 0); AreEqual(1, exits);
+	}
+
+	[TestMethod, TestCategory("Shard02")]
+	[DataRow(false), DataRow(true)]
+	public async Task S0674_FormedDemaRsiCascadeAndUtcSessionMatchEveryCross(bool session)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars;
+		var first = BatchEma(bars.Select(b => b.close).ToArray(), 20); var second = SelectedEma(first, 20);
+		var dema = bars.Select((_, i) => first[i] is decimal a && second[i] is decimal b ? (decimal?)(2m * a - b) : null).ToArray();
+		var dense = BatchRsi(dema.Where(v => v is not null).Select(v => v.Value).ToArray(), 14); var rsi = new decimal?[bars.Length];
+		var cursor = 0; for (var i = 0; i < bars.Length; i++) if (dema[i] is not null) rsi[i] = dense[cursor++];
+		var smooth = rsi.Select((_, i) => i >= 4 && rsi.Skip(i - 4).Take(5).All(v => v is not null) ? rsi.Skip(i - 4).Take(5).Average() : null).ToArray();
+		var index = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i); var buys = 0; var sells = 0; var excluded = 0;
+		await VerifyBatchTargets("0674_Dema_RSI", fixture.data, (s, _) =>
+		{ SetParam(s, "UseSession", session); SetParam(s, "SessionStart", TimeSpan.FromHours(22)); SetParam(s, "SessionEnd", TimeSpan.FromHours(2)); }, (s, c) =>
+		{
+			var i = index[c.OpenTime]; if (i < 1 || smooth[i - 1] is null || rsi[i] is null) return (false, null);
+			var up = rsi[i - 1] <= smooth[i - 1] && rsi[i] > smooth[i]; var down = rsi[i - 1] >= smooth[i - 1] && rsi[i] < smooth[i];
+			var allowed = !session || s.CurrentTime.TimeOfDay >= TimeSpan.FromHours(22) || s.CurrentTime.TimeOfDay < TimeSpan.FromHours(2);
+			if (!allowed) { if (up || down) excluded++; return (true, null); }
+			if (up && s.Position <= 0m) { buys++; return (true, s.Volume); }
+			if (down && s.Position >= 0m) { sells++; return (true, -s.Volume); }
+			return (true, null);
+		});
+		IsTrue(buys > 0 && sells > 0); if (session) IsTrue(excluded > 0);
+	}
+	private async Task CheckRemainingStrategyContract(string key, params (string name, object value)[] expected)
+	{
+		var strategy = await CompileContractStrategy(key);
+		foreach (var (name, value) in expected)
+		{
+			IsTrue(strategy.Parameters.TryGetValue(name, out var parameter), $"{key}: missing contract parameter {name}.");
+			if (value is decimal number) AreEqual(number, Convert.ToDecimal(parameter.Value), name);
+			else if (value is string text && parameter.Value is not string) AreEqual(text, parameter.Value.ToString(), name);
+			else AreEqual(value, parameter.Value, name);
+		}
+		var clone = (Strategy)await strategy.CloneAsync(CancellationToken);
+		foreach (var (name, _) in expected) AreEqual(strategy.Parameters[name].Value?.ToString(), clone.Parameters[name].Value?.ToString(), name);
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0636_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0636_Correlation_Arrays",
+			("CandleType", TimeSpan.FromMinutes(5).TimeFrame()),
+			("LookbackPeriod", 100),
+			("PositiveWeak", 0.3m),
+			("PositiveMedium", 0.5m),
+			("PositiveStrong", 0.7m),
+			("NegativeWeak", -0.3m),
+			("NegativeMedium", -0.5m),
+			("NegativeStrong", -0.7m));
+
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0638_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0638_Covid_Statistics_Tracker",
+			("CandleType", TimeSpan.FromMinutes(5).TimeFrame()),
+			("Region", "US"),
+			("Lookback", 2));
+
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0642_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0642_Crypto_MVRV_ZScore",
+			("CandleType", TimeSpan.FromDays(1).TimeFrame()),
+			("ZScoreCalculationPeriod", 252),
+			("LongEntryThreshold", 0.382m),
+			("ShortEntryThreshold", -0.382m),
+			("TradeDirection", null));
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0644_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0644_Crypto_Volatility_Bitcoin_Correlation",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("VixFixLength", 22),
+			("EmaLength", 50));
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0652_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0652_D-BoT_Alpha_Short_SMA_and_RSI",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("SmaLength", 200),
+			("RsiLength", 14),
+			("EntryRsi", 60m),
+			("StopRsi", 80m),
+			("TakeProfitRsi", 30m),
+			("TrailPercent", 1m));
+
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0653_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0653_DBot_Alpha_RSI_Breakout",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("SmaLength", 200),
+			("RsiLength", 14),
+			("EntryRsi", 60m),
+			("StopRsi", 40m),
+			("TakeProfitRsi", 75m),
+			("TrailPercent", 1m),
+			("IsTrailingEnabled", true));
+
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0654_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0654_Daily_Bollinger_Band",
+			("CandleType", TimeSpan.FromDays(1).TimeFrame()),
+			("BollingerLength", 20),
+			("BollingerMultiplier", 2m),
+			("AtrLength", 14),
+			("AccountCapital", 100000m),
+			("RiskPercent", 1m),
+			("AtrRiskMultiplier", 2m));
+
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0655_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0655_Daily_Breakout_Daily_Shadow",
+			("CandleType", TimeSpan.FromDays(1).TimeFrame()));
+
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0656_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0656_Daily_Performance_Analysis",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("AtrLength", 10),
+			("AtrMultiplier", 3m));
+
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0657_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0657_Daily_Play_Ace_Spectrum",
+			("CandleType", TimeSpan.FromDays(1).TimeFrame()),
+			("LookbackPeriod", 20));
+
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0659_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0659_DataChart",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("DisplacementPeriod", 20),
+			("AtrLength", 14),
+			("MaxSamples", 500),
+			("Normalization", "Percent"));
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0660_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0660_Day_Trading_Risk_Management",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("FastEmaPeriod", 20),
+			("SlowEmaPeriod", 50),
+			("RsiLength", 14),
+			("RsiOverbought", 70m),
+			("RsiOversold", 30m),
+			("TakeProfitPercent", 2m),
+			("StopLossPercent", 1m));
+
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0661_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0661_Daytrading_ES_Wick_Length",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("MaLength", 20),
+			("MaType", "VolumeWeighted"),
+			("MaOffset", 10m),
+			("HoldPeriods", 18));
+
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0662_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0662_DCA_Simulation_for_CryptoCommunity",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("BaseAmount", 100m),
+			("DcaAmount", 10m),
+			("DcaEveryCandles", 30),
+			("IsDcaEnabled", true),
+			("SafetyAmount", 100m),
+			("SafetyDeviationPercent", 15m),
+			("IsSafetyEnabled", true),
+			("TakeProfitPercent", 1000m),
+			("TrailPercent", 25m),
+			("IsTrailingEnabled", true),
+			("StartDate", new DateTime(2021, 11, 1, 0, 0, 0, DateTimeKind.Utc)),
+			("EndDate", new DateTime(9999, 1, 1, 0, 0, 0, DateTimeKind.Utc)));
+
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0663_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0663_DCA_2",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("StartYear", 2021),
+			("EndYear", 9999),
+			("ExitPercent", 50m),
+			("ExitRsi", 70m),
+			("RsiLength", 14));
+
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0664_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0664_DCA_with_Hedging",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("EmaLength", 50),
+			("DcaIntervalPercent", 2m),
+			("TakeProfitPercent", 2m),
+			("InitialPositionSize", 1m));
+
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0665_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0665_DCA_Mean_Reversion_Bollinger_Band",
+			("CandleType", TimeSpan.FromMinutes(5).TimeFrame()),
+			("InvestmentAmount", 200m),
+			("OpenDate", DateTime.MinValue),
+			("CloseDate", DateTime.MaxValue),
+			("StrategyMode", "Combined"),
+			("BollingerPeriod", 20),
+			("BollingerMultiplier", 2m));
+
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0666_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0666_DCA",
+			("CandleType", TimeSpan.FromMinutes(5).TimeFrame()),
+			("CapitalToInvest", 200m),
+			("StartDate", DateTime.MinValue),
+			("EndDate", DateTime.MaxValue),
+			("CloseAllOnLastCandle", false),
+			("UseDayOfWeek", false),
+			("DayOfWeek", DayOfWeek.Wednesday),
+			("EveryXCandles", 72));
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0668_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0668_DebugConsole",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("MaxMessages", 100),
+			("IsIntrabarEnabled", false));
+
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0674_PublishedDefaultsAndCloneContract()
+		=> await CheckRemainingStrategyContract("0674_Dema_RSI",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()),
+			("MaLength", 20),
+			("RsiLength", 14),
+			("RsiSmoothingLength", 5),
+			("TakeProfitPoints", 0m),
+			("TrailStopPoints", 0m),
+			("UseSession", false),
+			("SessionStart", TimeSpan.FromHours(9)),
+			("SessionEnd", TimeSpan.FromHours(17)));
+
 
 	private static TimeFrameCandleMessage TwentyCandle(Security security,
 		(DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume) bar)
@@ -313,12 +9573,1166 @@ public abstract partial class StrategyTests
 			TotalVolume = bar.volume, State = CandleStates.Finished,
 		};
 
+	private async Task<(Security security, (DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume) bar)[]> ReadTwentyStreams(ReplayMarketData data)
+	{
+		var rows = new List<(Security security, (DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume) bar)>();
+		foreach (var security in new[] { data.Primary, data.Secondary })
+		{
+			var storage = data.Storage.GetCandleMessageStorage(security.Id.ToSecurityId(), TimeSpan.FromMinutes(1).TimeFrame());
+			for (var date = data.From; date < data.To; date = date.AddDays(1))
+				await foreach (var c in storage.LoadAsync(date).WithCancellation(CancellationToken))
+					rows.Add((security, (c.OpenTime, c.OpenPrice, c.HighPrice, c.LowPrice, c.ClosePrice, c.TotalVolume)));
+		}
+		return rows.OrderBy(v => v.bar.time).ThenBy(v => v.security.Id, StringComparer.Ordinal).ToArray();
+	}
+
+	[TestMethod, TestCategory("Shard03")]
+	[DataRow(false), DataRow(true)]
+	public async Task S0619_OnlySynchronizedSpreadZScoresTradeBothFilledLegs(bool missing)
+	{
+		var threshold = missing ? 1.5m : 2m;
+		var data = await CreateBatchPairArchive(missing); var strategy = await CompileContractStrategy("0619_Classic_Nacked_Z-Score_Arbitrage");
+		var latest = new Dictionary<string, ICandleMessage>(); var prices = new List<decimal>(); var positions = new Dictionary<string, decimal>
+		{ [data.Primary.Id] = 0m, [data.Secondary.Id] = 0m };
+		var expected = new Queue<(string id, Sides side, decimal quantity)>(); var orders = new List<Order>(); var priorTime = DateTime.MinValue;
+		var paired = 0; var incomplete = 0; var opens = 0; var closes = 0; var fills = 0;
+		await AsmInit.RunScenario(strategy, CancellationToken, data, (s, other) =>
+		{
+			s.Volume = 4m; SetParam(s, "SecondSecurity", other); SetParam(s, "LookbackPeriod", 20);
+			if (missing) SetParam(s, "ZScoreThreshold", threshold);
+			s.CandleReceived += (_, c) =>
+			{
+				if (c.State != CandleStates.Finished) return; var id = c.SecurityId.ToStringId();
+				if (latest.TryGetValue(id, out var old) && c.OpenTime <= old.OpenTime) return;
+				latest[id] = c;
+				if (!latest.TryGetValue(data.Primary.Id, out var first) || !latest.TryGetValue(data.Secondary.Id, out var second) || first.OpenTime != second.OpenTime)
+				{ incomplete++; return; }
+				if (first.OpenTime <= priorTime) return;
+				priorTime = first.OpenTime; paired++; IsTrue(expected.Count == 0);
+				prices.Add(first.ClosePrice - second.ClosePrice); if (prices.Count < 20 || !s.IsOnline || orders.Any(o => o.State is not (OrderStates.Done or OrderStates.Failed))) return;
+				var window = prices.TakeLast(20).ToArray(); var mean = window.Average();
+				var sd = (decimal)Math.Sqrt((double)window.Average(v => (v - mean) * (v - mean)));
+				var z = sd > 0m ? (window[^1] - mean) / sd : 0m; decimal? target = null;
+				var held = positions[data.Primary.Id];
+				if (held > 0m && z >= 0m || held < 0m && z <= 0m) { target = 0m; closes++; }
+				else if (held == 0m && positions[data.Secondary.Id] == 0m)
+				{ if (z > threshold) { target = -s.Volume; opens++; } else if (z < -threshold) { target = s.Volume; opens++; } }
+				if (target is not decimal t) return;
+				foreach (var leg in new[] { (data.Primary.Id, t), (data.Secondary.Id, -t) })
+				{
+					var delta = leg.Item2 - positions[leg.Id]; if (delta != 0m) expected.Enqueue((leg.Id, delta > 0m ? Sides.Buy : Sides.Sell, Math.Abs(delta)));
+				}
+			};
+			s.OrderRegistering += o =>
+			{
+				IsTrue(expected.Count > 0, "A leg order requires a complete independently qualified same-time spread.");
+				var e = expected.Dequeue(); AreEqual(e.id, o.Security.Id); AreEqual(e.side, o.Side); AreEqual(e.quantity, o.Volume); AreEqual(OrderTypes.Market, o.Type); orders.Add(o);
+			};
+			s.OwnTradeReceived += (_, t) =>
+			{
+				IsTrue(orders.Contains(t.Order)); positions[t.Order.Security.Id] += (t.Order.Side == Sides.Buy ? 1m : -1m) * t.Trade.Volume; fills++;
+			};
+		}, null, null, true, TimeSpan.FromSeconds(90));
+		AreEqual(0, expected.Count); IsTrue(opens > 0 && closes > 0 && paired > 20 && incomplete > 0 && fills >= orders.Count);
+		AreEqual(orders.Count / 2, opens + closes); AreEqual(0m, positions.Values.Sum());
+		foreach (var order in orders) { AreEqual(OrderStates.Done, order.State); AreEqual(0m, order.Balance); }
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	[DataRow(5), DataRow(14)]
+	public async Task S0620_PerSecurityRsiRatingsCloneSelectionsAndNeverCreateOrders(int length)
+	{
+		var data = await CreateBatchPairArchive(false); var rows = (await ReadTwentyStreams(data)).Take(2400).ToArray();
+		var strategy = await CompileContractStrategy("0620_Cleaner_Screeners_Library"); strategy.Security = data.Primary;
+		SetParam(strategy, "Securities", new[] { data.Primary, data.Secondary }); SetParam(strategy, "RsiLength", length);
+		var clone = (Strategy)await strategy.CloneAsync(CancellationToken);
+		AreEqual(2, clone.GetWorkingSecurities().Count()); AreEqual(2, ((Array)clone.Parameters["Securities"].Value).Length);
+		var expected = rows.GroupBy(v => v.security.Id).ToDictionary(g => g.Key, g => BatchRsi(g.Select(v => v.bar.close).ToArray(), length));
+		var cursors = new Dictionary<string, int> { [data.Primary.Id] = 0, [data.Secondary.Id] = 0 }; var ready = 0; var strong = 0; var buys = 0; var sells = 0;
+		var orderCount = 0; strategy.OrderRegistering += _ => orderCount++; dynamic model = strategy;
+		foreach (var row in rows)
+		{
+			var candle = TwentyCandle(row.security, row.bar); var i = cursors[row.security.Id]++;
+			candle.State = CandleStates.Active; IsNull((object)model.Evaluate(row.security, candle));
+			candle.State = CandleStates.Finished; object actual = model.Evaluate(row.security, candle);
+			IsNull((object)model.Evaluate(row.security, candle), "A duplicate candle must not advance RSI.");
+			if (expected[row.security.Id][i] is not decimal r) { IsNull(actual); continue; }
+			ready++; IsTrue(Math.Abs(Convert.ToDecimal(actual) - r) < 0.00000001m);
+			Sides? direction = r >= 60m ? Sides.Buy : r <= 40m ? Sides.Sell : null;
+			object signal = model.GetSignal(row.security); if (direction is null) IsNull(signal); else AreEqual(direction.Value, (Sides)signal);
+			AreEqual(r >= 70m || r <= 30m, Convert.ToBoolean(model.IsStrong(row.security)));
+			if (r >= 70m || r <= 30m) strong++; if (direction == Sides.Buy) buys++; if (direction == Sides.Sell) sells++;
+		}
+		IsTrue(ready > 100 && strong > 0 && buys > 0 && sells > 0); AreEqual(0, orderCount); AreEqual(0m, strategy.Position);
+	}
+
+	[TestMethod, TestCategory("Shard05")]
+	[DataRow(false, true), DataRow(true, false)]
+	public async Task S0621_DailyUtcReferenceFreezesManualOverridesAndPublishesOnlyRequestedLevels(bool manual, bool downside)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3);
+		var strategy = await CompileContractStrategy("0621_CME_Equity_Futures_Price_Limits"); strategy.Security = fixture.data.Primary;
+		SetParam(strategy, "OffsetHour", 12); SetParam(strategy, "ManualReference", manual ? 60000m : 0m); SetParam(strategy, "ShowLimitDownLevels", downside);
+		dynamic model = strategy; DateTime? date = null; decimal? reference = null; var ready = 0; var waiting = 0; var orders = 0;
+		strategy.OrderRegistering += _ => orders++;
+		foreach (var bar in fixture.bars)
+		{
+			if (bar.time.Date != date) { date = bar.time.Date; reference = null; }
+			if (reference is null && (manual || bar.time.Hour >= 12)) reference = manual ? 60000m : bar.close;
+			var candle = TwentyCandle(fixture.data.Primary, bar); candle.State = CandleStates.Active;
+			IsNull((object)model.Evaluate(candle)); candle.State = CandleStates.Finished; object result = model.Evaluate(candle);
+			IsNull((object)model.Evaluate(candle), "Repeated candles must not recapture the daily reference.");
+			if (reference is not decimal price) { IsNull(result); IsNull((object)model.ReferencePrice); waiting++; continue; }
+			AreEqual(price, Convert.ToDecimal(result)); AreEqual(price, Convert.ToDecimal(model.ReferencePrice));
+			AreEqual(price * 1.05m, Convert.ToDecimal(model.LimitUp5)); AreEqual(price * 0.95m, Convert.ToDecimal(model.LimitDown5));
+			if (downside)
+			{ AreEqual(price * 0.93m, Convert.ToDecimal(model.LimitDown7)); AreEqual(price * 0.87m, Convert.ToDecimal(model.LimitDown13)); AreEqual(price * 0.80m, Convert.ToDecimal(model.LimitDown20)); }
+			else { IsNull((object)model.LimitDown7); IsNull((object)model.LimitDown13); IsNull((object)model.LimitDown20); }
+			ready++;
+		}
+		IsTrue(ready > 0); if (!manual) IsTrue(waiting > 0); AreEqual(0, orders); AreEqual(0m, strategy.Position);
+	}
+
+	[TestMethod, TestCategory("Shard03")]
+	[DataRow(false), DataRow(true)]
+	public async Task S0635_SynchronizedSmoothedPriceMatrixAndUtcTimeCorrelationsNeverTrade(bool missing)
+	{
+		var data = await CreateBatchPairArchive(missing); var rows = (await ReadTwentyStreams(data)).Take(2400).ToArray();
+		var strategy = await CompileContractStrategy("0635_Correlation_Matrix_Heatmap"); strategy.Security = data.Primary;
+		SetParam(strategy, "Securities", new[] { data.Primary, data.Secondary }); SetParam(strategy, "SmoothingLength", 3); SetParam(strategy, "CorrelationLength", 10);
+		var clone = (Strategy)await strategy.CloneAsync(CancellationToken); AreEqual(2, clone.GetWorkingSecurities().Count());
+		var prices = new Dictionary<string, List<decimal>> { [data.Primary.Id] = [], [data.Secondary.Id] = [] };
+		var latest = new Dictionary<string, (DateTime time, decimal value)>(); var samples = new List<(DateTime time, decimal first, decimal second)>();
+		var last = DateTime.MinValue; var snapshots = 0; var incomplete = 0; var orders = 0; dynamic model = strategy;
+		strategy.OrderRegistering += _ => orders++;
+		foreach (var row in rows)
+		{
+			var candle = TwentyCandle(row.security, row.bar); candle.State = CandleStates.Active; IsFalse(Convert.ToBoolean(model.Evaluate(row.security, candle))); candle.State = CandleStates.Finished;
+			prices[row.security.Id].Add(row.bar.close); var own = prices[row.security.Id];
+			if (own.Count >= 3) latest[row.security.Id] = (row.bar.time, own.TakeLast(3).Average());
+			var publish = false;
+			if (latest.TryGetValue(data.Primary.Id, out var a) && latest.TryGetValue(data.Secondary.Id, out var b) && a.time == b.time && a.time > last)
+			{ last = a.time; samples.Add((last, a.value, b.value)); publish = samples.Count >= 10; }
+			else incomplete++;
+			AreEqual(publish, Convert.ToBoolean(model.Evaluate(row.security, candle)));
+			IsFalse(Convert.ToBoolean(model.Evaluate(row.security, candle)), "Duplicate inputs cannot publish twice.");
+			if (!publish) continue;
+			var window = samples.TakeLast(10).ToArray(); var x = window.Select(v => (double)v.first).ToArray(); var y = window.Select(v => (double)v.second).ToArray();
+			var time = window.Select(v => (v.time - window[0].time).TotalSeconds).ToArray();
+			Check((object)model.GetCorrelation(data.Primary, data.Secondary), StatisticsCorrelation.Pearson(x, y));
+			Check((object)model.GetCorrelation(data.Secondary, data.Primary), StatisticsCorrelation.Pearson(x, y));
+			Check((object)model.GetTimeCorrelation(data.Primary), StatisticsCorrelation.Pearson(time, x));
+			Check((object)model.GetTimeCorrelation(data.Secondary), StatisticsCorrelation.Pearson(time, y));
+			AreEqual(last, (DateTime)model.SnapshotTime); snapshots++;
+		}
+		void Check(object actual, double expected) { if (double.IsNaN(expected)) IsNull(actual); else { IsNotNull(actual); IsTrue(Math.Abs(Convert.ToDouble(actual) - expected) < 0.000000001); } }
+		IsTrue(snapshots > 100 && incomplete > 0); AreEqual(0, orders); AreEqual(0m, strategy.Position);
+	}
+
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0635_SevenSelectionsWaitForEveryLegAndRejectAnEighth()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 1);
+		var strategy = await CompileContractStrategy("0635_Correlation_Matrix_Heatmap");
+		var selected = Enumerable.Range(1, 7).Select(i => new Security { Id = $"MATRIX{i}@BNBFT" }).ToArray();
+		strategy.Security = selected[0]; SetParam(strategy, "Securities", selected); SetParam(strategy, "SmoothingLength", 1); SetParam(strategy, "CorrelationLength", 3);
+		AreEqual(7, strategy.GetWorkingSecurities().Count()); dynamic model = strategy; var count = 0; var orders = 0; strategy.OrderRegistering += _ => orders++;
+		foreach (var (bar, index) in fixture.bars.Take(12).Select((v, i) => (v, i)))
+		{
+			for (var j = 0; j < 7; j++)
+			{
+				if (index == 5 && j == 6) continue;
+				var actual = Convert.ToBoolean(model.Evaluate(selected[j], TwentyCandle(selected[j], bar)));
+				AreEqual(j == 6 && index >= 2, actual, "Every selected instrument must have the same finished timestamp.");
+				if (actual) { count++; IsTrue(Math.Abs(Convert.ToDouble(model.GetCorrelation(selected[0], selected[6])) - 1.0) < 0.000000001); }
+			}
+		}
+		AreEqual(9, count); SetParam(strategy, "Securities", selected.Append(new Security { Id = "MATRIX8@BNBFT" }).ToArray());
+		Exception failure = null; try { strategy.GetWorkingSecurities().ToArray(); } catch (InvalidOperationException e) { failure = e; }
+		IsNotNull(failure, "More than seven selections must be rejected explicitly."); AreEqual(0, orders);
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	[DataRow(20, 50), DataRow(125, 750)]
+	public async Task S0607_CciZeroCrossRequiresMacdBothTrendEmasAndAtrEnvelope(int fastLength, int slowLength)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 5); var bars = fixture.bars; var prices = bars.Select(v => v.close).ToArray();
+		var cci = TwentyCci(bars.Select(v => (v.high, v.low, v.close)).ToArray(), 20);
+		var macdFast = BatchEma(prices, 12); var macdSlow = BatchEma(prices, 26);
+		var fast = BatchEma(prices, fastLength); var slow = BatchEma(prices, slowLength);
+		var atr = BatchAtr(bars.Select(v => (v.high, v.low, v.close)).ToArray(), 14);
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i); var up = 0; var down = 0; var rejected = 0;
+		await VerifyBatchTargets("0607_CCI_MACD", fixture.data, (s, _) =>
+		{ SetParam(s, "EmaFastLength", fastLength); SetParam(s, "EmaSlowLength", slowLength); }, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (i == 0 || cci[i] is not decimal oscillator || cci[i - 1] is not decimal previous || fast[i] is not decimal f || slow[i] is not decimal l
+				|| macdFast[i] is not decimal mf || macdSlow[i] is not decimal ml || atr[i] is not decimal a) return (true, null);
+			if (previous <= 0m && oscillator > 0m && mf > ml && c.ClosePrice > f && c.ClosePrice > l && c.ClosePrice < f + 2m * a)
+			{ up++; return (true, s.Volume); }
+			if (previous >= 0m && oscillator < 0m && mf < ml && c.ClosePrice < f && c.ClosePrice < l && c.ClosePrice > f - 2m * a)
+			{ down++; return (true, -s.Volume); }
+			rejected++; return (true, null);
+		});
+		IsTrue(up > 0 && down > 0 && rejected > 0);
+	}
+
+	[TestMethod, TestCategory("Shard06")]
+	[DataRow(false), DataRow(true)]
+	public async Task S0614_ChandelierPriorStopsFlipDirectionOnlyWithEmaConfirmation(bool closeExtremums)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars;
+		var ema = BatchEma(bars.Select(v => v.close).ToArray(), 30); var atr = BatchAtr(bars.Select(v => (v.high, v.low, v.close)).ToArray(), 5);
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i);
+		decimal? longStop = null, shortStop = null; var direction = 0; var longs = 0; var shorts = 0; var filtered = 0; var tightened = 0;
+		await VerifyBatchTargets("0614_Chandelier_Exit_With_200_EMA_Filter", fixture.data, (s, _) =>
+		{
+			SetParam(s, "AtrPeriod", 5); SetParam(s, "AtrMultiplier", 1.5m); SetParam(s, "EmaLength", 30); SetParam(s, "IsCloseExtremums", closeExtremums);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime]; if (i < 4 || atr[i] is not decimal range) return (true, null);
+			var window = bars.Skip(i - 4).Take(5).ToArray();
+			var nextLong = window.Max(v => closeExtremums ? v.close : v.high) - 1.5m * range;
+			var nextShort = window.Min(v => closeExtremums ? v.close : v.low) + 1.5m * range;
+			var priorLong = longStop; var priorShort = shortStop; var priorDirection = direction;
+			if (priorLong is decimal pl && i > 0 && bars[i - 1].close > pl) { nextLong = Math.Max(nextLong, pl); tightened++; }
+			if (priorShort is decimal ps && i > 0 && bars[i - 1].close < ps) { nextShort = Math.Min(nextShort, ps); tightened++; }
+			if (priorShort is decimal upper && c.ClosePrice > upper) direction = 1;
+			else if (priorLong is decimal lower && c.ClosePrice < lower) direction = -1;
+			longStop = nextLong; shortStop = nextShort;
+			if (ema[i] is not decimal trend || direction == priorDirection || direction == 0) return (true, null);
+			if (direction > 0 && c.ClosePrice > trend) { longs++; return (true, s.Volume); }
+			if (direction < 0 && c.ClosePrice < trend) { shorts++; return (true, -s.Volume); }
+			filtered++; return (true, 0m);
+		});
+		IsTrue(longs > 0 && shorts > 0 && filtered > 0 && tightened > 0);
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	[DataRow(false, false), DataRow(true, false), DataRow(false, true), DataRow(true, true)]
+	public async Task S0599_DcaUsesTwoBudgetedSafetyFillsCooldownAndDualMonotonicTrails(bool atrSpacing, bool dates)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars; var prices = bars.Select(v => v.close).ToArray();
+		var fast = BatchEma(prices, 5); var slow = BatchEma(prices, 15); var atr = BatchAtr(bars.Select(v => (v.high, v.low, v.close)).ToArray(), 5);
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i);
+		var start = fixture.data.From.AddDays(1); NextNativeFillReference fills = null;
+		var filledPosition = 0m; var anchor = 0m; var entryAtr = 0m; var plannedAtr = 0m; var high = 0m; var stop = 0m; var locked = false;
+		var stage = 0; var plannedStage = 0; var lastIndex = -1; var lastAdd = -1;
+		var entries = 0; var firstAdds = 0; var secondAdds = 0; var stopExits = 0; var trendExits = 0; var activations = 0; var blocked = 0;
+		await VerifyBatchTargets("0599_DCA_Dual_Trailing", fixture.data, (s, _) =>
+		{
+			SetParam(s, "FastEmaPeriod", 5); SetParam(s, "SlowEmaPeriod", 15); SetParam(s, "AtrLength", 5);
+			SetParam(s, "IsDateFilterEnabled", dates); SetParam(s, "StartTime", start); SetParam(s, "IsAtrSpacing", atrSpacing);
+			SetParam(s, "AtrSo1Multiplier", 0.1m); SetParam(s, "AtrSo2Multiplier", 0.2m); SetParam(s, "So1Percent", 0.01m); SetParam(s, "So2Percent", 0.02m);
+			SetParam(s, "CooldownBars", 2); SetParam(s, "TrailingStopPercent", 0.3m); SetParam(s, "LockInTriggerPercent", 0.03m); SetParam(s, "LockInTrailPercent", 0.01m);
+			fills = new(s); s.OwnTradeReceived += (_, _) =>
+			{
+				if (filledPosition == 0m && s.Position > 0m)
+				{ anchor = high = fills.AveragePrice; entryAtr = plannedAtr; stop = anchor * 0.997m; stage = 0; locked = false; lastAdd = lastIndex; }
+				else if (s.Position > filledPosition)
+				{
+					IsTrue(lastIndex - lastAdd >= 2, "Actual additions must respect the completed-bar cooldown.");
+					AreEqual(stage + 1, plannedStage); stage = plannedStage; if (stage == 1) firstAdds++; else if (stage == 2) secondAdds++; else Fail("More than two safety orders.");
+					lastAdd = lastIndex;
+				}
+				filledPosition = s.Position;
+			};
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime]; lastIndex = i;
+			if (i == 0 || fast[i] is not decimal f || slow[i] is not decimal l || fast[i - 1] is not decimal pf || slow[i - 1] is not decimal pl || atr[i] is not decimal a) return (true, null);
+			decimal Quantity(decimal budget) => Math.Floor(budget / c.ClosePrice / s.Security.VolumeStep.Value) * s.Security.VolumeStep.Value;
+			if (s.Position > 0m)
+			{
+				if (c.ClosePrice <= stop) { stopExits++; return (true, 0m); }
+				if (pf >= pl && f < l) { trendExits++; return (true, 0m); }
+				high = Math.Max(high, c.ClosePrice);
+				if (!locked && c.ClosePrice >= fills.AveragePrice * 1.0003m) { locked = true; activations++; }
+				stop = Math.Max(stop, high * 0.997m); if (locked) stop = Math.Max(stop, high * 0.9999m);
+				if (stage >= 2 || i - lastAdd < 2) return (true, null);
+				var distance = atrSpacing ? entryAtr * (stage == 0 ? 0.1m : 0.2m) : anchor * (stage == 0 ? 0.0001m : 0.0002m);
+				if (c.ClosePrice <= anchor - distance)
+				{ plannedStage = stage + 1; return (true, s.Position + Quantity(stage == 0 ? 1000m : 2000m)); }
+				return (true, null);
+			}
+			if (dates && c.OpenTime < start) { blocked++; return (true, null); }
+			if (pf <= pl && f > l) { entries++; plannedAtr = a; plannedStage = 0; return (true, Quantity(1000m)); }
+			return (true, null);
+		});
+		IsTrue(entries > 0 && firstAdds > 0 && secondAdds > 0 && stopExits > 0 && trendExits > 0 && activations > 0);
+		if (dates) IsTrue(blocked > 0);
+		TestContext.WriteLine($"0599 ATR={atrSpacing}, dates={dates}: entries={entries}, SO1={firstAdds}, SO2={secondAdds}, stops={stopExits}, trend exits={trendExits}, locks={activations}");
+	}
+
+	[TestMethod, TestCategory("Shard02")]
+	[DataRow(14), DataRow(20)]
+	public async Task S0634_CorrelationPhaseAndStableMarketStateChooseRealExposure(int length)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars;
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i);
+		double? previous = null; var longs = 0; var shorts = 0; var cycles = 0; var constrained = 0;
+		await VerifyBatchTargets("0634_Correlation_Cycle", fixture.data, (s, _) => SetParam(s, "Period", length), (s, c) =>
+		{
+			var i = indices[c.OpenTime]; if (i < length - 1) return (true, null);
+			var x = bars.Skip(i - length + 1).Take(length).Reverse().Select(v => (double)v.close).ToArray();
+			var cosine = Enumerable.Range(0, length).Select(j => Math.Cos(2 * Math.PI * j / length)).ToArray();
+			var sine = Enumerable.Range(0, length).Select(j => -Math.Sin(2 * Math.PI * j / length)).ToArray();
+			var real = StatisticsCorrelation.Pearson(x, cosine); var imaginary = StatisticsCorrelation.Pearson(x, sine);
+			if (double.IsNaN(real) || double.IsNaN(imaginary)) { previous = null; return (true, null); }
+			var angle = Math.Atan2(-imaginary, real) * 180 / Math.PI; var prior = previous;
+			if (prior is double p && angle < p && p - angle < 270) { angle = p; constrained++; }
+			previous = angle;
+			if (prior is not double old) return (true, null);
+			if (Math.Abs(angle - old) < 9 && angle > 0) { longs++; return (true, s.Volume); }
+			if (Math.Abs(angle - old) < 9 && angle < 0) { shorts++; return (true, -s.Volume); }
+			cycles++; return (true, 0m);
+		});
+		IsTrue(longs > 0 && shorts > 0 && cycles > 0 && constrained > 0);
+	}
+
+	[TestMethod, TestCategory("Shard05")]
+	[DataRow(0), DataRow(1), DataRow(-1)]
+	public async Task S0597_RsiBreakoutsHonorDirectionAndFilledEntryRewardRisk(int direction)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars;
+		var bands = SelectedBands(bars.Select(v => v.close).ToArray(), 10); var rsi = BatchRsi(bars.Select(v => v.close).ToArray(), 5);
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i);
+		NextNativeFillReference fills = null; var filledPosition = 0m; var stop = 0m; var take = 0m;
+		var longs = 0; var shorts = 0; var stops = 0; var profits = 0; var rejected = 0;
+		await VerifyBatchTargets("0597_Bollinger_Breakout_Direction", fixture.data, (s, _) =>
+		{
+			SubscribeReplayQuotes(s);
+			SetParam(s, "BollingerLength", 10); SetParam(s, "BollingerMultiplier", 1m); SetParam(s, "RsiLength", 5);
+			SetParam(s, "StopLossPercent", 0.01m); SetParam(s, "RewardRiskRatio", 2m);
+			if (direction != 0) SetParam(s, "TradeDirection", direction > 0 ? Sides.Buy : Sides.Sell);
+			fills = new(s); s.OwnTradeReceived += (_, _) =>
+			{
+				if (Math.Abs(s.Position) > Math.Abs(filledPosition))
+				{
+					var entry = fills.AveragePrice; var side = Math.Sign(s.Position);
+					stop = entry - side * entry * 0.0001m; take = entry + side * entry * 0.0002m;
+				}
+				filledPosition = s.Position;
+			};
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime]; if (bands[i].mean is not decimal mean || bands[i].sd is not decimal sd || rsi[i] is not decimal r) return (true, null);
+			if (s.Position != 0m)
+			{
+				if (s.Position > 0m ? c.LowPrice <= stop : c.HighPrice >= stop) { stops++; return (true, 0m); }
+				if (s.Position > 0m ? c.HighPrice >= take : c.LowPrice <= take) { profits++; return (true, 0m); }
+				return (true, null);
+			}
+			if (c.ClosePrice > mean + sd && r > 50m && direction >= 0) { longs++; return (true, s.Volume); }
+			if (c.ClosePrice < mean - sd && r < 50m && direction <= 0) { shorts++; return (true, -s.Volume); }
+			rejected++; return (true, null);
+		});
+		IsTrue(stops > 0 && profits > 0 && rejected > 0);
+		if (direction >= 0) IsTrue(longs > 0); else AreEqual(0, longs);
+		if (direction <= 0) IsTrue(shorts > 0); else AreEqual(0, shorts);
+	}
+
+	[TestMethod, TestCategory("Shard06")]
+	[DataRow(false, false), DataRow(true, false), DataRow(false, true), DataRow(true, true)]
+	public async Task S0606_CciExtremeCrossesHonorFiltersAndAtrOrPercentRisk(bool emaFilter, bool rsiFilter)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 5); var bars = fixture.bars; var atrRisk = emaFilter;
+		var cci = TwentyCci(bars.Select(v => (v.high, v.low, v.close)).ToArray(), 5);
+		var ema = BatchEma(bars.Select(v => v.close).ToArray(), 20); var rsi = BatchRsi(bars.Select(v => v.close).ToArray(), 5);
+		var atr = BatchAtr(bars.Select(v => (v.high, v.low, v.close)).ToArray(), 5);
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i);
+		NextNativeFillReference fills = null; var filledPosition = 0m; var planned = 0m; var stop = 0m; var take = 0m;
+		var longs = 0; var shorts = 0; var protectedExits = 0; var oscillatorExits = 0; var filtered = 0;
+		await VerifyBatchTargets("0606_CCI_EMA_ATR_TP_SL", fixture.data, (s, _) =>
+		{
+			SubscribeReplayQuotes(s);
+			SetParam(s, "CciLength", 5); SetParam(s, "IsEmaFilterEnabled", emaFilter); SetParam(s, "EmaLength", 20);
+			SetParam(s, "IsRsiFilterEnabled", rsiFilter); SetParam(s, "RsiLength", 5); SetParam(s, "RsiOversold", 45m); SetParam(s, "RsiOverbought", 55m);
+			SetParam(s, "IsAtrRisk", atrRisk); SetParam(s, "AtrLength", 5); SetParam(s, "AtrMultiplier", 1.5m);
+			SetParam(s, "StopLossPercent", 0.03m); SetParam(s, "RewardRiskRatio", 2m);
+			fills = new(s); s.OwnTradeReceived += (_, _) =>
+			{
+				if (Math.Abs(s.Position) > Math.Abs(filledPosition))
+				{
+					var entry = fills.AveragePrice; var distance = atrRisk ? planned : entry * 0.0003m;
+					stop = entry - Math.Sign(s.Position) * distance; take = entry + Math.Sign(s.Position) * distance * 2m;
+				}
+				filledPosition = s.Position;
+			};
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (i == 0 || cci[i] is not decimal value || cci[i - 1] is not decimal previous || atr[i] is not decimal range
+				|| emaFilter && ema[i] is null || rsiFilter && rsi[i] is null) return (true, null);
+			if (s.Position != 0m)
+			{
+				if ((s.Position > 0m ? c.LowPrice <= stop || c.HighPrice >= take : c.HighPrice >= stop || c.LowPrice <= take))
+				{ protectedExits++; return (true, 0m); }
+				if (s.Position > 0m ? previous <= 100m && value > 100m : previous >= -100m && value < -100m)
+				{ oscillatorExits++; return (true, 0m); }
+				return (true, null);
+			}
+			if (previous <= -100m && value > -100m)
+			{
+				if ((!emaFilter || c.ClosePrice > ema[i]) && (!rsiFilter || rsi[i] < 45m)) { planned = range * 1.5m; longs++; return (true, s.Volume); }
+				filtered++;
+			}
+			if (previous >= 100m && value < 100m)
+			{
+				if ((!emaFilter || c.ClosePrice < ema[i]) && (!rsiFilter || rsi[i] > 55m)) { planned = range * 1.5m; shorts++; return (true, -s.Volume); }
+				filtered++;
+			}
+			return (true, null);
+		});
+		IsTrue(longs > 0 && shorts > 0 && protectedExits > 0 && oscillatorExits > 0);
+		if (emaFilter || rsiFilter) IsTrue(filtered > 0);
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	[DataRow(0, false), DataRow(1, false), DataRow(-1, true)]
+	public async Task S0623_QualifiedColorChangesHonorSessionsDirectionAndPipRisk(int direction, bool wrap)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars;
+		var start = TimeSpan.FromHours(wrap ? 20 : 8); var end = TimeSpan.FromHours(wrap ? 4 : 16);
+		NextNativeFillReference fills = null; var filledPosition = 0m; var stop = 0m; var take = 0m;
+		var previousColor = 0; var longs = 0; var shorts = 0; var stops = 0; var profits = 0; var tiny = 0; var outside = 0;
+		await VerifyBatchTargets("0623_Color_Code_Overlay", fixture.data, (s, _) =>
+		{
+			SubscribeReplayQuotes(s);
+			SetParam(s, "StartTime", start); SetParam(s, "EndTime", end); SetParam(s, "StopLossPips", 100m); SetParam(s, "TakeProfitPips", 200m);
+			if (direction != 0) SetParam(s, "TradeDirection", direction > 0 ? Sides.Buy : Sides.Sell);
+			fills = new(s); s.OwnTradeReceived += (_, _) =>
+			{
+				if (Math.Abs(s.Position) > Math.Abs(filledPosition) || Math.Sign(s.Position) != Math.Sign(filledPosition) && s.Position != 0m)
+				{
+					stop = fills.AveragePrice - Math.Sign(s.Position) * 100m * s.Security.PriceStep.Value;
+					take = fills.AveragePrice + Math.Sign(s.Position) * 200m * s.Security.PriceStep.Value;
+				}
+				filledPosition = s.Position;
+			};
+		}, (s, c) =>
+		{
+			var span = c.HighPrice - c.LowPrice; var prior = previousColor;
+			var color = span > 0m && Math.Abs(c.ClosePrice - c.OpenPrice) > span * 0.01m ? Math.Sign(c.ClosePrice - c.OpenPrice) : previousColor;
+			previousColor = color; if (span == 0m || Math.Abs(c.ClosePrice - c.OpenPrice) <= span * 0.01m) tiny++;
+			if (s.Position != 0m)
+			{
+				if (s.Position > 0m ? c.LowPrice <= stop : c.HighPrice >= stop) { stops++; return (true, 0m); }
+				if (s.Position > 0m ? c.HighPrice >= take : c.LowPrice <= take) { profits++; return (true, 0m); }
+			}
+			var time = c.OpenTime.TimeOfDay;
+			if (!(wrap ? time >= start || time < end : time >= start && time < end)) { outside++; return (true, null); }
+			if (prior == -1 && color == 1) { if (direction >= 0) longs++; return (true, direction >= 0 ? s.Volume : 0m); }
+			if (prior == 1 && color == -1) { if (direction <= 0) shorts++; return (true, direction <= 0 ? -s.Volume : 0m); }
+			return (true, null);
+		});
+		IsTrue(stops > 0 && profits > 0 && tiny > 0 && outside > 0);
+		if (direction >= 0) IsTrue(longs > 0); else AreEqual(0, longs);
+		if (direction <= 0) IsTrue(shorts > 0); else AreEqual(0, shorts);
+	}
+
+	[TestMethod, TestCategory("Shard06")]
+	[DataRow(false, 1.0), DataRow(true, 2.0)]
+	public async Task S0622_HeikinAshiModesUseSwingStopsAndFilledEntryRisk(bool rsiMode, double reward)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars;
+		var ha = bars.Select(v => (v.open + v.high + v.low + v.close) / 4m).ToArray();
+		var rsi = BatchRsi(ha, 5); var source = rsiMode ? rsi : ha.Select(v => (decimal?)v).ToArray();
+		var fast = SelectedEma(source, 3);
+		var slow = rsiMode ? SelectedEma(source, 7) : Enumerable.Range(0, bars.Length).Select(i => i < 6 ? (decimal?)null
+			: ha.Skip(i - 6).Take(7).Select((v, j) => v * (j + 1)).Sum() / 28m).ToArray();
+		var volume = SelectedBands(bars.Select(v => v.volume).ToArray(), 5);
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i);
+		NextNativeFillReference fills = null; var filledPosition = 0m; var stop = 0m; var take = 0m; var planned = 0m;
+		var longs = 0; var shorts = 0; var stops = 0; var profits = 0; var lowVolume = 0;
+		await VerifyBatchTargets("0622_Cnagda_Fixed_Swing", fixture.data, (s, _) =>
+		{
+			SetParam(s, "IsRsiMode", rsiMode); SetParam(s, "SwingLookback", 5); SetParam(s, "RiskReward", (decimal)reward);
+			SetParam(s, "RsiLength", 5); SetParam(s, "FastLength", 3); SetParam(s, "SlowLength", 7); SetParam(s, "VolumeLength", 5);
+			fills = new(s); s.OwnTradeReceived += (_, _) =>
+			{
+				if (Math.Abs(s.Position) > Math.Abs(filledPosition))
+				{
+					stop = planned; take = fills.AveragePrice + Math.Sign(s.Position) * Math.Max(0m, Math.Sign(s.Position) * (fills.AveragePrice - stop)) * (decimal)reward;
+				}
+				filledPosition = s.Position;
+			};
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (i == 0 || i < 4 || fast[i] is not decimal f || slow[i] is not decimal l || fast[i - 1] is not decimal pf || slow[i - 1] is not decimal pl
+				|| rsiMode && volume[i].mean is null) return (true, null);
+			if (s.Position != 0m)
+			{
+				if (s.Position > 0m ? c.LowPrice <= stop : c.HighPrice >= stop) { stops++; return (true, 0m); }
+				if (s.Position > 0m ? c.HighPrice >= take : c.LowPrice <= take) { profits++; return (true, 0m); }
+				return (true, null);
+			}
+			if (rsiMode && c.TotalVolume <= volume[i].mean) { lowVolume++; return (true, null); }
+			var window = bars.Skip(i - 4).Take(5).ToArray();
+			if (pf <= pl && f > l) { planned = window.Min(v => v.low); longs++; return (true, s.Volume); }
+			if (pf >= pl && f < l) { planned = window.Max(v => v.high); shorts++; return (true, -s.Volume); }
+			return (true, null);
+		});
+		IsTrue(longs > 0 && shorts > 0 && stops > 0 && profits > 0); if (rsiMode) IsTrue(lowVolume > 0);
+	}
+
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0627_CciZeroSurvivesTypicalPriceDivisionRounding()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 2); var bars = fixture.bars;
+		var index = Array.FindIndex(bars, b => b.time == new DateTime(2024, 3, 2, 16, 25, 0, DateTimeKind.Utc));
+		IsTrue(index >= 4);
+		var sums = bars.Skip(index - 4).Take(5).Select(v => v.high + v.low + v.close).ToArray();
+		AreEqual(sums.Average(), sums[^1], "The archived last typical price is mathematically equal to its window mean.");
+		var reference = TwentyCci(bars.Select(v => (v.high, v.low, v.close)).ToArray(), 5);
+		AreEqual(0m, reference[index].Value, "A representational remainder cannot turn neutral CCI into a bearish signal.");
+		var sdk = new CommodityChannelIndex { Length = 5 }; decimal? actual = null;
+		foreach (var b in bars.Take(index + 1))
+		{
+			var value = sdk.Process(new CandleIndicatorValue(sdk, new TimeFrameCandleMessage
+			{ SecurityId = fixture.data.Primary.Id.ToSecurityId(), TypedArg = TimeSpan.FromMinutes(1), OpenTime = b.time,
+				OpenPrice = b.open, HighPrice = b.high, LowPrice = b.low, ClosePrice = b.close, TotalVolume = b.volume, State = CandleStates.Finished }));
+			actual = value.IsEmpty ? null : value.GetValue<decimal>();
+		}
+		AreEqual(0m, actual.Value);
+	}
+
+	private static decimal?[] TwentyCci(IReadOnlyList<(decimal high, decimal low, decimal close)> bars, int length)
+	{
+		// The common division by three cancels from both CCI numerator and deviation.
+		var prices = bars.Select(v => v.high + v.low + v.close).ToArray(); var result = new decimal?[bars.Count];
+		for (var i = length - 1; i < bars.Count; i++)
+		{
+			var window = prices.Skip(i - length + 1).Take(length).ToArray(); var mean = window.Average();
+			var deviation = window.Average(v => Math.Abs(v - mean));
+			if (deviation > 0m) result[i] = (prices[i] - mean) / (0.015m * deviation);
+		}
+		return result;
+	}
+
+	[TestMethod, TestCategory("Shard02")]
+	[DataRow(20, 2.0), DataRow(10, 1.0)]
+	public async Task S0594_PriceCrossesMovingPopulationBandsAndFullyReverses(int length, double multiplier)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars;
+		var bands = SelectedBands(bars.Select(v => v.close).ToArray(), length);
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i); var up = 0; var down = 0; var quiet = 0;
+		await VerifyBatchTargets("0594_Bollinger_Bands_SMA_20_2", fixture.data, (s, _) =>
+		{ SetParam(s, "BollingerLength", length); SetParam(s, "BollingerMultiplier", (decimal)multiplier); }, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (i == 0 || bands[i].mean is not decimal m || bands[i].sd is not decimal d
+				|| bands[i - 1].mean is not decimal pm || bands[i - 1].sd is not decimal pd) return (true, null);
+			if (bars[i - 1].close <= pm - (decimal)multiplier * pd && c.ClosePrice > m - (decimal)multiplier * d)
+			{ up++; return (true, s.Volume); }
+			if (bars[i - 1].close >= pm + (decimal)multiplier * pd && c.ClosePrice < m + (decimal)multiplier * d)
+			{ down++; return (true, -s.Volume); }
+			quiet++; return (true, null);
+		});
+		IsTrue(up > 0 && down > 0 && quiet > 0);
+	}
+
+	[TestMethod, TestCategory("Shard00")]
+	[DataRow(false), DataRow(true)]
+	public async Task S0600_Hl2EmaCrossesHonorLongOnlyAndUtcStartYear(bool longOnly)
+	{
+		var original = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3);
+		var from = new DateTime(2023, 12, 31, 0, 0, 0, DateTimeKind.Utc);
+		var bars = original.bars.Select((b, i) => (time: from.AddMinutes(i), b.open, b.high, b.low, b.close, b.volume)).ToArray();
+		var data = CreateContractMarket(from, from.AddDays(3), false); await SaveContractCandles(data, TimeSpan.FromMinutes(1), bars);
+		var fast = BatchEma(bars.Select(v => (v.high + v.low) / 2m).ToArray(), 5);
+		var slow = BatchEma(bars.Select(v => (v.high + v.low) / 2m).ToArray(), 15);
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i); var up = 0; var down = 0; var blocked = 0;
+		await VerifyBatchTargets("0600_CANX_MA_Crossover", data, (s, _) =>
+		{ SetParam(s, "FastEmaPeriod", 5); SetParam(s, "Multiplier", 3); SetParam(s, "IsLongOnly", longOnly); SetParam(s, "StartYear", 2024); }, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (i == 0 || fast[i] is not decimal f || slow[i] is not decimal l || fast[i - 1] is not decimal pf || slow[i - 1] is not decimal pl) return (true, null);
+			if (c.OpenTime.Year < 2024) { blocked++; return (true, null); }
+			if (pf <= pl && f > l) { up++; return (true, s.Volume); }
+			if (pf >= pl && f < l) { down++; return (true, longOnly ? 0m : -s.Volume); }
+			return (true, null);
+		});
+		IsTrue(up > 0 && down > 0 && blocked > 0);
+	}
+
+	[TestMethod, TestCategory("Shard00")]
+	[DataRow(5), DataRow(14)]
+	public async Task S0608_CloseCrossesItsSmaAndReachesFullOppositeExposure(int length)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 2); var bars = fixture.bars;
+		var average = SelectedBands(bars.Select(v => v.close).ToArray(), length);
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i); var up = 0; var down = 0;
+		await VerifyBatchTargets("0608_CE_XAU_USDT", fixture.data, (s, _) =>
+		{
+			SubscribeReplayQuotes(s);
+			SetParam(s, "SmaPeriod", length);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime]; if (i == 0 || average[i].mean is not decimal m || average[i - 1].mean is not decimal p) return (true, null);
+			if (bars[i - 1].close <= p && c.ClosePrice > m) { up++; return (true, s.Volume); }
+			if (bars[i - 1].close >= p && c.ClosePrice < m) { down++; return (true, -s.Volume); }
+			return (true, null);
+		});
+		IsTrue(up > 0 && down > 0);
+	}
+
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0617_OnlyHigherHighHigherLowAndLowerHighLowerLowChooseExposure()
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 2); var bars = fixture.bars;
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i); var up = 0; var down = 0; var mixed = 0;
+		await VerifyBatchTargets("0617_ChartPatterns", fixture.data, (_, _) => { }, (s, c) =>
+		{
+			var i = indices[c.OpenTime]; if (i == 0) return (true, null); var previous = bars[i - 1];
+			if (c.HighPrice > previous.high && c.LowPrice > previous.low) { up++; return (true, s.Volume); }
+			if (c.HighPrice < previous.high && c.LowPrice < previous.low) { down++; return (true, -s.Volume); }
+			mixed++; return (true, null);
+		});
+		IsTrue(up > 0 && down > 0 && mixed > 0);
+	}
+
+	[TestMethod, TestCategory("Shard00")]
+	[DataRow(5), DataRow(14)]
+	public async Task S0624_RsiCenterCrossesTradeAndRgbGradientHasExactEndpoints(int length)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 2); var bars = fixture.bars;
+		var rsi = BatchRsi(bars.Select(v => v.close).ToArray(), length);
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i); var up = 0; var down = 0;
+		var strategy = await VerifyBatchTargets("0624_Color_Gradient_Framework", fixture.data, (s, _) => SetParam(s, "RsiLength", length), (s, c) =>
+		{
+			var i = indices[c.OpenTime]; if (i == 0 || rsi[i] is not decimal r || rsi[i - 1] is not decimal p) return (true, null);
+			if (p <= 50m && r > 50m) { up++; return (true, s.Volume); }
+			if (p >= 50m && r < 50m) { down++; return (true, -s.Volume); }
+			return (true, null);
+		});
+		dynamic model = strategy;
+		AreEqual(0xFFFF0000u, Convert.ToUInt32(model.CalculateGradient(0m)));
+		AreEqual(0xFF807F00u, Convert.ToUInt32(model.CalculateGradient(50m)));
+		AreEqual(0xFF00FF00u, Convert.ToUInt32(model.CalculateGradient(100m)));
+		IsTrue(up > 0 && down > 0);
+	}
+
+	[TestMethod, TestCategory("Shard03")]
+	[DataRow(5), DataRow(20)]
+	public async Task S0627_EmaTwoTwentyAndCciMustAgreeOtherwiseClose(int cciLength)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 2); var bars = fixture.bars;
+		var fast = BatchEma(bars.Select(v => v.close).ToArray(), 2); var slow = BatchEma(bars.Select(v => v.close).ToArray(), 20);
+		var cci = TwentyCci(bars.Select(v => (v.high, v.low, v.close)).ToArray(), cciLength);
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i); var up = 0; var down = 0; var neutral = 0;
+		await VerifyBatchTargets("0627_Combo_2_20_EMA_CCI", fixture.data, (s, _) =>
+		{
+			SubscribeReplayQuotes(s);
+			SetParam(s, "CciLength", cciLength);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime]; if (fast[i] is not decimal f || slow[i] is not decimal l || cci[i] is not decimal oscillator) return (true, null);
+			if (f > l && oscillator > 0m) { up++; return (true, s.Volume); }
+			if (f < l && oscillator < 0m) { down++; return (true, -s.Volume); }
+			neutral++; return (true, 0m);
+		});
+		IsTrue(up > 0 && down > 0 && neutral > 0);
+	}
+
+	[TestMethod, TestCategory("Shard05")]
+	[DataRow(false), DataRow(true)]
+	public async Task S0629_WilliamsZonesHonorOptionalSmaAndCloseOutsideTheirZone(bool sma)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars;
+		var average = SelectedBands(bars.Select(v => v.close).ToArray(), 20);
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i); var up = 0; var down = 0; var closes = 0; var filtered = 0;
+		await VerifyBatchTargets("0629_Commitment_of_Trader_R", fixture.data, (s, _) =>
+		{
+			SubscribeReplayQuotes(s);
+			SetParam(s, "CandleType", TimeSpan.FromMinutes(1).TimeFrame()); SetParam(s, "WilliamsPeriod", 10); SetParam(s, "SmaLength", 20);
+			SetParam(s, "SmaEnabled", sma);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime]; if (i < 9 || sma && average[i].mean is null) return (true, null);
+			var window = bars.Skip(i - 9).Take(10).ToArray(); var high = window.Max(v => v.high); var low = window.Min(v => v.low);
+			if (high == low) return (true, null); var r = -100m * (high - c.ClosePrice) / (high - low);
+			if (s.Position > 0m && r < -10m || s.Position < 0m && r > -90m) { closes++; return (true, 0m); }
+			if (r > -10m) { if (!sma || c.ClosePrice > average[i].mean) { up++; return (true, s.Volume); } filtered++; }
+			if (r < -90m) { if (!sma || c.ClosePrice < average[i].mean) { down++; return (true, -s.Volume); } filtered++; }
+			return (true, null);
+		});
+		IsTrue(up > 0 && down > 0 && closes > 0); if (sma) IsTrue(filtered > 0);
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	[DataRow(false), DataRow(true)]
+	public async Task S0631_ConsecutiveBelowAverageBuysAndOnlyPreviousHighBreakCloses(bool ema)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 2); var bars = fixture.bars;
+		var values = bars.Select(v => v.close).ToArray();
+		var average = ema ? BatchEma(values, 10) : SelectedBands(values, 10).Select(v => v.mean).ToArray();
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i); var below = 0; var entries = 0; var exits = 0; var reset = 0;
+		await VerifyBatchTargets("0631_Consecutive_Bars_Above_Below_EMA_Buy_The_Dip", fixture.data, (s, _) =>
+		{
+			SubscribeReplayQuotes(s);
+			SetParam(s, "AverageLength", 10); SetParam(s, "ConsecutiveBars", 3); SetParam(s, "IsEma", ema); }, (s, c) =>
+		{
+			var i = indices[c.OpenTime]; if (average[i] is not decimal mean) return (true, null);
+			if (c.ClosePrice < mean) below++; else { below = 0; reset++; }
+			if (s.Position > 0m && i > 0 && c.ClosePrice > bars[i - 1].high) { exits++; return (true, 0m); }
+			if (s.Position == 0m && below >= 3) { entries++; return (true, s.Volume); }
+			return (true, null);
+		});
+		IsTrue(entries > 0 && exits > 0 && reset > 0);
+	}
+
+	private async Task CheckTwentyContract(string key, params (string name, object value)[] expected)
+	{
+		var strategy = await CompileContractStrategy(key);
+		foreach (var (name, value) in expected)
+		{
+			IsTrue(strategy.Parameters.TryGetValue(name, out var parameter), $"{key}: missing contract parameter {name}.");
+			if (value is decimal number) AreEqual(number, Convert.ToDecimal(parameter.Value), name);
+			else AreEqual(value, parameter.Value, name);
+		}
+		if (key != "0599_DCA_Dual_Trailing" && key != "0600_CANX_MA_Crossover")
+			IsFalse(strategy.Parameters.ContainsKey("FastEmaPeriod"), "An unrelated EMA crossover cannot implement this strategy.");
+	}
+
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0594_BbCrossDeclaredContract()
+	{
+		await CheckTwentyContract("0594_Bollinger_Bands_SMA_20_2",
+			("BollingerLength", 20),
+			("BollingerMultiplier", 2m),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0597_BbBreakDeclaredContract()
+	{
+		await CheckTwentyContract("0597_Bollinger_Breakout_Direction",
+			("BollingerLength", 20),
+			("BollingerMultiplier", 2m),
+			("RsiLength", 14),
+			("RsiMidline", 50m),
+			("StopLossPercent", 1m),
+			("RewardRiskRatio", 2m),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0599_DcaDeclaredContract()
+	{
+		await CheckTwentyContract("0599_DCA_Dual_Trailing",
+			("FastEmaPeriod", 12),
+			("SlowEmaPeriod", 26),
+			("IsDateFilterEnabled", false),
+			("StartTime", new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc)),
+			("IsAtrSpacing", true),
+			("AtrLength", 14),
+			("AtrSo1Multiplier", 1m),
+			("AtrSo2Multiplier", 2m),
+			("So1Percent", 1m),
+			("So2Percent", 2m),
+			("CooldownBars", 1),
+			("BaseOrderUsd", 1000m),
+			("SafetyOrder1Usd", 1000m),
+			("SafetyOrder2Usd", 2000m),
+			("TrailingStopPercent", 2m),
+			("LockInTriggerPercent", 1m),
+			("LockInTrailPercent", 0.5m),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0600_CanxDeclaredContract()
+	{
+		await CheckTwentyContract("0600_CANX_MA_Crossover",
+			("FastEmaPeriod", 12),
+			("Multiplier", 3),
+			("IsLongOnly", true),
+			("StartYear", 2000),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0606_CciRiskDeclaredContract()
+	{
+		await CheckTwentyContract("0606_CCI_EMA_ATR_TP_SL",
+			("CciLength", 20),
+			("Oversold", -100m),
+			("Overbought", 100m),
+			("IsEmaFilterEnabled", true),
+			("EmaLength", 200),
+			("IsRsiFilterEnabled", false),
+			("RsiLength", 14),
+			("RsiOversold", 30m),
+			("RsiOverbought", 70m),
+			("IsAtrRisk", true),
+			("AtrLength", 14),
+			("AtrMultiplier", 1.5m),
+			("StopLossPercent", 1m),
+			("RewardRiskRatio", 2m),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0607_CciMacdDeclaredContract()
+	{
+		await CheckTwentyContract("0607_CCI_MACD",
+			("CciLength", 20),
+			("MacdFast", 12),
+			("MacdSlow", 26),
+			("EmaFastLength", 125),
+			("EmaSlowLength", 750),
+			("AtrLength", 14),
+			("AtrMultiplier", 2m),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0608_SmaCrossDeclaredContract()
+	{
+		await CheckTwentyContract("0608_CE_XAU_USDT",
+			("SmaPeriod", 14),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0614_ChandelierDeclaredContract()
+	{
+		await CheckTwentyContract("0614_Chandelier_Exit_With_200_EMA_Filter",
+			("AtrPeriod", 22),
+			("AtrMultiplier", 3m),
+			("IsCloseExtremums", true),
+			("EmaLength", 200),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0617_PatternsDeclaredContract()
+	{
+		await CheckTwentyContract("0617_ChartPatterns",
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0619_PairsDeclaredContract()
+	{
+		await CheckTwentyContract("0619_Classic_Nacked_Z-Score_Arbitrage",
+			("LookbackPeriod", 20),
+			("ZScoreThreshold", 2m),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0620_ScreenerDeclaredContract()
+	{
+		await CheckTwentyContract("0620_Cleaner_Screeners_Library",
+			("RsiLength", 14),
+			("StrongThreshold", 70m),
+			("WeakThreshold", 60m),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0621_LimitsDeclaredContract()
+	{
+		await CheckTwentyContract("0621_CME_Equity_Futures_Price_Limits",
+			("ManualReference", 0m),
+			("ShowLimitDownLevels", true),
+			("OffsetHour", 0),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0622_HaSwingDeclaredContract()
+	{
+		await CheckTwentyContract("0622_Cnagda_Fixed_Swing",
+			("IsRsiMode", true),
+			("SwingLookback", 10),
+			("RiskReward", 2m),
+			("RsiLength", 14),
+			("FastLength", 5),
+			("SlowLength", 20),
+			("VolumeLength", 20),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0623_ColorDeclaredContract()
+	{
+		await CheckTwentyContract("0623_Color_Code_Overlay",
+			("StartTime", TimeSpan.Zero),
+			("EndTime", TimeSpan.FromDays(1)),
+			("StopLossPips", 100m),
+			("TakeProfitPips", 200m),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0624_GradientDeclaredContract()
+	{
+		await CheckTwentyContract("0624_Color_Gradient_Framework",
+			("RsiLength", 14),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0627_ComboDeclaredContract()
+	{
+		await CheckTwentyContract("0627_Combo_2_20_EMA_CCI",
+			("FastEmaLength", 2),
+			("SlowEmaLength", 20),
+			("CciLength", 20),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0629_WilliamsDeclaredContract()
+	{
+		await CheckTwentyContract("0629_Commitment_of_Trader_R",
+			("WilliamsPeriod", 252),
+			("UpperThreshold", -10m),
+			("LowerThreshold", -90m),
+			("SmaEnabled", true),
+			("SmaLength", 200),
+			("CandleType", TimeSpan.FromDays(1).TimeFrame()));
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromDays(1), 31);
+		IsTrue(fixture.bars.Length < 252, "A daily Williams252 window cannot form in the packaged month; the dedicated trading profile uses minute candles.");
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0631_DipDeclaredContract()
+	{
+		await CheckTwentyContract("0631_Consecutive_Bars_Above_Below_EMA_Buy_The_Dip",
+			("AverageLength", 20),
+			("ConsecutiveBars", 3),
+			("IsEma", true),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0634_CycleDeclaredContract()
+	{
+		await CheckTwentyContract("0634_Correlation_Cycle",
+			("Period", 20),
+			("MarketStateThreshold", 9m),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0635_MatrixDeclaredContract()
+	{
+		await CheckTwentyContract("0635_Correlation_Matrix_Heatmap",
+			("SmoothingLength", 5),
+			("CorrelationLength", 20),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0583_KeltnerWmaAdxObvAndPercentProtectionDefaults()
+	{
+		await CheckSelectedDefaults("0583_Bober_XM",
+			("EmaPeriod", 20),
+			("AtrPeriod", 10),
+			("KeltnerMultiplier", 1.5m),
+			("WmaPeriod", 15),
+			("ObvMaPeriod", 22),
+			("AdxPeriod", 60),
+			("AdxThreshold", 35m),
+			("StopLossPercent", 2m),
+			("CandleType", TimeSpan.FromMinutes(5).TimeFrame()));
+		foreach (var useTon in new[] { false, true })
+		{
+			var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(5), 31, useTon);
+			var adx = SelectedAdx(fixture.bars.Select(v => (v.high, v.low)).ToArray(), 60);
+			var maximum = adx.Where(v => v is not null).Max().Value;
+			IsTrue(maximum <= 35m, "If the packaged archive reaches the published ADX threshold, exercise those defaults in a trading replay.");
+			TestContext.WriteLine($"0583 archive coverage TON={useTon}: bars={fixture.bars.Length}, max ADX60={maximum}; threshold=35 is unreachable. Trading uses the explicit minute/ADX5 profile.");
+		}
+	}
+
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0585_EntryAndStopBandsAndEmaTargetDefaults()
+	{
+		await CheckSelectedDefaults("0585_Bollinger_Ema_Stats",
+			("BollingerLength", 20),
+			("EntryMultiplier", 2m),
+			("StopMultiplier", 3m),
+			("EmaPeriod", 20),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0586_StochasticAndAtrTrailingDefaults()
+	{
+		await CheckSelectedDefaults("0586_Bollinger_Stochastic_Trailing_Stop",
+			("BollingerLength", 20),
+			("BollingerMultiplier", 2m),
+			("StochasticLength", 14),
+			("StochasticSmoothing", 3),
+			("Oversold", 20m),
+			("Overbought", 80m),
+			("AtrLength", 14),
+			("AtrMultiplier", 1.5m),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0586_DirectionalVolumeWeeklyVwapAndAtrPercentDefaults()
+	{
+		await CheckSelectedDefaults("0586_Buying_Selling_Volume",
+			("Length", 20),
+			("StdDev", 2m),
+			("AtrLength", 14),
+			("ProfitTargetLong", 100m),
+			("StopLossLong", 1m),
+			("ProfitTargetShort", 100m),
+			("StopLossShort", 5m),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0587_TrueSmiMacdAnglesAndHourlyDefaults()
+	{
+		await CheckSelectedDefaults("0587_Bollinger_Band_Touch_SMI_MACD_Angle",
+			("BollingerLength", 20),
+			("BollingerMultiplier", 2m),
+			("SmiLength", 14),
+			("SmiSignalLength", 3),
+			("MacdFast", 12),
+			("MacdSlow", 26),
+			("MacdSignal", 9),
+			("SmiAngleThreshold", 60m),
+			("MacdAngleThreshold", 50m),
+			("CandleType", TimeSpan.FromHours(1).TimeFrame()));
+		foreach (var useTon in new[] { false, true })
+		{
+			var fixture = await CreateNextArchivedFixture(TimeSpan.FromHours(1), 31, useTon); var bars = fixture.bars;
+			var bands = SelectedBands(bars.Select(v => v.close).ToArray(), 20);
+			var values = SelectedAngles(bars.Select(v => (v.high, v.low, v.close)).ToArray(), 14, 3, 12, 26, 9);
+			var candidates = Enumerable.Range(1, bars.Length - 1).Where(i => bands[i].mean is decimal mean && bands[i].sd is decimal sd
+				&& bars[i].close <= mean - 2m * sd && values[i].smi is not null && values[i - 1].smi is not null
+				&& values[i].histogram is not null && values[i - 1].histogram is not null).ToArray();
+			var eligible = candidates.Count(i =>
+			{
+				var smi = Math.Atan((double)(values[i].smi.Value - values[i - 1].smi.Value)) * 180 / Math.PI;
+				var macd = Math.Atan((double)(values[i].histogram.Value - values[i - 1].histogram.Value)) * 180 / Math.PI;
+				return smi > 0 && smi < 60 && macd > 0 && macd < 50;
+			});
+			IsTrue(candidates.Length > 0, "The archive must reach formed lower-band touches before assessing filter coverage.");
+			AreEqual(0, eligible, "If hourly defaults become reachable, exercise them in a trading replay.");
+			TestContext.WriteLine($"0587 angle archive coverage TON={useTon}: bars={bars.Length}, lower touches={candidates.Length}, eligible={eligible}. Trading uses the explicit minute profile.");
+		}
+	}
+
+	[TestMethod, TestCategory("Shard03")]
+	public async Task S0587_PublishedFiftyTwoHundredEmaAndPercentProtectionDefaults()
+	{
+		await CheckSelectedDefaults("0587_Buy_The_Dips_Trend",
+			("FastEmaPeriod", 50),
+			("SlowEmaPeriod", 200),
+			("TakeProfitPercent", 0.7m),
+			("StopLossPercent", 2m),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0588_LongOnlyEmaBandsRewardRiskAndBlockingDefaults()
+	{
+		await CheckSelectedDefaults("0588_Buy_Only_EMA_BB",
+			("EmaLength", 40),
+			("BandDeviation", 0.7m),
+			("RewardRiskRatio", 3m),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0589_LongOnlyBandsAndRsiThresholdDefaults()
+	{
+		await CheckSelectedDefaults("0589_Bollinger_Bands_RSI",
+			("BollingerLength", 20),
+			("BollingerMultiplier", 2m),
+			("RsiLength", 14),
+			("Oversold", 30m),
+			("Overbought", 70m),
+			("RsiExitLevel", 50m),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard06")]
+	public async Task S0590_TrendFilteredDipAndAtrRiskDefaults()
+	{
+		await CheckSelectedDefaults("0590_Bollinger_Bands_Enhanced",
+			("BollingerPeriod", 20),
+			("BollingerMultiplier", 2m),
+			("EmaPeriod", 200),
+			("AtrPeriod", 14),
+			("StopAtr", 1.75m),
+			("TrailAtr", 2.25m),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0592_MeanReversionBandsAndLongOnlyDefaults()
+	{
+		await CheckSelectedDefaults("0592_Bollinger_Bands_Mean_Reversion",
+			("BollingerLength", 20),
+			("BollingerMultiplier", 2m),
+			("CandleType", TimeSpan.FromMinutes(1).TimeFrame()));
+	}
+
+	private async Task CheckSelectedDefaults(string key, params (string name, object value)[] defaults)
+	{
+		var strategy = await CompileContractStrategy(key);
+		foreach (var (name, value) in defaults)
+		{
+			IsTrue(strategy.Parameters.TryGetValue(name, out var parameter), $"{key}: missing published parameter {name}.");
+			if (value is decimal number) AreEqual(number, Convert.ToDecimal(parameter.Value), name);
+			else AreEqual(value, parameter.Value, name);
+		}
+		if (key != "0587_Buy_The_Dips_Trend")
+		{
+			IsFalse(strategy.Parameters.ContainsKey("FastEmaPeriod"), "An unrelated EMA crossover cannot implement this contract.");
+			IsFalse(strategy.Parameters.ContainsKey("SlowEmaPeriod"));
+		}
+	}
+
+	private static (decimal? mean, decimal? sd)[] SelectedBands(IReadOnlyList<decimal> values, int length)
+	{
+		var result = new (decimal? mean, decimal? sd)[values.Count];
+		for (var i = length - 1; i < values.Count; i++)
+		{
+			var sample = values.Skip(i - length + 1).Take(length).ToArray();
+			var mean = sample.Average();
+			result[i] = (mean, (decimal)Math.Sqrt((double)sample.Average(v => (v - mean) * (v - mean))));
+		}
+		return result;
+	}
+
 	private static decimal?[] SelectedEma(IReadOnlyList<decimal?> values, int length)
 	{
 		var indices = Enumerable.Range(0, values.Count).Where(i => values[i] is not null).ToArray();
 		var averages = BatchEma(indices.Select(i => values[i].Value).ToArray(), length);
 		var result = new decimal?[values.Count];
 		for (var j = 0; j < indices.Length; j++) result[indices[j]] = averages[j];
+		return result;
+	}
+
+	private static decimal?[] SelectedAdx(IReadOnlyList<(decimal high, decimal low)> bars, int length)
+	{
+		var result = new decimal?[bars.Count];
+		var plus = 0m; var minus = 0m; var adx = 0m; var count = 0;
+		for (var i = 1; i < bars.Count; i++)
+		{
+			var up = bars[i].high - bars[i - 1].high; var down = bars[i - 1].low - bars[i].low;
+			var n = Math.Min(i, length);
+			plus = (plus * (n - 1) + (up > 0m && up > down ? up : 0m)) / n;
+			minus = (minus * (n - 1) + (down > 0m && down > up ? down : 0m)) / n;
+			if (i < length + 1) continue;
+			var dx = plus + minus == 0m ? 0m : 100m * Math.Abs(plus - minus) / (plus + minus);
+			count++; var size = Math.Min(count, length);
+			adx = (adx * (size - 1) + dx) / size;
+			if (count >= length) result[i] = adx;
+		}
 		return result;
 	}
 
@@ -335,12 +10749,1142 @@ public abstract partial class StrategyTests
 		return result;
 	}
 
+	private static (decimal? smi, decimal? histogram)[] SelectedAngles(IReadOnlyList<(decimal high, decimal low, decimal close)> bars,
+		int smiLength, int smoothing, int macdFast, int macdSlow, int macdSignal)
+	{
+		var distance = new decimal?[bars.Count]; var range = new decimal?[bars.Count];
+		for (var i = smiLength - 1; i < bars.Count; i++)
+		{
+			var window = bars.Skip(i - smiLength + 1).Take(smiLength).ToArray(); var high = window.Max(v => v.high); var low = window.Min(v => v.low);
+			distance[i] = bars[i].close - (high + low) / 2m; range[i] = high - low;
+		}
+		var d = SelectedEma(SelectedEma(distance, smoothing), smoothing); var r = SelectedEma(SelectedEma(range, smoothing), smoothing);
+		var fast = BatchEma(bars.Select(v => v.close).ToArray(), macdFast); var slow = BatchEma(bars.Select(v => v.close).ToArray(), macdSlow);
+		var macd = fast.Zip(slow, (f, s) => f - s).ToArray(); var signal = SelectedEma(macd, macdSignal);
+		return Enumerable.Range(0, bars.Count).Select(i =>
+			(smi: d[i] is decimal value && r[i] is decimal span ? (decimal?)(span > 0m ? 200m * value / span : 0m) : null, histogram: macd[i] - signal[i])).ToArray();
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	[DataRow(false), DataRow(true)]
+	public async Task S0583_KeltnerWmaAdxEntriesObvExitsAndFilledStops(bool protection)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars;
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i);
+		const int emaLength = 10, atrLength = 5, adxLength = 5, obvLength = 8, wmaLength = 6;
+		const decimal channel = 1m, threshold = 25m, protectionPercent = 0.005m;
+		var ema = BatchEma(bars.Select(v => v.close).ToArray(), emaLength);
+		var atr = BatchAtr(bars.Select(v => (v.high, v.low, v.close)).ToArray(), atrLength);
+		var adx = SelectedAdx(bars.Select(v => (v.high, v.low)).ToArray(), adxLength);
+		var obv = new decimal[bars.Length];
+		for (var i = 1; i < bars.Length; i++) obv[i] = obv[i - 1] + Math.Sign(bars[i].close - bars[i - 1].close) * bars[i].volume;
+		var longs = 0; var shorts = 0; var exits = 0; var weak = 0;
+		TestContext.WriteLine($"0583 explicit minute/ADX5 profile: complete bars={bars.Length}, independent max ADX={adx.Where(v => v is not null).Max()}");
+		await VerifyBatchTargets("0583_Bober_XM", fixture.data, (s, _) =>
+		{
+			SetParam(s, "CandleType", TimeSpan.FromMinutes(1).TimeFrame()); SetParam(s, "EmaPeriod", emaLength);
+			SetParam(s, "AtrPeriod", atrLength); SetParam(s, "WmaPeriod", wmaLength); SetParam(s, "ObvMaPeriod", obvLength);
+			SetParam(s, "AdxPeriod", adxLength); SetParam(s, "AdxThreshold", threshold); SetParam(s, "KeltnerMultiplier", channel);
+			SetParam(s, "StopLossPercent", protection ? protectionPercent : 0m);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (ema[i] is not decimal mean || atr[i] is not decimal range || adx[i] is not decimal trend || i < obvLength - 1 || i < wmaLength - 1) return (true, null);
+			if (trend <= threshold) { weak++; return (true, null); }
+			var volumeMean = obv.Skip(i - obvLength + 1).Take(obvLength).Average();
+			if (s.Position > 0m && obv[i] < volumeMean || s.Position < 0m && obv[i] > volumeMean) { exits++; return (true, 0m); }
+			var weighted = bars.Skip(i - wmaLength + 1).Take(wmaLength).Select((v, j) => v.close * (j + 1)).Sum() / (wmaLength * (wmaLength + 1m) / 2m);
+			if (c.ClosePrice > mean + channel * range && c.ClosePrice > weighted) { longs++; return (true, s.Volume); }
+			if (c.ClosePrice < mean - channel * range && c.ClosePrice < weighted) { shorts++; return (true, -s.Volume); }
+			return (true, null);
+		}, protection ? protectionPercent : null);
+		IsTrue(longs > 0 && shorts > 0 && weak > 0);
+		if (!protection) IsTrue(exits > 0);
+	}
+
+	[TestMethod, TestCategory("Shard01")]
+	[DataRow(1.0, 1.5), DataRow(2.0, 3.0)]
+	public async Task S0585_DistinctEntryStopBandsAndMovingEmaCloseActualPositions(double entryWidth, double stopWidth)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars;
+		var bands = SelectedBands(bars.Select(v => v.close).ToArray(), 20); var ema = BatchEma(bars.Select(v => v.close).ToArray(), 10);
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i);
+		var stop = 0m; var longs = 0; var shorts = 0; var stops = 0; var profits = 0; var tooFar = 0;
+		await VerifyBatchTargets("0585_Bollinger_Ema_Stats", fixture.data, (s, _) =>
+		{
+			SubscribeReplayQuotes(s);
+			SetParam(s, "BollingerLength", 20); SetParam(s, "EntryMultiplier", (decimal)entryWidth);
+			SetParam(s, "StopMultiplier", (decimal)stopWidth); SetParam(s, "EmaPeriod", 10);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (bands[i].mean is not decimal mean || bands[i].sd is not decimal sd || sd <= 0m || ema[i] is not decimal target) return (true, null);
+			if (s.Position != 0m)
+			{
+				if (s.Position > 0m ? c.LowPrice <= stop : c.HighPrice >= stop) { stops++; return (true, 0m); }
+				if (s.Position > 0m ? c.ClosePrice >= target : c.ClosePrice <= target) { profits++; return (true, 0m); }
+				return (true, null);
+			}
+			if (c.ClosePrice < mean - (decimal)entryWidth * sd)
+			{
+				stop = mean - (decimal)stopWidth * sd;
+				if (c.ClosePrice <= stop) { tooFar++; return (true, null); }
+				longs++; return (true, s.Volume);
+			}
+			if (c.ClosePrice > mean + (decimal)entryWidth * sd)
+			{
+				stop = mean + (decimal)stopWidth * sd;
+				if (c.ClosePrice >= stop) { tooFar++; return (true, null); }
+				shorts++; return (true, -s.Volume);
+			}
+			return (true, null);
+		});
+		IsTrue(longs > 0 && shorts > 0 && stops > 0 && profits > 0 && tooFar > 0);
+	}
+
+	[TestMethod, TestCategory("Shard02")]
+	[DataRow(0.5), DataRow(1.5)]
+	public async Task S0586_StochasticFiltersBandsAndPreviousAtrTrailClosesFullExposure(double multiplier)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars;
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i);
+		var bands = SelectedBands(bars.Select(v => v.close).ToArray(), 10);
+		var k = SelectedStochastic(bars.Select(v => (v.high, v.low, v.close)).ToArray(), 5, 3);
+		var atr = BatchAtr(bars.Select(v => (v.high, v.low, v.close)).ToArray(), 5);
+		NextNativeFillReference fills = null; var side = 0; var planned = 0m; var extreme = 0m; var stop = 0m;
+		var longs = 0; var shorts = 0; var stopped = 0; var tightened = 0; var excluded = 0;
+		await VerifyBatchTargets("0586_Bollinger_Stochastic_Trailing_Stop", fixture.data, (s, _) =>
+		{
+			SetParam(s, "BollingerLength", 10); SetParam(s, "BollingerMultiplier", 1m);
+			SetParam(s, "StochasticLength", 5); SetParam(s, "StochasticSmoothing", 3);
+			SetParam(s, "Oversold", 30m); SetParam(s, "Overbought", 70m); SetParam(s, "AtrLength", 5);
+			SetParam(s, "AtrMultiplier", (decimal)multiplier); fills = new(s);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (bands[i].mean is not decimal mean || bands[i].sd is not decimal sd || atr[i] is not decimal range || k[i] is not decimal stochastic) return (true, null);
+			if (s.Position != 0m)
+			{
+				var current = Math.Sign(s.Position);
+				if (side != current) { side = current; extreme = fills.AveragePrice; stop = extreme - side * planned; }
+				if (side > 0 ? c.ClosePrice <= stop : c.ClosePrice >= stop) { stopped++; side = 0; return (true, 0m); }
+				extreme = side > 0 ? Math.Max(extreme, c.ClosePrice) : Math.Min(extreme, c.ClosePrice);
+				var candidate = extreme - side * range * (decimal)multiplier;
+				var updated = side > 0 ? Math.Max(stop, candidate) : Math.Min(stop, candidate);
+				if (updated != stop) tightened++; stop = updated;
+				return (true, null);
+			}
+			side = 0;
+			if (c.ClosePrice < mean - sd && stochastic < 30m) { longs++; planned = range * (decimal)multiplier; return (true, s.Volume); }
+			if (c.ClosePrice > mean + sd && stochastic > 70m) { shorts++; planned = range * (decimal)multiplier; return (true, -s.Volume); }
+			if (c.ClosePrice < mean - sd || c.ClosePrice > mean + sd) excluded++;
+			return (true, null);
+		});
+		IsTrue(longs > 0 && shorts > 0 && stopped > 0 && tightened > 0 && excluded > 0);
+	}
+
+	[TestMethod, TestCategory("Shard02")]
+	[DataRow(false), DataRow(true)]
+	public async Task S0586_VolumePressureWeeklyVwapAndActualFillAtrRisk(bool takeProfit)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 5); var bars = fixture.bars;
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i);
+		var buying = bars.Select(v => v.high == v.low ? v.volume / 2m : v.volume * (v.close - v.low) / (v.high - v.low)).ToArray();
+		var selling = bars.Select((v, i) => v.volume - buying[i]).ToArray();
+		var bands = SelectedBands(buying.Zip(selling, (b, a) => Math.Abs(b - a)).ToArray(), 10);
+		var atr = BatchAtr(bars.Select(v => (v.high, v.low, v.close)).ToArray(), 5);
+		var vwap = new decimal?[bars.Length]; var week = DateTime.MinValue; var notional = 0m; var volume = 0m; var resets = 0;
+		for (var i = 0; i < bars.Length; i++)
+		{
+			var utcWeek = bars[i].time.Date.AddDays(-(((int)bars[i].time.DayOfWeek + 6) % 7));
+			if (utcWeek != week) { week = utcWeek; notional = volume = 0m; resets++; }
+			notional += (bars[i].high + bars[i].low + bars[i].close) / 3m * bars[i].volume; volume += bars[i].volume;
+			vwap[i] = volume > 0m ? notional / volume : null;
+		}
+		NextNativeFillReference fills = null; var planned = 0m; var risk = 0m; var side = 0; var basis = 0m;
+		var longs = 0; var shorts = 0; var stops = 0; var profits = 0; var filtered = 0;
+		var take = takeProfit ? 25m : 100000m; var stop = takeProfit ? 1000m : 5m;
+		await VerifyBatchTargets("0586_Buying_Selling_Volume", fixture.data, (s, _) =>
+		{
+			SetParam(s, "Length", 10); SetParam(s, "StdDev", 1m); SetParam(s, "AtrLength", 5);
+			SetParam(s, "ProfitTargetLong", take); SetParam(s, "ProfitTargetShort", take);
+			SetParam(s, "StopLossLong", stop); SetParam(s, "StopLossShort", stop); fills = new(s);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (bands[i].mean is not decimal mean || bands[i].sd is not decimal sd || atr[i] is not decimal range) return (true, null);
+			if (s.Position != 0m)
+			{
+				if (side != Math.Sign(s.Position)) { side = Math.Sign(s.Position); basis = fills.AveragePrice; risk = planned; }
+				if (side > 0 ? c.LowPrice <= basis - risk * stop / 100m : c.HighPrice >= basis + risk * stop / 100m)
+				{ stops++; side = 0; return (true, 0m); }
+				if (side > 0 ? c.HighPrice >= basis + risk * take / 100m : c.LowPrice <= basis - risk * take / 100m)
+				{ profits++; side = 0; return (true, 0m); }
+			}
+			else side = 0;
+			if (vwap[i] is not decimal weekly) { filtered++; return (true, null); }
+			var pressure = Math.Abs(buying[i] - selling[i]);
+			if (pressure > mean + sd && range > 0m && buying[i] > selling[i] && c.ClosePrice > weekly)
+			{ longs++; planned = range; return (true, s.Volume); }
+			if (pressure > mean + sd && range > 0m && selling[i] > buying[i] && c.ClosePrice < weekly)
+			{ shorts++; planned = range; return (true, -s.Volume); }
+			filtered++; return (true, null);
+		});
+		IsTrue(longs > 0 && shorts > 0 && resets >= 2 && filtered > 0);
+		if (takeProfit) IsTrue(profits > 0); else IsTrue(stops > 0);
+	}
+
+	[TestMethod, TestCategory("Shard03")]
+	[DataRow(1.0), DataRow(1.5)]
+	public async Task S0587_TrueSmoothedSmiAndMacdHistogramAnglesFilterBandTouches(double width)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 5); var bars = fixture.bars;
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i);
+		var bands = SelectedBands(bars.Select(v => v.close).ToArray(), 10);
+		var values = SelectedAngles(bars.Select(v => (v.high, v.low, v.close)).ToArray(), 5, 2, 3, 5, 3);
+		const double smiLimit = 89, macdLimit = 89;
+		var candidates = Enumerable.Range(1, bars.Length - 1).Where(i => bands[i].mean is decimal m && bands[i].sd is decimal d
+			&& bars[i].close <= m - (decimal)width * d && values[i].smi is not null && values[i - 1].smi is not null
+			&& values[i].histogram is not null && values[i - 1].histogram is not null).ToArray();
+		var eligible = candidates.Count(i =>
+		{
+			var a = Math.Atan((double)(values[i].smi.Value - values[i - 1].smi.Value)) * 180 / Math.PI;
+			var b = Math.Atan((double)(values[i].histogram.Value - values[i - 1].histogram.Value)) * 180 / Math.PI;
+			return a > 0 && a < smiLimit && b > 0 && b < macdLimit;
+		});
+		TestContext.WriteLine($"0587 angle explicit minute profile: complete bars={bars.Length}, lower touches={candidates.Length}, independently eligible={eligible}");
+		var entries = 0; var exits = 0; var rejectedAngles = 0;
+		await VerifyBatchTargets("0587_Bollinger_Band_Touch_SMI_MACD_Angle", fixture.data, (s, _) =>
+		{
+			SubscribeReplayQuotes(s);
+			SetParam(s, "CandleType", TimeSpan.FromMinutes(1).TimeFrame()); SetParam(s, "BollingerLength", 10);
+			SetParam(s, "BollingerMultiplier", (decimal)width); SetParam(s, "SmiLength", 5); SetParam(s, "SmiSignalLength", 2);
+			SetParam(s, "MacdFast", 3); SetParam(s, "MacdSlow", 5); SetParam(s, "MacdSignal", 3);
+			SetParam(s, "SmiAngleThreshold", (decimal)smiLimit); SetParam(s, "MacdAngleThreshold", (decimal)macdLimit);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (bands[i].mean is not decimal mean || bands[i].sd is not decimal sd) return (true, null);
+			if (s.Position > 0m && c.ClosePrice >= mean + (decimal)width * sd) { exits++; return (true, 0m); }
+			if (i == 0 || values[i].smi is not decimal smi || values[i - 1].smi is not decimal priorSmi
+				|| values[i].histogram is not decimal histogram || values[i - 1].histogram is not decimal priorHistogram) return (true, null);
+			var smiAngle = Math.Atan((double)(smi - priorSmi)) * 180 / Math.PI;
+			var macdAngle = Math.Atan((double)(histogram - priorHistogram)) * 180 / Math.PI;
+			if (s.Position == 0m && c.ClosePrice <= mean - (decimal)width * sd)
+			{
+				if (smiAngle > 0 && smiAngle < smiLimit && macdAngle > 0 && macdAngle < macdLimit) { entries++; return (true, s.Volume); }
+				rejectedAngles++;
+			}
+			return (true, null);
+		});
+		IsTrue(entries > 0 && exits > 0 && rejectedAngles > 0);
+	}
+
+	[TestMethod, TestCategory("Shard03")]
+	[DataRow(false, false), DataRow(true, false), DataRow(false, true), DataRow(true, true)]
+	public async Task S0587_EmaCrossesReverseFullFillsAndBothNativeProtectionSides(bool takeProfit, bool stopLoss)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars;
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i);
+		var fast = BatchEma(bars.Select(v => v.close).ToArray(), 10); var slow = BatchEma(bars.Select(v => v.close).ToArray(), 30);
+		var longs = 0; var shorts = 0; var reversals = 0;
+		await VerifyBatchTargets("0587_Buy_The_Dips_Trend", fixture.data, (s, _) =>
+		{
+			SetParam(s, "FastEmaPeriod", 10); SetParam(s, "SlowEmaPeriod", 30);
+			SetParam(s, "TakeProfitPercent", takeProfit ? 0.005m : 0m); SetParam(s, "StopLossPercent", stopLoss ? 0.005m : 0m);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (i == 0 || fast[i] is not decimal f || slow[i] is not decimal l || fast[i - 1] is not decimal priorFast || slow[i - 1] is not decimal priorSlow) return (true, null);
+			if (priorFast <= priorSlow && f > l) { longs++; if (s.Position < 0m) reversals++; return (true, s.Volume); }
+			if (priorFast >= priorSlow && f < l) { shorts++; if (s.Position > 0m) reversals++; return (true, -s.Volume); }
+			return (true, null);
+		}, stopLoss ? 0.005m : takeProfit ? 0m : null, takeProfit ? 0.005m : 0m);
+		IsTrue(longs > 0 && shorts > 0);
+		if (!takeProfit && !stopLoss) IsTrue(reversals > 0, "An opposite cross must reach the full opposite target, not merely flatten.");
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	[DataRow(1.0), DataRow(3.0)]
+	public async Task S0588_ActualEntryRiskEmaStopAndPostProfitBlockControlLongs(double rewardRisk)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars;
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i);
+		var ema = BatchEma(bars.Select(v => v.close).ToArray(), 10);
+		var bands = SelectedBands(bars.Select(v => v.close).ToArray(), 10);
+		NextNativeFillReference fills = null; var isBlocked = false; var isTrailActive = false;
+		var stop = 0m; var initialStop = 0m; var entries = 0; var stops = 0; var profits = 0; var tightened = 0; var blocked = 0; var unblocked = 0;
+		await VerifyBatchTargets("0588_Buy_Only_EMA_BB", fixture.data, (s, _) =>
+		{
+			SetParam(s, "EmaLength", 10); SetParam(s, "BandDeviation", 0.7m); SetParam(s, "RewardRiskRatio", (decimal)rewardRisk); fills = new(s);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (ema[i] is not decimal average || bands[i].sd is not decimal sd) return (true, null);
+			if (isBlocked && c.ClosePrice < average) { isBlocked = false; unblocked++; }
+			if (s.Position > 0m)
+			{
+				var target = fills.AveragePrice + (decimal)rewardRisk * Math.Max(0m, fills.AveragePrice - initialStop);
+				if (c.LowPrice <= stop) { stops++; return (true, 0m); }
+				if (c.HighPrice >= target) { profits++; isBlocked = true; return (true, 0m); }
+				if (c.ClosePrice > average + 0.7m * sd) isTrailActive = true;
+				if (isTrailActive && average > stop) { stop = average; tightened++; }
+				return (true, null);
+			}
+			if (isBlocked) { blocked++; return (true, null); }
+			if (c.ClosePrice > average && sd > 0m)
+			{
+				initialStop = stop = average - 0.7m * sd; isTrailActive = false; entries++; return (true, s.Volume);
+			}
+			return (true, null);
+		});
+		IsTrue(entries > 0 && stops > 0 && profits > 0 && tightened > 0 && blocked > 0 && unblocked > 0);
+	}
+
+	[TestMethod, TestCategory("Shard05")]
+	[DataRow(false), DataRow(true)]
+	public async Task S0589_RsiOversoldFiltersEntryAndBothExitRulesCloseTheFullLong(bool rsiExit)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars;
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i);
+		var bands = SelectedBands(bars.Select(v => v.close).ToArray(), 10); var rsi = BatchRsi(bars.Select(v => v.close).ToArray(), 5);
+		var entries = 0; var bandExits = 0; var rsiExits = 0; var excluded = 0; var exitLevel = rsiExit ? 50m : 100m;
+		await VerifyBatchTargets("0589_Bollinger_Bands_RSI", fixture.data, (s, _) =>
+		{
+			SetParam(s, "BollingerLength", 10); SetParam(s, "BollingerMultiplier", 1m); SetParam(s, "RsiLength", 5);
+			SetParam(s, "Oversold", 45m); SetParam(s, "Overbought", 55m); SetParam(s, "RsiExitLevel", exitLevel);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (bands[i].mean is not decimal mean || bands[i].sd is not decimal sd || rsi[i] is not decimal value) return (true, null);
+			if (s.Position > 0m)
+			{
+				if (i > 0 && rsi[i - 1] is decimal previous && previous <= exitLevel && value > exitLevel) { rsiExits++; return (true, 0m); }
+				if (c.ClosePrice > mean + sd && value > 55m) { bandExits++; return (true, 0m); }
+			}
+			else if (c.ClosePrice < mean - sd)
+			{
+				if (value < 45m) { entries++; return (true, s.Volume); }
+				excluded++;
+			}
+			return (true, null);
+		});
+		IsTrue(entries > 0 && excluded > 0);
+		if (rsiExit) IsTrue(rsiExits > 0); else IsTrue(bandExits > 0);
+	}
+
+	[TestMethod, TestCategory("Shard06")]
+	[DataRow(0.3), DataRow(2.25)]
+	public async Task S0590_AboveTrendBandDipsUseFilledAtrStopAndActivatedMiddleExit(double activation)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 5); var bars = fixture.bars;
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i);
+		var bands = SelectedBands(bars.Select(v => v.close).ToArray(), 10); var ema = BatchEma(bars.Select(v => v.close).ToArray(), 30);
+		var atr = BatchAtr(bars.Select(v => (v.high, v.low, v.close)).ToArray(), 5);
+		NextNativeFillReference fills = null; var risk = 0m; var isActive = false;
+		var entries = 0; var stops = 0; var middleExits = 0; var activations = 0; var belowTrend = 0;
+		await VerifyBatchTargets("0590_Bollinger_Bands_Enhanced", fixture.data, (s, _) =>
+		{
+			SetParam(s, "BollingerPeriod", 10); SetParam(s, "BollingerMultiplier", 1m); SetParam(s, "EmaPeriod", 30);
+			SetParam(s, "AtrPeriod", 5); SetParam(s, "StopAtr", 1.75m); SetParam(s, "TrailAtr", (decimal)activation); fills = new(s);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (bands[i].mean is not decimal mean || bands[i].sd is not decimal sd || ema[i] is not decimal trend || atr[i] is not decimal range) return (true, null);
+			if (s.Position > 0m)
+			{
+				if (c.LowPrice <= fills.AveragePrice - risk * 1.75m) { stops++; return (true, 0m); }
+				if (isActive && c.ClosePrice < mean) { middleExits++; return (true, 0m); }
+				if (!isActive && c.HighPrice >= fills.AveragePrice + risk * (decimal)activation) { isActive = true; activations++; }
+				return (true, null);
+			}
+			if (c.LowPrice <= mean - sd)
+			{
+				if (c.LowPrice > trend && range > 0m) { entries++; isActive = false; risk = range; return (true, s.Volume); }
+				belowTrend++;
+			}
+			return (true, null);
+		});
+		IsTrue(entries > 0 && stops > 0 && middleExits > 0 && activations > 0 && belowTrend > 0);
+	}
+
+	[TestMethod, TestCategory("Shard00")]
+	[DataRow(10, 1.0), DataRow(20, 2.0)]
+	public async Task S0592_PopulationBandsEnterBelowAndExitAboveWithoutShortExposure(int length, double width)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3); var bars = fixture.bars;
+		var indices = bars.Select((v, i) => (v.time, i)).ToDictionary(v => v.time, v => v.i);
+		var bands = SelectedBands(bars.Select(v => v.close).ToArray(), length); var entries = 0; var exits = 0; var neutral = 0;
+		await VerifyBatchTargets("0592_Bollinger_Bands_Mean_Reversion", fixture.data, (s, _) =>
+		{
+			SetParam(s, "BollingerLength", length); SetParam(s, "BollingerMultiplier", (decimal)width);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (bands[i].mean is not decimal mean || bands[i].sd is not decimal sd) return (true, null);
+			if (s.Position == 0m && c.ClosePrice < mean - (decimal)width * sd) { entries++; return (true, s.Volume); }
+			if (s.Position > 0m && c.ClosePrice > mean + (decimal)width * sd) { exits++; return (true, 0m); }
+			neutral++; return (true, null);
+		});
+		IsTrue(entries > 0 && exits > 0 && neutral > 0);
+	}
+
+	[TestMethod, TestCategory("Shard05")]
+	public async Task S0573_CmeSpreadRequiresTwoLegsAndFourProfitLevels()
+	{
+		var strategy = await CompileContractStrategy("0573_Bitcoin_CME_Spot_Spread");
+		AreEqual(20, strategy.Parameters["Length"].Value);
+		AreEqual(2m, Convert.ToDecimal(strategy.Parameters["BandMultiplier"].Value));
+		AreEqual(100, strategy.Parameters["MaxHoldBars"].Value);
+		AreEqual(1m, Convert.ToDecimal(strategy.Parameters["TakeProfitStepPercent"].Value));
+		IsNull(strategy.Parameters["SpotSecurity"].Value);
+		ThrowsExactly<InvalidOperationException>(() => strategy.GetWorkingSecurities().ToArray());
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0575_TriFrameRequiresDistinctLegsAndCompletedTimeframes()
+	{
+		var strategy = await CompileContractStrategy("0575_Bitcoin_Futures_Spot_TriFrame");
+		AreEqual(20, strategy.Parameters["Length"].Value);
+		AreEqual(TimeSpan.FromMinutes(5), strategy.Parameters["SecondTimeFrame"].Value);
+		AreEqual(TimeSpan.FromMinutes(15), strategy.Parameters["ThirdTimeFrame"].Value);
+		AreEqual(1m, Convert.ToDecimal(strategy.Parameters["ZThreshold"].Value));
+		AreEqual(5, strategy.Parameters["HoldDays"].Value);
+		ThrowsExactly<InvalidOperationException>(() => strategy.GetWorkingSecurities().ToArray());
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0575_BullBearUsesPublishedPowerPercentilesAndAtrTargets()
+	{
+		var strategy = await CompileContractStrategy("0575_BullBear_Volume_Percentile_TP");
+		AreEqual(21, strategy.Parameters["EmaLength"].Value);
+		AreEqual(252, strategy.Parameters["ZLength"].Value);
+		AreEqual(1.618m, Convert.ToDecimal(strategy.Parameters["ZThreshold"].Value));
+		AreEqual(20, strategy.Parameters["AtrLength"].Value);
+		AreEqual(100, strategy.Parameters["VolumeLength"].Value);
+		AreEqual(100, strategy.Parameters["PercentileLength"].Value);
+		AreEqual(1.618m, Convert.ToDecimal(strategy.Parameters["Target1"].Value));
+		AreEqual(2.382m, Convert.ToDecimal(strategy.Parameters["Target2"].Value));
+		AreEqual(3.618m, Convert.ToDecimal(strategy.Parameters["Target3"].Value));
+	}
+
+	[TestMethod, TestCategory("Shard00")]
+	public async Task S0576_SentimentRequiresPublishedRatiosAndPreservesDailyDefaults()
+	{
+		var strategy = await CompileContractStrategy("0576_Bitcoin_Leverage_Sentiment");
+		AreEqual(252, strategy.Parameters["ZLength"].Value);
+		AreEqual(1m, Convert.ToDecimal(strategy.Parameters["LongEntry"].Value));
+		AreEqual(-1.618m, Convert.ToDecimal(strategy.Parameters["LongExit"].Value));
+		AreEqual(-1.618m, Convert.ToDecimal(strategy.Parameters["ShortEntry"].Value));
+		AreEqual(1m, Convert.ToDecimal(strategy.Parameters["ShortExit"].Value));
+		AreEqual(TimeSpan.FromDays(1).TimeFrame(), strategy.Parameters["CandleType"].Value);
+		IsTrue(string.IsNullOrEmpty((string)strategy.Parameters["RatioHistoryFile"].Value));
+	}
+
+	[TestMethod, TestCategory("Shard01")]
+	public async Task S0577_DivergenceUsesConfirmedPivotsHourlyRsiAndPercentProtection()
+	{
+		var strategy = await CompileContractStrategy("0577_Bullish_Divergence_Short_Term_Long_Trade_Finder");
+		AreEqual(14, strategy.Parameters["RsiLength"].Value);
+		AreEqual(14, strategy.Parameters["HourlyRsiLength"].Value);
+		AreEqual(5, strategy.Parameters["MinPivotBars"].Value);
+		AreEqual(50, strategy.Parameters["MaxPivotBars"].Value);
+		AreEqual(40m, Convert.ToDecimal(strategy.Parameters["RsiHourEntryThreshold"].Value));
+		AreEqual(2m, Convert.ToDecimal(strategy.Parameters["StopLossPercent"].Value));
+	}
+
+	[TestMethod, TestCategory("Shard02")]
+	public async Task S0578_MomentumPreservesDailyWeeklyAndTrailingDefaults()
+	{
+		var strategy = await CompileContractStrategy("0578_Bitcoin_Momentum");
+		AreEqual(TimeSpan.FromDays(1).TimeFrame(), strategy.Parameters["CandleType"].Value);
+		AreEqual(TimeSpan.FromDays(7).TimeFrame(), strategy.Parameters["HigherCandleType"].Value);
+		AreEqual(20, strategy.Parameters["EmaLength"].Value);
+		AreEqual(5, strategy.Parameters["AtrLength"].Value);
+		AreEqual(7, strategy.Parameters["TrailStopLookback"].Value);
+		AreEqual(0.2m, Convert.ToDecimal(strategy.Parameters["TrailStopMultiplier"].Value));
+		AreEqual(new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc), strategy.Parameters["StartTime"].Value);
+		AreEqual(new DateTime(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc), strategy.Parameters["EndTime"].Value);
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0580_DoubleTapPreservesPivotToleranceAndFibonacciDefaults()
+	{
+		var strategy = await CompileContractStrategy("0580_Bjorgum_Double_Tap");
+		AreEqual(50, strategy.Parameters["PivotLength"].Value);
+		AreEqual(15m, Convert.ToDecimal(strategy.Parameters["PivotTolerancePercent"].Value));
+		AreEqual(100m, Convert.ToDecimal(strategy.Parameters["TargetFib"].Value));
+		AreEqual(0m, Convert.ToDecimal(strategy.Parameters["StopLossFib"].Value));
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	public async Task S0580_RenkoUsesAtrBricksInsteadOfEmaCrossovers()
+	{
+		var strategy = await CompileContractStrategy("0580_Buy_Sell_Renko_Based");
+		AreEqual(10, strategy.Parameters["AtrLength"].Value);
+		IsFalse(strategy.Parameters.ContainsKey("FastEmaPeriod"));
+		IsFalse(strategy.Parameters.ContainsKey("SlowEmaPeriod"));
+	}
+
+	[TestMethod, TestCategory("Shard05")]
+	[DataRow(OptionTypes.Call, 0.539827837277029)]
+	[DataRow(OptionTypes.Put, -0.460172162722971)]
+	public async Task S0581_DeltaMatchesIndependentAtTheMoneyValues(OptionTypes optionType, double expected)
+	{
+		var strategy = await CompileContractStrategy("0581_Black_Scholes_Delta_Hedge");
+		SetParam(strategy, "StrikePrice", 100m);
+		SetParam(strategy, "Volatility", 0.2m);
+		SetParam(strategy, "RiskFreeRate", 0m);
+		SetParam(strategy, "OptionType", optionType);
+		dynamic model = strategy;
+		var actual = Convert.ToDecimal(model.CalculateDelta(100m, TimeSpan.FromDays(365)));
+		IsTrue(Math.Abs(actual - (decimal)expected) < 0.000001m, $"Expected independent normal-CDF value {expected}, got {actual}.");
+		SetParam(strategy, "Volatility", 0m);
+		AreEqual(optionType == OptionTypes.Call ? 1m : 0m, Convert.ToDecimal(model.CalculateDelta(120m, TimeSpan.FromDays(365))));
+		AreEqual(optionType == OptionTypes.Call ? 0m : -1m, Convert.ToDecimal(model.CalculateDelta(80m, TimeSpan.Zero)));
+	}
+
+	[TestMethod, TestCategory("Shard06")]
+	[DataRow(OptionTypes.Call, 0.05, 10.4505835721856)]
+	[DataRow(OptionTypes.Put, 0.05, 5.57352602225697)]
+	[DataRow(OptionTypes.Call, 0.0, 7.96556745540580)]
+	[DataRow(OptionTypes.Put, 0.0, 7.96556745540580)]
+	public async Task S0582_BlackScholesMatchesIndependentEuropeanPrices(OptionTypes type, double rate, double expected)
+	{
+		var strategy = await CompileContractStrategy("0582_Black_Scholes_Option_Pricing");
+		SetParam(strategy, "StrikePrice", 100m);
+		SetParam(strategy, "Volatility", 0.2m);
+		SetParam(strategy, "RiskFreeRate", (decimal)rate);
+		SetParam(strategy, "OptionType", type);
+		dynamic model = strategy;
+		var actual = Convert.ToDecimal(model.CalculatePrice(100m, TimeSpan.FromDays(365)));
+		IsTrue(Math.Abs(actual - (decimal)expected) < 0.00001m, $"Expected independent European value {expected}, got {actual}.");
+		AreEqual(type == OptionTypes.Call ? 20m : 0m, Convert.ToDecimal(model.CalculatePrice(120m, TimeSpan.Zero)));
+		SetParam(strategy, "Volatility", 0m);
+		var discount = (decimal)Math.Exp(-rate);
+		var deterministic = type == OptionTypes.Call ? Math.Max(120m - 100m * discount, 0m) : Math.Max(100m * discount - 120m, 0m);
+		IsTrue(Math.Abs(Convert.ToDecimal(model.CalculatePrice(120m, TimeSpan.FromDays(365))) - deterministic) < 0.00000001m);
+	}
+
+	[TestMethod, TestCategory("Shard00")]
+	[DataRow(0, 1), DataRow(1, 1), DataRow(-1, 1), DataRow(0, 30)]
+	public async Task S0576_OnlyPublishedRatiosDriveThresholdCrossingsAndFullPositions(int direction, int minutes)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(minutes), 1);
+		decimal[] cycle = [1m, 1.1m, 1.05m, 1.2m, 2m, 0.3m, 0.2m, 0.5m, 2.5m, 3m, 0.1m, 0.6m];
+		var observations = Enumerable.Range(0, 72).Select(i => (time: fixture.data.From.AddMinutes(i * 10), ratio: cycle[i % cycle.Length])).ToArray();
+		var file = WritePortfolioCsv(new[] { "Time,LongShortRatio" }
+			.Concat(observations.Select(r => FormattableString.Invariant($"{r.time:O},{r.ratio}")))
+			.Append(FormattableString.Invariant($"{fixture.data.To.AddYears(10):O},1000000")));
+		var used = new List<decimal>(); var cursor = 0; decimal? previousZ = null; var positive = 0; var negative = 0;
+		await VerifyBatchTargets("0576_Bitcoin_Leverage_Sentiment", fixture.data, (s, _) =>
+		{
+			SetParam(s, "RatioHistoryFile", file); SetParam(s, "ZLength", 5);
+			SetParam(s, "CandleType", TimeSpan.FromMinutes(minutes).TimeFrame());
+			SetParam(s, "LongEntry", 0.8m); SetParam(s, "LongExit", -0.5m);
+			SetParam(s, "ShortEntry", -0.8m); SetParam(s, "ShortExit", 0.5m);
+			if (direction != 0) SetParam(s, "TradeDirection", direction > 0 ? Sides.Buy : Sides.Sell);
+		}, (s, c) =>
+		{
+			var published = false;
+			while (cursor < observations.Length && observations[cursor].time <= c.OpenTime.AddMinutes(minutes))
+			{ used.Add(observations[cursor++].ratio); published = true; }
+			if (!published || used.Count < 5) return (true, null);
+			var sample = used.TakeLast(5).ToArray(); var mean = sample.Average();
+			var sd = (decimal)Math.Sqrt((double)sample.Average(v => (v - mean) * (v - mean)));
+			decimal? z = sd == 0m ? null : (sample[^1] - mean) / sd;
+			var before = previousZ; previousZ = z;
+			if (before is null || z is null) return (true, null);
+			if (before <= 0.8m && z > 0.8m)
+			{ positive++; return (true, direction < 0 ? 0m : s.Volume); }
+			if (before >= -0.8m && z < -0.8m)
+			{ negative++; return (true, direction > 0 ? 0m : -s.Volume); }
+			if (s.Position > 0m && before >= -0.5m && z < -0.5m || s.Position < 0m && before <= 0.5m && z > 0.5m)
+				return (true, 0m);
+			return (true, null);
+		});
+		AreEqual(observations.Length, cursor); IsTrue(positive > 0 && negative > 0);
+	}
+
+	[TestMethod, TestCategory("Shard05")]
+	[DataRow(OptionTypes.Call, Sides.Buy, false), DataRow(OptionTypes.Call, Sides.Sell, false)]
+	[DataRow(OptionTypes.Put, Sides.Buy, false), DataRow(OptionTypes.Put, Sides.Sell, false)]
+	[DataRow(OptionTypes.Call, Sides.Buy, true), DataRow(OptionTypes.Call, Sides.Sell, true)]
+	[DataRow(OptionTypes.Put, Sides.Buy, true), DataRow(OptionTypes.Put, Sides.Sell, true)]
+	public async Task S0581_HedgesSignedOptionDeltaAtIntervalsAndUnwindsAtExpiry(OptionTypes type, Sides optionSide, bool explicitExpiry)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 2);
+		var expiry = fixture.data.From.AddDays(1); var next = DateTime.MinValue; var hedges = 0; var expiredBars = 0;
+		var strategy = await VerifyBatchTargets("0581_Black_Scholes_Delta_Hedge", fixture.data, (s, _) =>
+		{
+			SetParam(s, "StrikePrice", 60000m); SetParam(s, "Volatility", 0.8m); SetParam(s, "RiskFreeRate", 0.03m);
+			SetParam(s, "DaysToExpiry", 1); SetParam(s, "PositionSize", 4m); SetParam(s, "PositionSide", optionSide);
+			if (explicitExpiry) SetParam(s, "ExpiryTime", expiry);
+			SetParam(s, "OptionType", type); SetParam(s, "HedgeInterval", TimeSpan.FromMinutes(15));
+		}, (s, c) =>
+		{
+			var now = c.OpenTime.AddMinutes(1);
+			if (now >= expiry) { expiredBars++; return (true, 0m); }
+			if (!s.IsOnline || now < next) return (true, null);
+			next = now.AddMinutes(15); hedges++;
+			var years = (expiry - now).TotalDays / 365.0;
+			var d1 = (Math.Log((double)c.ClosePrice / 60000.0) + (0.03 + 0.8 * 0.8 / 2) * years) / (0.8 * Math.Sqrt(years));
+			var delta = (decimal)MathNet.Numerics.Distributions.Normal.CDF(0, 1, d1) - (type == OptionTypes.Put ? 1m : 0m);
+			var target = -delta * 4m * (optionSide == Sides.Buy ? 1m : -1m);
+			var step = s.Security.VolumeStep.Value;
+			return (true, Math.Truncate(target / step) * step);
+		});
+		IsTrue(hedges > 20 && expiredBars > 0); AreEqual(0m, strategy.Position);
+	}
+
+	[TestMethod, TestCategory("Shard06")]
+	[DataRow(OptionTypes.Call, false), DataRow(OptionTypes.Put, false)]
+	[DataRow(OptionTypes.Call, true), DataRow(OptionTypes.Put, true)]
+	public async Task S0582_FinishedArchivedCandlesPriceOptionsWithoutCreatingOrders(OptionTypes type, bool explicitExpiry)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 1);
+		var strategy = await CompileContractStrategy("0582_Black_Scholes_Option_Pricing");
+		SetParam(strategy, "StrikePrice", 60000m); SetParam(strategy, "Volatility", 0.2m);
+		SetParam(strategy, "RiskFreeRate", 0.05m); SetParam(strategy, "DaysToExpiry", 30); SetParam(strategy, "OptionType", type);
+		var orders = 0; strategy.OrderRegistering += _ => orders++;
+		dynamic model = strategy;
+		var expiry = fixture.bars[0].time.AddDays(30);
+		if (explicitExpiry) { expiry = expiry.AddHours(12); SetParam(strategy, "ExpiryTime", expiry); }
+		foreach (var bar in fixture.bars.Take(80))
+		{
+			var candle = new TimeFrameCandleMessage
+			{
+				OpenTime = bar.time, CloseTime = bar.time.AddMinutes(1).AddTicks(-1), TypedArg = TimeSpan.FromMinutes(1),
+				OpenPrice = bar.open, HighPrice = bar.high, LowPrice = bar.low, ClosePrice = bar.close, TotalVolume = bar.volume,
+				State = CandleStates.Active,
+			};
+			IsNull((object)model.EvaluatePrice(candle));
+			candle.State = CandleStates.Finished;
+			var actual = Convert.ToDecimal(model.EvaluatePrice(candle));
+			IsNull((object)model.EvaluatePrice(candle), "Repeated and unfinished candles must not advance the model.");
+			var years = (expiry - bar.time.AddMinutes(1)).TotalDays / 365.0;
+			var d1 = (Math.Log((double)bar.close / 60000) + 0.07 * years) / (0.2 * Math.Sqrt(years));
+			var d2 = d1 - 0.2 * Math.Sqrt(years);
+			var sign = type == OptionTypes.Call ? 1.0 : -1.0;
+			var expected = sign * ((double)bar.close * MathNet.Numerics.Distributions.Normal.CDF(0, 1, sign * d1)
+				- 60000 * Math.Exp(-0.05 * years) * MathNet.Numerics.Distributions.Normal.CDF(0, 1, sign * d2));
+			IsTrue(Math.Abs(actual - (decimal)expected) < 0.00001m);
+			AreEqual(actual, Convert.ToDecimal(model.LastOptionPrice));
+		}
+		AreEqual(0, orders); AreEqual(0m, strategy.Position);
+		SetParam(strategy, "ExpiryTime", expiry);
+		var clone = (Strategy)await strategy.CloneAsync(CancellationToken);
+		var saved = await strategy.SaveAsync(CancellationToken);
+		var restored = await CompileContractStrategy("0582_Black_Scholes_Option_Pricing");
+		await restored.LoadAsync(saved, CancellationToken);
+		foreach (var name in new[] { "StrikePrice", "Volatility", "RiskFreeRate", "DaysToExpiry", "ExpiryTime", "OptionType", "CandleType" })
+		{
+			AreEqual(strategy.Parameters[name].Value, clone.Parameters[name].Value, $"Clone lost {name}.");
+			AreEqual(strategy.Parameters[name].Value, restored.Parameters[name].Value, $"Settings round-trip lost {name}.");
+		}
+		AreEqual(DateTimeKind.Utc, ((DateTime)restored.Parameters["ExpiryTime"].Value).Kind);
+	}
+
+	[TestMethod, TestCategory("Shard05")]
+	[DataRow(false, false), DataRow(true, false), DataRow(false, true)]
+	public async Task S0573_PairedBandsScaleActualFillsOrCloseAfterExactlyHeldBars(bool profits, bool missingSpot)
+	{
+		var data = await CreateBatchPairArchive(missingSpot);
+		var chart = new ChartRecorder();
+		var pairs = new Dictionary<DateTime, decimal>();
+		var future = new Dictionary<DateTime, ICandleMessage>(); var spot = new Dictionary<DateTime, ICandleMessage>();
+		var spreads = new List<decimal>(); var last = DateTime.MinValue; var index = 0; var entryBar = 0; var stage = 0;
+		var entry = 0m; var initial = 0m; var previousPosition = 0m; var partial = 0; var timed = 0; var longs = 0; var shorts = 0;
+		var profitStep = profits ? 0.001m : 1000m; var holdBars = profits ? 1000 : 6;
+		Order pending = null;
+		await VerifyBatchTargets("0573_Bitcoin_CME_Spot_Spread", data, (s, other) =>
+		{
+			s.SetChart(chart.Chart);
+			SetParam(s, "SpotSecurity", other); SetParam(s, "Length", 20); SetParam(s, "BandMultiplier", 1.2m);
+			SetParam(s, "MaxHoldBars", holdBars); SetParam(s, "TakeProfitStepPercent", profitStep);
+			s.OrderRegistering += order => pending = order;
+			s.OwnTradeReceived += (_, trade) =>
+			{
+				var current = s.Position;
+				if (current != 0m && Math.Sign(current) != Math.Sign(previousPosition))
+				{ entry = trade.Trade.Price; initial = Math.Abs(current); entryBar = index; stage = 0; }
+				else if (Math.Abs(current) > Math.Abs(previousPosition))
+				{ entry = (entry * Math.Abs(previousPosition) + trade.Trade.Price * trade.Trade.Volume) / Math.Abs(current); initial = Math.Abs(current); }
+				previousPosition = current;
+			};
+		}, (s, c) =>
+		{
+			if (c.OpenTime <= last) return (false, null);
+			(c.SecurityId == data.Primary.Id.ToSecurityId() ? future : spot)[c.OpenTime] = c;
+			if (!future.TryGetValue(c.OpenTime, out var f) || !spot.TryGetValue(c.OpenTime, out var p)) return (false, null);
+			future.Remove(c.OpenTime); spot.Remove(c.OpenTime); last = c.OpenTime; index++;
+			var value = f.ClosePrice - p.ClosePrice;
+			pairs.Add(c.OpenTime, value);
+			decimal? target = null;
+			if (spreads.Count >= 20 && s.IsOnline && (pending is null || pending.State is OrderStates.Done or OrderStates.Failed))
+			{
+				var sample = spreads.TakeLast(20).ToArray(); var mean = sample.Average();
+				var sd = (decimal)Math.Sqrt((double)sample.Average(v => (v - mean) * (v - mean)));
+				if (s.Position == 0m && sd > 0m)
+				{
+					if (value < mean - 1.2m * sd) { target = s.Volume; longs++; }
+					if (value > mean + 1.2m * sd) { target = -s.Volume; shorts++; }
+				}
+				else if (s.Position != 0m)
+				{
+					if (index - entryBar >= holdBars) { target = 0m; timed++; }
+					else
+					{
+						var gain = (f.ClosePrice - entry) * Math.Sign(s.Position) / entry * 100m;
+						var reached = (int)Math.Clamp(decimal.Floor(gain / profitStep), 0m, 4m);
+						if (reached > stage)
+						{
+							var remaining = Math.Floor(initial * (4 - reached) / 4m / s.Security.VolumeStep.Value) * s.Security.VolumeStep.Value;
+							if (remaining < Math.Abs(s.Position)) { target = Math.Sign(s.Position) * remaining; stage = reached; if (remaining > 0m) partial++; }
+						}
+					}
+				}
+			}
+			spreads.Add(value);
+			return (true, target);
+		});
+		var spread = chart.ElementsOf(chart.Areas[1]).OfType<IChartLineElement>().Single();
+		var points = chart.DrawnOn(spread);
+		AreEqual(pairs.Count, points.Length);
+		AreEqual(points.Length, points.Select(p => p.Time).Distinct().Count());
+		foreach (var point in points)
+			IsTrue(Math.Abs(pairs[point.Time] - Convert.ToDecimal(point.Values[0])) < .00000001m);
+		IsTrue(longs > 0 && shorts > 0);
+		if (profits) IsTrue(partial > 0, "The four-level ladder must execute real partial closes.");
+		else IsTrue(timed > 0, "Holding time must close the actual position independently of a new band signal.");
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	[DataRow(false, false, false), DataRow(true, false, false)]
+	[DataRow(false, true, false), DataRow(false, false, true)]
+	public async Task S0575_AllThreeCompletedSpreadScoresAreRequiredForFullTargets(bool missingSpot, bool protection, bool takeProfit)
+	{
+		var data = await CreateBatchAlternatingPairArchive(missingSpot, protection);
+		var future = new Dictionary<DateTime, ICandleMessage>(); var spot = new Dictionary<DateTime, ICandleMessage>();
+		var points = new List<(DateTime time, decimal value)>(); var last = DateTime.MinValue; var entryTime = DateTime.MinValue;
+		var lastHoldingExit = DateTime.MinValue;
+		var previousPosition = 0m; var rejected = 0; var longs = 0; var shorts = 0; var timedExits = 0;
+		await VerifyBatchTargets("0575_Bitcoin_Futures_Spot_TriFrame", data, (s, other) =>
+		{
+			SetParam(s, "SpotSecurity", other); SetParam(s, "Length", 5); SetParam(s, "ZThreshold", 0.5m);
+			SetParam(s, "HoldDays", 1); SetParam(s, "TakeProfitPercent", takeProfit ? 0.005m : 0m); SetParam(s, "StopLossPercent", protection ? 0.005m : 0m);
+			s.OwnTradeReceived += (_, trade) =>
+			{
+				if (s.Position != 0m && Math.Sign(s.Position) != Math.Sign(previousPosition)) entryTime = trade.Trade.ServerTime;
+				previousPosition = s.Position;
+			};
+		}, (s, c) =>
+		{
+			if (c.OpenTime <= last) return (false, null);
+			var isFuture = c.SecurityId == data.Primary.ToSecurityId();
+			var expired = isFuture && s.Position != 0m && c.OpenTime.AddMinutes(1) >= entryTime.AddDays(1);
+			if (expired) { timedExits++; lastHoldingExit = c.OpenTime; }
+			(isFuture ? future : spot)[c.OpenTime] = c;
+			if (!future.TryGetValue(c.OpenTime, out var f) || !spot.TryGetValue(c.OpenTime, out var p)) return (expired, expired ? 0m : null);
+			last = c.OpenTime; future.Remove(c.OpenTime); spot.Remove(c.OpenTime);
+			points.Add((last, f.ClosePrice - p.ClosePrice));
+			decimal? Score(int minutes)
+			{
+				var completed = points.GroupBy(v => v.time.Ticks / TimeSpan.FromMinutes(minutes).Ticks)
+					.Where(g => g.Count() == minutes && g.Last().time.AddMinutes(1).Ticks % TimeSpan.FromMinutes(minutes).Ticks == 0)
+					.Select(g => g.Last().value).TakeLast(5).ToArray();
+				if (completed.Length != 5) return null;
+				var mean = completed.Average(); var sd = (decimal)Math.Sqrt((double)completed.Average(v => (v - mean) * (v - mean)));
+				return sd == 0m ? null : (completed[^1] - mean) / sd;
+			}
+			var scores = new[] { Score(1), Score(5), Score(15) };
+			if (expired) return (true, 0m);
+			if (c.OpenTime == lastHoldingExit) return (true, null);
+			if (scores.All(v => v is > 0.5m)) { longs++; return (true, s.Volume); }
+			if (scores.All(v => v is < -0.5m)) { shorts++; return (true, -s.Volume); }
+			rejected++; return (true, null);
+		}, protection ? 0.005m : takeProfit ? 0m : null, takeProfit ? 0.005m : 0m);
+		TestContext.WriteLine($"0575: long confirmations={longs}, short confirmations={shorts}, excluded={rejected}, holding exits={timedExits}");
+		IsTrue(longs > 0 && shorts > 0 && rejected > 0);
+		if (!protection && !takeProfit) IsTrue(timedExits > 0, "The controlled trends must exercise the independent holding deadline in both directions.");
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	public async Task S0575_HoldingDeadlineClosesFuturesAfterSpotFeedStops()
+	{
+		var from = new DateTime(2024, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+		var spotUntil = from.AddHours(12);
+		var data = await CreateBatchAlternatingPairArchive(false, false, spotUntil);
+		var future = new Dictionary<DateTime, decimal>(); var spot = new Dictionary<DateTime, decimal>();
+		var points = new List<(DateTime time, decimal value)>(); var last = DateTime.MinValue;
+		DateTime? entryTime = null; var deadlines = 0; var excludedAfterDisconnect = 0;
+		await VerifyBatchTargets("0575_Bitcoin_Futures_Spot_TriFrame", data, (s, other) =>
+		{
+			SetParam(s, "SpotSecurity", other); SetParam(s, "Length", 5); SetParam(s, "ZThreshold", 0.5m);
+			SetParam(s, "HoldDays", 1);
+			s.OwnTradeReceived += (_, trade) => { if (s.Position != 0m && entryTime is null) entryTime = trade.Trade.ServerTime; };
+		}, (s, c) =>
+		{
+			var isFuture = c.SecurityId == data.Primary.ToSecurityId();
+			if (isFuture && s.Position != 0m && entryTime is DateTime entered && c.OpenTime.AddMinutes(1) >= entered.AddDays(1))
+			{
+				IsTrue(c.OpenTime >= spotUntil); deadlines++; return (true, 0m);
+			}
+			if (c.OpenTime >= spotUntil) { excludedAfterDisconnect++; return (true, null); }
+			if (c.OpenTime <= last) return (false, null);
+			(isFuture ? future : spot)[c.OpenTime] = c.ClosePrice;
+			if (!future.TryGetValue(c.OpenTime, out var f) || !spot.TryGetValue(c.OpenTime, out var p)) return (false, null);
+			last = c.OpenTime; future.Remove(last); spot.Remove(last); points.Add((last, f - p));
+			decimal? Score(int minutes)
+			{
+				var values = points.GroupBy(v => v.time.Ticks / TimeSpan.FromMinutes(minutes).Ticks)
+					.Where(g => g.Count() == minutes && g.Last().time.AddMinutes(1).Ticks % TimeSpan.FromMinutes(minutes).Ticks == 0)
+					.Select(g => g.Last().value).TakeLast(5).ToArray();
+				if (values.Length != 5) return null;
+				var mean = values.Average(); var sd = (decimal)Math.Sqrt((double)values.Average(v => (v - mean) * (v - mean)));
+				return sd > 0m ? (values[^1] - mean) / sd : null;
+			}
+			return (true, new[] { Score(1), Score(5), Score(15) }.All(v => v is > 0.5m) ? s.Volume : null);
+		});
+		AreEqual(1, deadlines, "The actual open futures position must close at its first eligible holding deadline without a new spot price.");
+		IsTrue(excludedAfterDisconnect > 1000);
+	}
+
+	private async Task<ReplayMarketData> CreateBatchAlternatingPairArchive(bool missingSpot, bool adverseMoves, DateTime? spotUntil = null)
+	{
+		var archive = await AsmInit.CreateArchiveMarketData(CancellationToken);
+		var source = new List<ICandleMessage>();
+		await foreach (var candle in archive.Storage.GetCandleMessageStorage(archive.Primary.Id.ToSecurityId(), TimeSpan.FromMinutes(1).TimeFrame())
+			.LoadAsync(archive.From).WithCancellation(CancellationToken)) source.Add(candle);
+		var ordered = source.OrderBy(c => c.ClosePrice).ToArray(); IsTrue(ordered.Length > 1000);
+		var data = CreateContractMarket(archive.From, archive.From.AddDays(3), false);
+		// Whole archived BTC OHLC records form opposing controlled legs. The simulator symbols are proxies, not CME/Bitfinex history.
+		foreach (var secondary in new[] { false, true })
+		{
+			var bars = Enumerable.Range(0, 4320)
+				.Where(i => !secondary || (!missingSpot || i % 360 != 0) && (spotUntil is null || data.From.AddMinutes(i) < spotUntil.Value)).Select(i =>
+			{
+				var phase = i % 3600; var rank = phase <= 1800 ? phase : 3600 - phase;
+				if (secondary) rank = 1800 - rank;
+				// Brief adverse futures moves exercise stops while longer completed spread frames retain their trend.
+				else if (adverseMoves && i % 120 == 90) rank = Math.Clamp(rank + (phase <= 1800 ? -300 : 300), 0, 1800);
+				var candle = ordered[rank * (ordered.Length - 1) / 1800];
+				return (time: data.From.AddMinutes(i), open: candle.OpenPrice, high: candle.HighPrice, low: candle.LowPrice,
+					close: candle.ClosePrice, volume: candle.TotalVolume);
+			}).ToArray();
+			await SaveContractCandles(secondary ? data with { Primary = data.Secondary, Secondary = data.Primary } : data, TimeSpan.FromMinutes(1), bars);
+		}
+		return data;
+	}
+
+	private async Task<ReplayMarketData> CreateBatchPairArchive(bool missingSpot)
+	{
+		var archive = await AsmInit.CreateArchiveMarketData(CancellationToken);
+		var data = CreateContractMarket(archive.From, archive.From.AddDays(3), false);
+		foreach (var secondary in new[] { false, true })
+		{
+			var security = secondary ? archive.Secondary : archive.Primary;
+			var storage = archive.Storage.GetCandleMessageStorage(security.Id.ToSecurityId(), TimeSpan.FromMinutes(1).TimeFrame());
+			var bars = new List<(DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume)>();
+			for (var date = archive.From; date < data.To; date = date.AddDays(1))
+				await foreach (var c in storage.LoadAsync(date).WithCancellation(CancellationToken))
+					if (!secondary || !missingSpot || c.OpenTime.Minute != 0 || c.OpenTime.Hour % 6 != 0)
+						bars.Add((c.OpenTime, c.OpenPrice, c.HighPrice, c.LowPrice, c.ClosePrice, c.TotalVolume));
+			IsTrue(bars.Count > 1000);
+			await SaveContractCandles(secondary ? data with { Primary = data.Secondary, Secondary = data.Primary } : data, TimeSpan.FromMinutes(1), bars);
+		}
+		return data;
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	[DataRow(5), DataRow(10)]
+	public async Task S0580_AtrBricksRequireRealDistancesAndReverseTheFullPosition(int atrLength)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 2);
+		var bars = fixture.bars; var atr = BatchAtr(bars.Select(b => (b.high, b.low, b.close)).ToArray(), atrLength);
+		var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		decimal? anchor = null; var direction = 0; var brickCount = 0; var quiet = 0; var up = 0; var down = 0;
+		await VerifyBatchTargets("0580_Buy_Sell_Renko_Based", fixture.data, (s, _) => SetParam(s, "AtrLength", atrLength), (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (i == 0 || atr[i - 1] is not decimal size || size <= 0m) return (true, null);
+			if (anchor is null) { anchor = c.ClosePrice; return (true, null); }
+			var emitted = 0;
+			if (direction >= 0 && c.ClosePrice <= anchor.Value - (direction > 0 ? 2m : 1m) * size)
+			{
+				anchor -= (direction > 0 ? 2m : 1m) * size; direction = -1; emitted++;
+			}
+			else if (direction <= 0 && c.ClosePrice >= anchor.Value + (direction < 0 ? 2m : 1m) * size)
+			{
+				anchor += (direction < 0 ? 2m : 1m) * size; direction = 1; emitted++;
+			}
+			while (direction > 0 && c.ClosePrice >= anchor.Value + size) { anchor += size; emitted++; }
+			while (direction < 0 && c.ClosePrice <= anchor.Value - size) { anchor -= size; emitted++; }
+			if (emitted == 0) { quiet++; return (true, null); }
+			brickCount += emitted; if (direction > 0) up++; else down++;
+			return (true, direction * s.Volume);
+		});
+		IsTrue(brickCount > 20 && up > 0 && down > 0 && quiet > 0);
+	}
+
+	[TestMethod, TestCategory("Shard02")]
+	[DataRow(false), DataRow(true)]
+	public async Task S0578_OnlyCompletedHigherEmaEntersLongAndPreviousTrailClosesIt(bool dates)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3);
+		var bars = fixture.bars; var atr = BatchAtr(bars.Select(b => (b.high, b.low, b.close)).ToArray(), 5);
+		var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		var higher = bars.GroupBy(b => b.time.Ticks / TimeSpan.FromMinutes(10).Ticks)
+			.Where(g => g.Count() == 10).Select(g => (time: g.Last().time, close: g.Last().close)).ToArray();
+		var ema = BatchEma(higher.Select(v => v.close).ToArray(), 3);
+		var emaAt = higher.Select((v, i) => (v.time, ema: ema[i])).Where(v => v.ema is not null).ToDictionary(v => v.time, v => v.ema.Value);
+		decimal? currentEma = null; decimal? stop = null; var entries = 0; var trailExits = 0; var emaExits = 0; var cautions = 0;
+		var from = dates ? bars[600].time : fixture.data.From; var until = dates ? bars[^600].time : fixture.data.To;
+		await VerifyBatchTargets("0578_Bitcoin_Momentum", fixture.data, (s, _) =>
+		{
+			SetParam(s, "CandleType", TimeSpan.FromMinutes(1).TimeFrame());
+			SetParam(s, "HigherCandleType", TimeSpan.FromMinutes(10).TimeFrame()); SetParam(s, "EmaLength", 3);
+			SetParam(s, "AtrLength", 5); SetParam(s, "TrailStopLookback", 7); SetParam(s, "TrailStopMultiplier", 0.2m);
+			SetParam(s, "StartTime", from); SetParam(s, "EndTime", until);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime]; if (emaAt.TryGetValue(c.OpenTime, out var updated)) currentEma = updated;
+			if (atr[i] is not decimal range || currentEma is not decimal average || i < 6) return (true, null);
+			if (s.Position != 0m)
+			{
+				if (c.OpenTime > until || c.ClosePrice < average || stop is decimal previousStop && c.ClosePrice <= previousStop)
+				{
+					if (stop is decimal p && c.ClosePrice <= p) trailExits++; else emaExits++;
+					stop = null; return (true, 0m);
+				}
+				var level = bars.Skip(i - 6).Take(7).Max(v => v.high) - 0.2m * range;
+				stop = Math.Max(stop ?? decimal.MinValue, level);
+				return (true, null);
+			}
+			stop = null;
+			var caution = c.ClosePrice < c.OpenPrice && i > 0 && atr[i - 1] is decimal old && range > old;
+			if (caution) cautions++;
+			if (c.OpenTime >= from && c.OpenTime <= until && c.ClosePrice > average && !caution && range > 0m)
+			{
+				entries++; stop = bars.Skip(i - 6).Take(7).Max(v => v.high) - 0.2m * range;
+				return (true, s.Volume);
+			}
+			return (true, null);
+		});
+		IsTrue(entries > 0 && trailExits > 0 && cautions > 0);
+		TestContext.WriteLine($"0578: eligible entries={entries}, trailing exits={trailExits}, EMA/date exits={emaExits}, caution exclusions={cautions}");
+	}
+
+	[TestMethod, TestCategory("Shard01")]
+	[DataRow(3, false), DataRow(5, false), DataRow(3, true)]
+	public async Task S0577_ConfirmedRsiDivergencesRespectHourlyFiltersAndExecuteStops(int length, bool protection)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 3);
+		var bars = fixture.bars; var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		var rsi = BatchRsi(bars.Select(b => b.close).ToArray(), length);
+		var hours = bars.GroupBy(b => b.time.Ticks / TimeSpan.FromHours(1).Ticks).Where(g => g.Count() == 60)
+			.Select(g => (time: g.Last().time, close: g.Last().close)).ToArray();
+		var hourRsi = BatchRsi(hours.Select(v => v.close).ToArray(), 3);
+		var hourAt = hours.Select((v, i) => (v.time, rsi: hourRsi[i])).Where(v => v.rsi is not null).ToDictionary(v => v.time, v => v.rsi.Value);
+		decimal? hourly = null; (int index, decimal price, decimal rsi)? previousLow = null, previousHigh = null;
+		var entries = 0; var exits = 0; var prohibited = 0;
+		await VerifyBatchTargets("0577_Bullish_Divergence_Short_Term_Long_Trade_Finder", fixture.data, (s, _) =>
+		{
+			SetParam(s, "RsiLength", length); SetParam(s, "HourlyRsiLength", 3);
+			SetParam(s, "PivotLeft", 2); SetParam(s, "PivotRight", 1); SetParam(s, "MinPivotBars", 3); SetParam(s, "MaxPivotBars", 50);
+			SetParam(s, "RsiBullConditionMin", 80m); SetParam(s, "RsiHourEntryThreshold", 80m);
+			SetParam(s, "SellWhenRsi", 60m); SetParam(s, "StopLossPercent", protection ? 0.005m : 0m);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime]; if (hourAt.TryGetValue(c.OpenTime, out var updated)) hourly = updated;
+			var bull = false; var bear = false;
+			var center = i - 1;
+			if (center >= 2 && rsi[center] is decimal pivotRsi)
+			{
+				var window = Enumerable.Range(center - 2, 4).Where(j => j != center).ToArray();
+				if (window.All(j => bars[center].low < bars[j].low))
+				{
+					if (previousLow is { } low)
+					{
+						var distance = center - low.index;
+						bull = distance is >= 3 and <= 50 && bars[center].low < low.price && pivotRsi > low.rsi
+							&& pivotRsi < 80m && c.ClosePrice < low.price && hourly is < 80m;
+						if (!bull) prohibited++;
+					}
+					previousLow = (center, bars[center].low, pivotRsi);
+				}
+				if (window.All(j => bars[center].high > bars[j].high))
+				{
+					if (previousHigh is { } high)
+						bear = center - high.index is >= 3 and <= 50 && bars[center].high > high.price && pivotRsi < high.rsi;
+					previousHigh = (center, bars[center].high, pivotRsi);
+				}
+			}
+			if (s.Position > 0m && (rsi[i] is > 60m || bear)) { exits++; return (true, 0m); }
+			if (s.Position == 0m && bull) { entries++; return (true, s.Volume); }
+			return (true, null);
+		}, protection ? 0.005m : null);
+		IsTrue(entries > 0 && prohibited > 0);
+		if (!protection) IsTrue(exits > 0);
+	}
+
+	[TestMethod, TestCategory("Shard04")]
+	[DataRow(false, false), DataRow(true, false), DataRow(false, true), DataRow(true, true)]
+	public async Task S0580_DoublePatternsRequireConfirmedNecklineCrossesAndFrozenRisk(bool reverse, bool failingPattern)
+	{
+		var fixture = await CreateBatchPatternArchive(reverse, failingPattern);
+		var bars = fixture.bars; var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		var pivots = new List<(bool low, int index, decimal price)>();
+		decimal? stop = null, target = null; var used = -1; var entries = 0; var exits = 0; var patterns = 0; var stopExits = 0; var profitExits = 0;
+		await VerifyBatchTargets("0580_Bjorgum_Double_Tap", fixture.data, (s, _) =>
+		{
+			SetParam(s, "PivotLength", 2); SetParam(s, "TargetFib", 50m);
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime]; var center = i - 2;
+			if (center >= 2)
+			{
+				var neighbors = Enumerable.Range(center - 2, 5).Where(j => j != center).ToArray();
+				var low = neighbors.All(j => bars[center].low < bars[j].low);
+				var high = neighbors.All(j => bars[center].high > bars[j].high);
+				if (low != high)
+				{
+					var point = (low, index: center, price: low ? bars[center].low : bars[center].high);
+					if (pivots.Count == 0 || pivots[^1].low != low) pivots.Add(point);
+					else if (low ? point.price < pivots[^1].price : point.price > pivots[^1].price) pivots[^1] = point;
+				}
+			}
+			if (s.Position != 0m)
+			{
+				if (s.Position > 0m ? c.ClosePrice <= stop.Value || c.ClosePrice >= target.Value : c.ClosePrice >= stop.Value || c.ClosePrice <= target.Value)
+				{
+					if (s.Position > 0m ? c.ClosePrice <= stop.Value : c.ClosePrice >= stop.Value) stopExits++; else profitExits++;
+					exits++; return (true, 0m);
+				}
+				return (true, null);
+			}
+			if (pivots.Count < 3 || i == 0) return (true, null);
+			var a = pivots[^3]; var b = pivots[^2]; var d = pivots[^1];
+			if (d.index == used || a.low != d.low || a.low == b.low) return (true, null);
+			var edge = a.low ? Math.Min(a.price, d.price) : Math.Max(a.price, d.price);
+			var height = Math.Abs(b.price - edge);
+			if (height <= 0m || Math.Abs(a.price - d.price) / height * 100m > 15m) return (true, null);
+			patterns++;
+			var crossed = a.low ? bars[i - 1].close <= b.price && c.ClosePrice > b.price : bars[i - 1].close >= b.price && c.ClosePrice < b.price;
+			if (!crossed) return (true, null);
+			used = d.index; entries++; stop = edge; target = b.price + (a.low ? 1m : -1m) * height * 0.5m;
+			return (true, a.low ? s.Volume : -s.Volume);
+		});
+		IsTrue(entries > 0 && exits > 0 && patterns > entries);
+		if (failingPattern) IsTrue(stopExits > 0, "A failed confirmed pattern must execute its full stop exit.");
+		else IsTrue(profitExits > 0, "A successful confirmed pattern must execute its full profit exit.");
+	}
+
+	private async Task<(ReplayMarketData data, (DateTime time, decimal open, decimal high, decimal low, decimal close, decimal volume)[] bars)> CreateBatchPatternArchive(bool reverse, bool failingPattern)
+	{
+		var archive = await AsmInit.CreateArchiveMarketData(CancellationToken);
+		var source = new List<ICandleMessage>();
+		await foreach (var candle in archive.Storage.GetCandleMessageStorage(archive.Primary.Id.ToSecurityId(), TimeSpan.FromMinutes(1).TimeFrame())
+			.LoadAsync(archive.From).WithCancellation(CancellationToken)) source.Add(candle);
+		var ordered = source.OrderBy(c => c.ClosePrice).ToArray(); IsTrue(ordered.Length > 1000);
+		int[] shape = [50,40,30,20,10,5,10,20,30,40,50,40,30,20,10,5,10,20,30,40,50,60,70,80,90,100,95,90,80,70,60,50,40,50,60,70,80,90,100,90,80,70,60,50,40,30,20,10,0];
+		if (failingPattern) { shape[22] = 50; shape[23] = 40; shape[24] = 30; shape[25] = 10; shape[26] = 0; }
+		var bars = Enumerable.Range(0, shape.Length * 6).Select(i =>
+		{
+			var fraction = reverse ? 100 - shape[i % shape.Length] : shape[i % shape.Length];
+			var c = ordered[fraction * (ordered.Length - 1) / 100];
+			return (time: archive.From.AddMinutes(i), open: c.OpenPrice, high: c.HighPrice, low: c.LowPrice, close: c.ClosePrice, volume: c.TotalVolume);
+		}).ToArray();
+		var data = CreateContractMarket(archive.From, archive.From.AddMinutes(bars.Length), false);
+		await SaveContractCandles(data, TimeSpan.FromMinutes(1), bars);
+		return (data, bars);
+	}
+
+	[TestMethod, TestCategory("Shard07")]
+	[DataRow(false), DataRow(true)]
+	public async Task S0575_BullBearPowerCrossesUseFrozenPercentileAtrProfitLadders(bool profits)
+	{
+		var fixture = await CreateNextArchivedFixture(TimeSpan.FromMinutes(1), 2);
+		var bars = fixture.bars; var indices = bars.Select((b, i) => (b.time, i)).ToDictionary(v => v.time, v => v.i);
+		var ema = BatchEma(bars.Select(b => b.close).ToArray(), 5); var atr = BatchAtr(bars.Select(b => (b.high, b.low, b.close)).ToArray(), 5);
+		var powers = new List<decimal>(); decimal? previousZ = null;
+		var entry = 0m; var initial = 0m; var previousPosition = 0m; var stage = 0;
+		decimal[] planned = [], distances = []; var partial = 0; var zeroExits = 0; var longs = 0; var shorts = 0;
+		var first = profits ? 0.2m : 1000m; Order pending = null;
+		await VerifyBatchTargets("0575_BullBear_Volume_Percentile_TP", fixture.data, (s, _) =>
+		{
+			SetParam(s, "EmaLength", 5); SetParam(s, "ZLength", 15); SetParam(s, "AtrLength", 5);
+			SetParam(s, "VolumeLength", 10); SetParam(s, "PercentileLength", 10); SetParam(s, "ZThreshold", 0.7m);
+			SetParam(s, "Target1", first); SetParam(s, "Target2", first * 2m); SetParam(s, "Target3", first * 4m);
+			s.OrderRegistering += order => pending = order;
+			s.OwnTradeReceived += (_, trade) =>
+			{
+				if (s.Position != 0m && Math.Sign(s.Position) != Math.Sign(previousPosition))
+				{ entry = trade.Trade.Price; initial = Math.Abs(s.Position); distances = planned; stage = 0; }
+				else if (Math.Abs(s.Position) > Math.Abs(previousPosition))
+				{ entry = (entry * Math.Abs(previousPosition) + trade.Trade.Price * trade.Trade.Volume) / Math.Abs(s.Position); initial = Math.Abs(s.Position); }
+				previousPosition = s.Position;
+			};
+		}, (s, c) =>
+		{
+			var i = indices[c.OpenTime];
+			if (ema[i] is not decimal average) return (true, null);
+			powers.Add(c.HighPrice + c.LowPrice - 2m * average);
+			if (powers.Count < 15 || i < 9 || atr[i] is not decimal range) return (true, null);
+			var sample = powers.TakeLast(15).ToArray(); var mean = sample.Average();
+			var sd = (decimal)Math.Sqrt((double)sample.Average(v => (v - mean) * (v - mean)));
+			decimal? z = sd == 0m ? null : (sample[^1] - mean) / sd;
+			var before = previousZ; previousZ = z;
+			if (before is null || z is null || pending is not null && pending.State is not (OrderStates.Done or OrderStates.Failed)) return (true, null);
+			var sign = before <= 0.7m && z > 0.7m ? 1 : before >= -0.7m && z < -0.7m ? -1 : 0;
+			if (sign != 0 && range > 0m)
+			{
+				var window = bars.Skip(i - 9).Take(10).ToArray(); var volumeMean = window.Average(v => v.volume);
+				if (volumeMean <= 0m) return (true, null);
+				var volumeRank = window.Count(v => v.volume <= c.TotalVolume) / 10m;
+				var priceRank = window.Count(v => v.close <= c.ClosePrice) / 10m;
+				var factor = c.TotalVolume / volumeMean * (0.5m + volumeRank) * (0.5m + (sign > 0 ? 1m - priceRank : priceRank));
+				if (factor <= 0m) return (true, null);
+				planned = new[] { first, first * 2m, first * 4m }.Select(v => v * range * factor).ToArray();
+				if (sign > 0) longs++; else shorts++;
+				return (true, sign * s.Volume);
+			}
+			if (s.Position > 0m && before >= 0m && z < 0m || s.Position < 0m && before <= 0m && z > 0m)
+			{ zeroExits++; return (true, 0m); }
+			if (s.Position != 0m)
+			{
+				var gain = (c.ClosePrice - entry) * Math.Sign(s.Position); var reached = distances.Count(v => gain >= v);
+				if (reached > stage)
+				{
+					var remaining = Math.Floor(initial * (3 - reached) / 3m / s.Security.VolumeStep.Value) * s.Security.VolumeStep.Value;
+					if (remaining < Math.Abs(s.Position)) { stage = reached; if (remaining > 0m) partial++; return (true, Math.Sign(s.Position) * remaining); }
+				}
+			}
+			return (true, null);
+		});
+		IsTrue(longs > 0 && shorts > 0);
+		if (profits) IsTrue(partial > 0); else IsTrue(zeroExits > 0);
+	}
+
 	private static decimal?[] BatchEma(IReadOnlyList<decimal> prices, int length)
 	{
 		var result = new decimal?[prices.Count];
 		if (prices.Count < length) return result;
 		var value = prices.Take(length).Average(); result[length - 1] = value;
 		for (var i = length; i < prices.Count; i++) { value += (prices[i] - value) * 2m / (length + 1m); result[i] = value; }
+		return result;
+	}
+
+	private static decimal?[] BatchAtr(IReadOnlyList<(decimal high, decimal low, decimal close)> bars, int length)
+	{
+		var result = new decimal?[bars.Count]; var value = 0m;
+		for (var i = 0; i < bars.Count; i++)
+		{
+			var range = bars[i].high - bars[i].low;
+			if (i > 0) range = Math.Max(range, Math.Max(Math.Abs(bars[i].high - bars[i - 1].close), Math.Abs(bars[i].low - bars[i - 1].close)));
+			var count = Math.Min(i + 1, length); value = (value * (count - 1m) + range) / count;
+			if (i >= length - 1) result[i] = value;
+		}
 		return result;
 	}
 
@@ -355,6 +11899,68 @@ public abstract partial class StrategyTests
 			if (i >= length) result[i] = gain + loss == 0m ? result[i - 1] ?? 50m : 100m * gain / (gain + loss);
 		}
 		return result;
+	}
+
+	// The last candle has no successor to supply liquidity. Replay the bid/ask already stored with the candles.
+	private static void SubscribeReplayQuotes(Strategy strategy)
+	{
+		strategy.ProcessStateChanged += changed =>
+		{
+			if (ReferenceEquals(changed, strategy) && strategy.ProcessState == ProcessStates.Started)
+				strategy.Subscribe(new Subscription(DataType.Level1, strategy.Security));
+		};
+	}
+
+	private async Task<Strategy> VerifyBatchTargets(string key, ReplayMarketData data, Action<Strategy, Security> configure,
+		Func<Strategy, ICandleMessage, (bool ready, decimal? target)> reference, decimal? nativeStopPercent = null, decimal nativeTakePercent = 0m, bool trailing = false)
+	{
+		var strategy = await CompileContractStrategy(key);
+		var waiting = false; var delta = 0m; var expected = 0; var count = 0; var rejected = 0; var fills = 0;
+		var orders = new List<Order>(); Order pending = null;
+		NextNativeFillReference native = null; var nativeExits = 0;
+		await AsmInit.RunScenario(strategy, CancellationToken, data, (s, other) =>
+		{
+			s.Volume = 4m;
+			configure(s, other);
+			if (nativeStopPercent is not null) native = new NextNativeFillReference(s);
+			s.CandleReceived += (_, candle) =>
+			{
+				if (candle.State != CandleStates.Finished) return;
+				var result = reference(s, candle);
+				if (!result.ready) return;
+				IsFalse(waiting, $"{key}: the previous independent signal did not register its order.");
+				if (result.target is not decimal target || target == s.Position || !s.IsOnline
+					|| pending is not null && pending.State is not (OrderStates.Done or OrderStates.Failed))
+				{ rejected++; return; }
+				delta = target - s.Position; waiting = true; expected++;
+			};
+			s.OrderRegistering += order =>
+			{
+				if (!waiting && native is not null)
+				{
+					native.RecordExit(order); nativeExits++; pending = order; count++; orders.Add(order); return;
+				}
+				IsTrue(waiting, $"{key}: an order has no independent signal, or used unformed/stale data.");
+				AreEqual(delta > 0m ? Sides.Buy : Sides.Sell, order.Side);
+				AreEqual(Math.Abs(delta), order.Volume, "Orders must reach the full independently calculated target from the actually filled position.");
+				AreEqual(OrderTypes.Market, order.Type); AreEqual(s.Security.Id, order.Security.Id);
+				waiting = false; pending = order; count++; orders.Add(order);
+			};
+			s.OwnTradeReceived += (_, trade) =>
+			{
+				IsTrue(orders.Contains(trade.Order)); IsTrue(trade.Trade.Volume > 0m); fills++;
+			};
+		}, null, null, true, TimeSpan.FromSeconds(90));
+		IsFalse(waiting); AreEqual(expected + nativeExits, count); IsTrue(count > 0 && fills >= count && rejected > 0);
+		if (native is not null)
+		{
+			IsTrue(nativeExits > 0, "The native protection must actually register and fill a full opposite order.");
+			var errors = native.Violations(nativeStopPercent.Value, nativeTakePercent, true, trailing);
+			AreEqual(0, errors.Length, string.Join(Environment.NewLine, errors));
+		}
+		foreach (var order in orders) { AreEqual(OrderStates.Done, order.State); AreEqual(0m, order.Balance); }
+		TestContext.WriteLine($"{key}, python={IsPython}: independent orders={expected}, actual orders={count}, fills={fills}, excluded signals={rejected}");
+		return strategy;
 	}
 
 	[TestMethod, TestCategory("Shard03")]
@@ -483,26 +12089,18 @@ public abstract partial class StrategyTests
 		{
 			public Order Order;
 			public DateTime Time;
-			public decimal Position, Entry, Filled;
+			public decimal Position, Entry, Best, Filled;
 		}
 
 		private readonly Strategy _strategy;
 		private readonly LinkedList<(decimal price, decimal quantity)> _lots = [];
 		private readonly Dictionary<DateTime, List<decimal>> _marks = [];
 		private readonly Dictionary<Order, Exit> _exits = new(ReferenceEqualityComparer.Instance);
+		private decimal _entryPrice, _best;
 		public decimal Position { get; private set; }
 		public int ExitCount => _exits.Count;
-		public decimal EntryPrice
-		{
-			get
-			{
-				if (_lots.Count == 0) return 0m;
-				var price = _lots.Sum(l => l.price * l.quantity) / _lots.Sum(l => l.quantity);
-				return _strategy.Security.PriceStep is decimal step
-					? price.ShrinkPrice(step, _strategy.Security.Decimals)
-					: price;
-			}
-		}
+		public decimal AveragePrice => _lots.Count == 0 ? 0m : _lots.Sum(l => l.price * l.quantity) / _lots.Sum(l => l.quantity);
+		public decimal EntryPrice => _entryPrice;
 
 		public NextNativeFillReference(Strategy strategy)
 		{
@@ -512,10 +12110,13 @@ public abstract partial class StrategyTests
 				if (price <= 0m) return;
 				if (!_marks.TryGetValue(strategy.CurrentTime, out var prices)) _marks.Add(strategy.CurrentTime, prices = []);
 				prices.Add(price);
+				if (Position > 0m) _best = Math.Max(_best, price);
+				if (Position < 0m) _best = Math.Min(_best, price);
 			}
-			strategy.CandleReceived += (_, c) => Mark(c.ClosePrice);
+			strategy.CandleReceived += (_, c) => { if (c.SecurityId == strategy.Security.ToSecurityId()) Mark(c.ClosePrice); };
 			strategy.Level1Received += (_, q) =>
 			{
+				if (q.SecurityId != strategy.Security.ToSecurityId()) return;
 				foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice, Level1Fields.LastTradePrice })
 					if (q.Changes.TryGetValue(field, out var raw) && raw is decimal price) Mark(price);
 			};
@@ -524,6 +12125,7 @@ public abstract partial class StrategyTests
 				if (_exits.TryGetValue(t.Order, out var exit)) exit.Filled += t.Trade.Volume;
 				var quantity = t.Trade.Volume;
 				var signed = t.Order.Side == Sides.Buy ? quantity : -quantity;
+				var before = Position;
 				if (Position != 0m && Math.Sign(Position) != Math.Sign(signed))
 				{
 					var closing = Math.Min(quantity, Math.Abs(Position));
@@ -539,6 +12141,14 @@ public abstract partial class StrategyTests
 				}
 				if (quantity > 0m) _lots.AddLast((t.Trade.Price, quantity));
 				Position += signed;
+				if (Position == 0m)
+					_entryPrice = 0m;
+				else if (before == 0m || Math.Sign(before) != Math.Sign(Position))
+					_best = _entryPrice = t.Trade.Price;
+				else
+					_entryPrice = _strategy.Security.PriceStep is decimal step
+						? AveragePrice.ShrinkPrice(step, _strategy.Security.Decimals)
+						: AveragePrice;
 			};
 		}
 
@@ -548,19 +12158,20 @@ public abstract partial class StrategyTests
 				throw new InvalidOperationException("A native exit must oppose the actual filled position.");
 			if (order.Volume != Math.Abs(Position))
 				throw new InvalidOperationException($"Native exit {order.Volume} differs from filled exposure {Position}.");
-			_exits.Add(order, new Exit { Order = order, Time = _strategy.CurrentTime, Position = Position, Entry = EntryPrice });
+			_exits.Add(order, new Exit { Order = order, Time = _strategy.CurrentTime, Position = Position, Entry = EntryPrice, Best = _best });
 		}
 
-		public string[] Violations(decimal stop, decimal take, bool percent)
+		public string[] Violations(decimal stop, decimal take, bool percent, bool trailing = false)
 		{
 			var errors = new List<string>();
 			foreach (var exit in _exits.Values)
 			{
-				var stopDistance = percent ? exit.Entry * stop / 100m : stop;
+				var reference = trailing ? exit.Best : exit.Entry;
+				var stopDistance = percent ? reference * stop / 100m : stop;
 				var takeDistance = percent ? exit.Entry * take / 100m : take;
 				var prices = _marks.TryGetValue(exit.Time, out var observed) ? observed : [];
 				var activated = prices.Any(price =>
-					stop > 0m && (exit.Position > 0m ? price <= exit.Entry - stopDistance : price >= exit.Entry + stopDistance)
+					stop > 0m && (exit.Position > 0m ? price <= reference - stopDistance : price >= reference + stopDistance)
 					|| take > 0m && (exit.Position > 0m ? price >= exit.Entry + takeDistance : price <= exit.Entry - takeDistance));
 				if (!activated || exit.Filled != exit.Order.Volume || exit.Order.Type != OrderTypes.Market)
 					errors.Add($"Native exit at {exit.Time:O}: filled exposure={exit.Position}, FIFO entry={exit.Entry}, marks=[{string.Join(",", prices)}], stop={stopDistance}, take={takeDistance}, executed={exit.Filled}/{exit.Order.Volume}, type={exit.Order.Type}, triggered={activated}.");

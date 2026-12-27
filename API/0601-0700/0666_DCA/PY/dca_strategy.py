@@ -1,12 +1,11 @@
 import clr
-import math
 
 clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.BusinessEntities")
 clr.AddReference("StockSharp.Algo.Strategies")
 
-from System import DateTime, DayOfWeek, TimeSpan, Decimal
+from System import DateTime, DayOfWeek, TimeSpan, Decimal, Math
 from StockSharp.Messages import DataType, CandleStates
 from StockSharp.Algo.Strategies import Strategy
 
@@ -94,24 +93,22 @@ class dca_strategy(Strategy):
             if self._eligible_bars % int(self._every_x_candles.Value) != 0:
                 return
 
-        price = float(candle.ClosePrice)
+        price = candle.ClosePrice
         if price <= 0 or self.Security is None:
             return
 
-        step = float(self.Security.VolumeStep)
-        if step <= 0:
-            step = 0.001
-        max_volume = float(self.Security.MaxVolume)
-        if max_volume <= 0:
-            max_volume = float("inf")
-
-        # Never round a quote-valued investment UP above the budget.
-        volume = math.floor(min(float(self._capital_to_invest.Value) / price, max_volume) / step) * step
-        min_volume = float(self.Security.MinVolume)
-        if volume <= 0 or (min_volume > 0 and volume < min_volume):
+        step = self.Security.VolumeStep
+        if step is None or step <= 0:
+            step = Decimal(1) / Decimal(1000)
+        max_volume = self.Security.MaxVolume
+        if max_volume is None or max_volume <= 0:
+            max_volume = Decimal.MaxValue
+        volume = Math.Floor(min(Decimal(self._capital_to_invest.Value) / price, max_volume) / step) * step
+        min_volume = self.Security.MinVolume
+        if volume <= 0 or (min_volume is not None and min_volume > 0 and volume < min_volume):
             return
 
-        self.BuyMarket(Decimal.Parse(str(volume)))
+        self.BuyMarket(volume)
         if weekday_mode:
             self._last_weekday_purchase = date
 

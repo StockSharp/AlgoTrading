@@ -1,79 +1,78 @@
 import clr
 
-clr.AddReference("StockSharp.Messages")
-clr.AddReference("StockSharp.Algo")
-clr.AddReference("StockSharp.Algo.Indicators")
-clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("Ecng.Logging")
+import Ecng.Logging
+clr.ImportExtensions(Ecng.Logging)
 
-from System import TimeSpan
-from StockSharp.Messages import DataType, CandleStates
-from StockSharp.Algo.Indicators import ExponentialMovingAverage
+clr.AddReference("StockSharp.Algo")
+clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.Algo.Indicators")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
+
+from System import DateTime, DateTimeKind, TimeSpan, DayOfWeek, Decimal, Math, Convert, InvalidOperationException, Nullable, Array, UInt32
+from System.Globalization import CultureInfo
+from StockSharp.Messages import DataType, CandleStates, OrderStates, Unit, UnitTypes, Sides
 from StockSharp.Algo.Strategies import Strategy
+from StockSharp.BusinessEntities import Security, Subscription
 
 class earnings_splits_dividends_strategy(Strategy):
-    """
-    EMA crossover strategy.
-    Uses fast and slow EMA to generate entry/exit signals.
-    """
+    """Subscribes to corporate news, filters action headlines and records matching announcements without trading."""
 
     def __init__(self):
         super(earnings_splits_dividends_strategy, self).__init__()
-        self._fast_ema_period = self.Param("FastEmaPeriod", 120) \
-            .SetDisplay("Fast EMA", "Fast EMA period", "Indicators")
-        self._slow_ema_period = self.Param("SlowEmaPeriod", 450) \
-            .SetDisplay("Slow EMA", "Slow EMA period", "Indicators")
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(1))) \
-            .SetDisplay("Candle Type", "Candle type for strategy", "General")
-
-        self._prev_fast_ema = 0.0
-        self._prev_slow_ema = 0.0
+        self._settings = {}
+        self._settings["IsEarningsEnabled"] = self.Param("IsEarningsEnabled", True).SetDisplay("IsEarningsEnabled", "IsEarningsEnabled switch.", "Parameters")
+        self._settings["IsSplitsEnabled"] = self.Param("IsSplitsEnabled", True).SetDisplay("IsSplitsEnabled", "IsSplitsEnabled switch.", "Parameters")
+        self._settings["IsDividendsEnabled"] = self.Param("IsDividendsEnabled", True).SetDisplay("IsDividendsEnabled", "IsDividendsEnabled switch.", "Parameters")
+        self._seen = set(); self.AnnouncementCount = 0; self.LastHeadline = ""
+        self.NewsReceived += self._receive_news
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def IsEarningsEnabled(self):
+        return self._settings["IsEarningsEnabled"].Value
 
+    @IsEarningsEnabled.setter
+    def IsEarningsEnabled(self, value):
+        self._settings["IsEarningsEnabled"].Value = value
+
+    @property
+    def IsSplitsEnabled(self):
+        return self._settings["IsSplitsEnabled"].Value
+
+    @IsSplitsEnabled.setter
+    def IsSplitsEnabled(self, value):
+        self._settings["IsSplitsEnabled"].Value = value
+
+    @property
+    def IsDividendsEnabled(self):
+        return self._settings["IsDividendsEnabled"].Value
+
+    @IsDividendsEnabled.setter
+    def IsDividendsEnabled(self, value):
+        self._settings["IsDividendsEnabled"].Value = value
+
+    def GetWorkingSecurities(self):
+        return []
 
     def OnReseted(self):
         super(earnings_splits_dividends_strategy, self).OnReseted()
-        self._prev_fast_ema = 0.0
-        self._prev_slow_ema = 0.0
+        self._seen = set(); self.AnnouncementCount = 0; self.LastHeadline = ""
+
     def OnStarted2(self, time):
         super(earnings_splits_dividends_strategy, self).OnStarted2(time)
+        self.Subscribe(Subscription(DataType.News))
 
-        fast_ema = ExponentialMovingAverage()
-        fast_ema.Length = self._fast_ema_period.Value
-        slow_ema = ExponentialMovingAverage()
-        slow_ema.Length = self._slow_ema_period.Value
+    def _receive_news(self, subscription, news):
+        self.EvaluateNews(news)
 
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.Bind(fast_ema, slow_ema, self.on_process).Start()
-
-        area = self.CreateChartArea()
-        if area is not None:
-            self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, fast_ema)
-            self.DrawIndicator(area, slow_ema)
-            self.DrawOwnTrades(area)
-
-    def on_process(self, candle, fast_val, slow_val):
-        if candle.State != CandleStates.Finished:
-            return
-
-        fast_v = float(fast_val)
-        slow_v = float(slow_val)
-
-        if self._prev_fast_ema == 0.0 or self._prev_slow_ema == 0.0:
-            self._prev_fast_ema = fast_v
-            self._prev_slow_ema = slow_v
-            return
-
-        if self._prev_fast_ema <= self._prev_slow_ema and fast_v > slow_v and self.Position <= 0:
-            self.BuyMarket()
-        elif self._prev_fast_ema >= self._prev_slow_ema and fast_v < slow_v and self.Position >= 0:
-            self.SellMarket()
-
-        self._prev_fast_ema = fast_v
-        self._prev_slow_ema = slow_v
+    def EvaluateNews(self, news):
+        if news is None or not news.Headline or not news.Headline.strip() or news.Security is not None and self.Security is not None and news.Security.Id.upper() != self.Security.Id.upper(): return False
+        import re
+        words = set(re.findall("[a-z]+", news.Headline.lower())); match = self.IsEarningsEnabled and bool(words.intersection(("earning", "earnings"))) or self.IsSplitsEnabled and bool(words.intersection(("split", "splits"))) or self.IsDividendsEnabled and bool(words.intersection(("dividend", "dividends")))
+        identity = news.Id if news.Id is not None else str(news.ServerTime.Ticks) + ":" + (news.Security.Id if news.Security is not None else "") + ":" + news.Headline
+        if not match or identity in self._seen: return False
+        self._seen.add(identity); self.AnnouncementCount += 1; self.LastHeadline = news.Headline; self.AddInfoLog("{0}: {1}", news.ServerTime, news.Headline); return True
 
     def CreateClone(self):
         return earnings_splits_dividends_strategy()

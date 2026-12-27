@@ -2,123 +2,167 @@ namespace StockSharp.Samples.Strategies;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
 using StockSharp.Messages;
 
-/// <summary>
-/// 80-20 strategy - trades when price closes near extremes of the candle.
-/// Buys on strong bullish candles (close near high, open near low).
-/// Sells on strong bearish candles (open near high, close near low).
-/// Uses EMA as trend filter.
-/// </summary>
+/// <summary>80 20 strategy.</summary>
 public class EightyTwentyStrategy : Strategy
 {
-	private readonly StrategyParam<DataType> _candleType;
-	private readonly StrategyParam<decimal> _rangePercent;
-	private readonly StrategyParam<int> _emaLength;
-	private readonly StrategyParam<int> _cooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<decimal> _pRangePercent;
+	private readonly StrategyParam<int> _pCooldownBars;
 
-	private ExponentialMovingAverage _ema;
-	private int _cooldownRemaining;
+	private int _cooldown;
+	private int _barIndex;
+	private int _entryIndex;
+	private decimal _peak;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	public DataType CandleType { get => _candleType.Value; set => _candleType.Value = value; }
-	public decimal RangePercent { get => _rangePercent.Value; set => _rangePercent.Value = value; }
-	public int EmaLength { get => _emaLength.Value; set => _emaLength.Value = value; }
-	public int CooldownBars { get => _cooldownBars.Value; set => _cooldownBars.Value = value; }
-
+	/// <summary>Initializes the strategy parameters.</summary>
 	public EightyTwentyStrategy()
 	{
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(30).TimeFrame())
-			.SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(30).TimeFrame()).SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pRangePercent = Param(nameof(RangePercent), 0.2m).SetDisplay("Range Percent", "Fraction of candle range for trigger zone", "General");
+		_pCooldownBars = Param(nameof(CooldownBars), 10).SetDisplay("Cooldown Bars", "Bars between trades", "Risk");
+		OrderRegistering += order => _pendingOrder = order;
+	}
 
-		_rangePercent = Param(nameof(RangePercent), 0.2m)
-			.SetDisplay("Range Percent", "Fraction of candle range for trigger zone", "General");
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
 
-		_emaLength = Param(nameof(EmaLength), 20)
-			.SetGreaterThanZero()
-			.SetDisplay("EMA Length", "EMA trend filter period", "Indicators");
+	/// <summary>Range Percent.</summary>
+	public decimal RangePercent
+	{
+		get => _pRangePercent.Value;
+		set => _pRangePercent.Value = value;
+	}
 
-		_cooldownBars = Param(nameof(CooldownBars), 10)
-			.SetDisplay("Cooldown Bars", "Bars between trades", "Risk");
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars
+	{
+		get => _pCooldownBars.Value;
+		set => _pCooldownBars.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-		=> [(Security, CandleType)];
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-		_ema = null;
-		_cooldownRemaining = 0;
+		ResetState();
+	}
+
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_cooldown = 0;
+		_barIndex = -1;
+		_entryIndex = -1;
+		_peak = 0m;
+
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		_ema = new ExponentialMovingAverage { Length = EmaLength };
-
+		ResetState();
+		if (RangePercent <= 0m || RangePercent >= .5m)
+			throw new InvalidOperationException("The edge fraction must lie between zero and one half.");
+		if (CooldownBars < 0)
+			throw new InvalidOperationException("The cooldown cannot be negative.");
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(_ema, ProcessCandle)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _ema);
 			DrawOwnTrades(area);
 		}
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal emaVal)
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
 
-		if (!IsFormedAndOnlineAndAllowTrading())
-			return;
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
 
-		if (_cooldownRemaining > 0)
-		{
-			_cooldownRemaining--;
-			return;
-		}
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
 
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		_barIndex++;
 		var range = candle.HighPrice - candle.LowPrice;
-		if (range <= 0)
+		var isBuy = range > 0m && candle.OpenPrice <= candle.LowPrice + range * RangePercent && candle.ClosePrice >= candle.HighPrice - range * RangePercent;
+		var isSell = range > 0m && candle.OpenPrice >= candle.HighPrice - range * RangePercent && candle.ClosePrice <= candle.LowPrice + range * RangePercent;
+		if (_cooldown > 0)
+			_cooldown--;
+		var canEnter = _cooldown == 0;
+		if (!CanTrade)
 			return;
-
-		var offset = RangePercent * range;
-
-		var triggerGreen = candle.ClosePrice >= candle.HighPrice - offset &&
-			candle.OpenPrice <= candle.LowPrice + offset;
-
-		var triggerRed = candle.OpenPrice >= candle.HighPrice - offset &&
-			candle.ClosePrice <= candle.LowPrice + offset;
-
-		if (triggerGreen && Position <= 0)
+		if (Position > 0m)
+			_peak = Math.Max(_peak, candle.ClosePrice);
+		var expired = false;
+		decimal? target = null;
+		if (Position > 0m && (false || expired || isSell))
+			target = 0m;
+		if (Position < 0m && (false || expired || isBuy))
+			target = 0m;
+		if (canEnter)
 		{
-			if (Position < 0)
-				BuyMarket(Math.Abs(Position));
-			BuyMarket(Volume);
-			_cooldownRemaining = CooldownBars;
+			if (isBuy && Position <= 0m)
+				target = Volume;
+			else if (isSell && Position >= 0m)
+				target = -Volume;
 		}
-		else if (triggerRed && Position >= 0)
+		if (target is decimal next && next != Position)
 		{
-			if (Position > 0)
-				SellMarket(Math.Abs(Position));
-			SellMarket(Volume);
-			_cooldownRemaining = CooldownBars;
+			ApplyTarget(next);
+			if (next != 0m)
+			{
+				_entryIndex = _barIndex;
+				_peak = candle.ClosePrice;
+
+			}
+			_cooldown = CooldownBars;
 		}
 	}
+
 }

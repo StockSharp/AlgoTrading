@@ -1,35 +1,39 @@
-# Doppelter SuperTrend mit VIX-Filter-Strategie
+# Dual SuperTrend VIX Filter — Strategie
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Diese Strategie kombiniert zwei SuperTrend-Indikatoren mit einem VIX-basierten Volatilitätsfilter. Eine Long-Position wird eröffnet, wenn beide SuperTrends bullisch sind und der VIX-Index über seinem Mittelwert liegt. Eine Short-Position wird eröffnet, wenn beide SuperTrends bärisch sind und der VIX über seinem Durchschnitt plus einem Standardabweichungspuffer steigt. Positionen werden geschlossen, wenn einer der SuperTrends die Richtung wechselt.
+Zwei SuperTrends mit explizitem VIX: Long über Mittelwert, Short über Mittelwert plus Abweichung bei steigendem VIX. Jede Wende schließt.
 
-## Details
+### Regeln und Formeln
 
-- **Einstiegskriterien**:
-  - **Long**: Beide SuperTrends zeigen einen Aufwärtstrend und der VIX liegt über seinem Mittelwert.
-  - **Short**: Beide SuperTrends zeigen einen Abwärtstrend und der VIX liegt über seinem Mittelwert und steigt.
-- **Ausstiegskriterien**:
-  - Entgegengesetztes SuperTrend-Signal.
-- **Stops**: Keine.
-- **Standardwerte**:
-  - `StLength1` = 13
-  - `StMultiplier1` = 3.5
-  - `StLength2` = 8
-  - `StMultiplier2` = 5
-  - `UseVixFilter` = true
-  - `VixLookback` = 252
-  - `VixTrendPeriod` = 10
-  - `StdDevMultiplier` = 1
-  - `EnableLong` = true
-  - `EnableShort` = true
-- **Filter**:
-  - Kategorie: Trendfolge
-  - Richtung: Beide
-  - Indikatoren: SuperTrend, SMA, StandardDeviation, EMA
-  - Stops: Nein
-  - Komplexität: Moderat
-  - Zeitrahmen: Beliebig
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+Die Formeln legen bisher offene Details zu Bestätigung, Filtern, Menge und Ausstiegspriorität fest.
+
+```text
+long = both SuperTrends up && (!UseVixFilter || VIX>mean(VIX,Lookback))
+short = both SuperTrends down && (!UseVixFilter ||
+    VIX>mean+StdDevMultiplier*SD && VIX>VIX[TrendPeriod])
+exitLong = either SuperTrend down; exitShort = either SuperTrend up
+```
+
+C# und Python verarbeiten abgeschlossene Kerzen. `C/O/H/L/V` sind Schluss/Eröffnung/Hoch/Tief/Volumen; `A` ist der tatsächliche mittlere Einstiegspreis. Kreuzungen benötigen die vorige Beobachtung. Orders erreichen die volle Zielmenge aus der tatsächlichen Position. Absicherung wird am abgeschlossenen Schluss geprüft und als Marktorder gesendet; der Schwellenpreis ist nicht garantiert. Ausstiege haben Vorrang. Daten und Sitzungen verwenden UTC und OpenTime. Prozentwerte: `1 = 1%`.
+
+Mittelwerte verwenden abgeschlossene Beobachtungen; EMA startet mit SMA. SD ist die Populationsabweichung, Regression verwendet Beobachtungsindizes. Höhere Intervalle benötigen vollständige Basisblöcke und behalten den letzten abgeschlossenen Wert. Pivots warten auf alle rechten Bestätigungsbalken.
+
+Externe Reihen sind ausdrücklich als unterschiedliche Instrumente mit angegebenen Einheiten bereitzustellen. Fehlende Werte schreiben das gemeinsame Signal nicht fort. BTC/TON liefern keine echte VIX-, EPU-, Dominanz- oder Ergebnisgeschichte.
+
+### Parameter und Standardwerte
+
+| Parameter | Standardwert |
+|---|---|
+| `CandleType` | `1 min` |
+| `SupertrendLength1` | `13` |
+| `SupertrendMultiplier1` | `3.5` |
+| `SupertrendLength2` | `8` |
+| `SupertrendMultiplier2` | `5` |
+| `UseVixFilter` | `true` |
+| `VixSecurity` | `null` |
+| `Lookback` | `252` |
+| `TrendPeriod` | `10` |
+| `StdDevMultiplier` | `1` |
+| `EnableLong` | `true` |
+| `EnableShort` | `true` |

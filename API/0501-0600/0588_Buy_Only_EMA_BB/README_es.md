@@ -1,14 +1,18 @@
-# Estrategia de Solo Compra con EMA y BB
+# Buy Only EMA BB Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Esta estrategia abre una posición larga cuando el precio cierra por encima de la EMA.
-El stop loss inicial se coloca en la banda inferior de Bollinger y se mueve a la EMA si el precio cierra por encima de la banda superior.
-El take profit se establece usando una relación beneficio/riesgo basada en la distancia a la banda.
-Tras alcanzarse el take profit, la estrategia espera a que el precio cruce por debajo de la EMA antes de permitir una nueva entrada.
+Solo compra. El centro es `EMA(close, EmaLength)` y la distancia `BandDeviation × desviación estándar poblacional(close, EmaLength)`, incluida la vela actual. Desde cero y sin bloqueo, cierre estrictamente sobre EMA y desviación no nula compra `Volume`. La banda inferior de señal fija el stop inicial. El objetivo es entrada media real más `RewardRiskRatio × max(0, entrada real − stop inicial)`.
 
-## Detalles
-- **Criterios de entrada:** Cierre por encima de la EMA sin bloqueo activo y sin posición abierta.
-- **Largo/Corto:** Solo largos.
-- **Criterios de salida:** El precio cruza por debajo del nivel de stop o alcanza el take profit.
-- **Stops:** Stop inicial en la banda inferior, desplazándose a la EMA tras un movimiento fuerte.
-- **Valores predeterminados:** Longitud EMA = 40, desviación de banda = 0.7, relación beneficio/riesgo = 3.
+Cada vela posterior terminada prueba primero low contra el stop anterior y luego high contra el objetivo fijo; stop gana un toque simultáneo. Cierre sobre banda superior activa seguimiento por EMA tras estas comprobaciones; el stop solo sube. Salir por beneficio bloquea entradas hasta un cierre posterior estrictamente bajo EMA; salir por stop no bloquea. Las salidas son de toda la posición a mercado tras la vela, no protección intravela.
+
+Los indicadores avanzan solo con velas terminadas. Las órdenes cubren toda la diferencia entre el objetivo y la posición realmente ejecutada, esperando a que termine la orden anterior. C# y Python aplican las mismas reglas.
+
+## Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `EmaLength` | `40` |
+| `BandDeviation` | `0.7` |
+| `RewardRiskRatio` | `3` |
+| `CandleType` | `00:01:00` |

@@ -1,38 +1,23 @@
-# Bober XM戦略
+# Bober XM Strategy
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md)
 
-Bober XM戦略はカスタムケルトナー計算に基づくデュアルチャネルアプローチを使用します。ブレイクアウトのエントリーは加重移動平均とADXによる全体的なトレンド強度によって確認されます。エグジットはADXが強い状態でOBVがその移動平均をクロスした時に行われます。
+Keltner 中心は `EMA(close, EmaPeriod)`、境界は `center ± KeltnerMultiplier × WilderATR(AtrPeriod)` です。二段階の Wilder ADX を含む全窓の準備が必要です。ADX が `AdxThreshold` を厳密に超え、終値が上限と `WMA(WmaPeriod)` の両方より上なら `+Volume`、下限と WMA の両方より下なら `−Volume` を目標にします。
 
-モメンタム確認と出来高ベースのエグジットを求めるトレーダー向けに設計されています。
+OBV は終値上昇時に出来高を加算、下落時に減算し、同値なら維持します。`ObvMaPeriod` の SMA は現在値を含みます。ADX が閾値を超えている間、OBV が平均未満ならロング、平均超ならショートを全決済します。退出は新方向より優先します。ネイティブ `StopLossPercent` は実際の入場約定を基準に成行退出し、ゼロなら無効です。
 
-## 詳細
+指標は確定足だけで更新します。シグナル注文は目標数量と実際の約定建玉との差全量を発注し、前の注文が終了するまで待ちます。C# と Python は同じ規則を実装します。
 
-- **エントリー条件**:
-  - **ロング**: `Close > UpperBand && Close > WMA && ADX > Threshold`
-  - **ショート**: `Close < LowerBand && Close < WMA && ADX > Threshold`
-- **ロング/ショート**: 両方
-- **エグジット条件**:
-  - **ロング**: `OBV < OBV_MA && ADX > Threshold`
-  - **ショート**: `OBV > OBV_MA && ADX > Threshold`
-- **ストップ**: `StopLossPercent` によるパーセンテージストップロス
-- **デフォルト値**:
-  - `EmaPeriod` = 20
-  - `AtrPeriod` = 10
-  - `KeltnerMultiplier` = 1.5m
-  - `WmaPeriod` = 15
-  - `ObvMaPeriod` = 22
-  - `AdxPeriod` = 60
-  - `AdxThreshold` = 35m
-  - `StopLossPercent` = 2m
-  - `CandleType` = TimeSpan.FromMinutes(5).TimeFrame()
-- **フィルター**:
-  - カテゴリ: トレンドフォロー
-  - 方向: 両方
-  - インジケーター: Keltner Channel, WMA, OBV, ADX
-  - ストップ: はい
-  - 複雑さ: 中級
-  - 時間軸: 中期
-  - 季節性: いいえ
-  - ニューラルネットワーク: いいえ
-  - ダイバージェンス: いいえ
-  - リスクレベル: 中
+## パラメーターと初期値
+
+| パラメーター | 初期値 |
+|---|---|
+| `EmaPeriod` | `20` |
+| `AtrPeriod` | `10` |
+| `KeltnerMultiplier` | `1.5` |
+| `WmaPeriod` | `15` |
+| `ObvMaPeriod` | `22` |
+| `AdxPeriod` | `60` |
+| `AdxThreshold` | `35` |
+| `StopLossPercent` | `2` |
+| `CandleType` | `00:05:00` |

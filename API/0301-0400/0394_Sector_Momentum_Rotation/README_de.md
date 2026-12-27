@@ -1,23 +1,36 @@
 # Sektor-Momentum-Rotations-Strategie
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Die Strategie **Sektor-Momentum-Rotation** rotiert Kapital zwischen Sektor-ETFs. Am Ende jedes Monats wird die vergangene Rendite jedes Sektors über mehrere Lookback-Fenster berechnet. Das System kauft die stärksten Sektoren und verlässt schwächere, wobei die Exposition nur auf die Top-Performer beschränkt bleibt.
+## Handelsregeln
 
-## Details
-- **Einstiegskriterien**: Monatliches Ranking des Momentums von Sektor-ETFs.
-- **Long/Short**: Nur Long.
-- **Ausstiegskriterien**: Monatliches Rebalancing bei Rankingänderungen.
-- **Stops**: Kein expliziter Stop.
-- **Standardwerte**:
-  - `CandleType = TimeSpan.FromMinutes(5).TimeFrame()`
-- **Filter**:
-  - Kategorie: Momentum
-  - Richtung: Long
-  - Indikatoren: Preisbasiert
-  - Stops: Nein
-  - Komplexität: Grundlegend
-  - Zeitrahmen: Mittelfristig
-  - Saisonalität: Ja
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+Capital wird gleichmäßig auf die gewählten Spitzenwerte verteilt, alle anderen Ziele sind null. Nur Long-Positionen; die planmäßige Rangfolge ersetzt die bisherige Auswahl, ohne separaten Stopp oder Gewinnziel.
+
+Monatlich an der ersten geeigneten synchronen abgeschlossenen Kerze.
+
+```text
+score = ((C_d / C_d[-LookbackPeriod] - 1) + (C_d / C_d[-LongLookbackPeriod] - 1)) / 2
+selected = top(TopN, score)
+```
+
+Alle unterschiedlichen Eingaben benötigen abgeschlossene Kerzen mit gleicher Eröffnungszeit. C_d ist der letzte Schluss eines früheren UTC-Tages; der aktuelle Tag fehlt in historischen Scores. Gleichstände werden nach ID geordnet. Capital ist das feste Bruttobudget in gemeinsamer Kurswährung; MinTradeUsd erfordert USD-kompatible Preise. Zielmengen werden auf native Schritte abgerundet. Kleine Anpassungen entfallen, vollständige Schließungen umgehen das Minimum, Verkäufe kommen vor Käufen. Tatsächliche Ausführungen und alle offenen Orderteile werden berücksichtigt.
+
+`C_d[-n]` ist der Schluss n beobachtete Tagessitzungen vor C_d. Rangfolgen nutzen nur frühere Tage. `crosses above/below` vergleicht aktuelle und vorherige ausgebildete Werte; Gleichheit allein ist keine Kreuzung.
+
+## Standardparameter
+
+| Parameter | Standard |
+|---|---|
+| `LookbackPeriod` | `24` |
+| `CandleType` | `5 min` |
+| `Universe` | `[]` |
+| `LongLookbackPeriod` | `63` |
+| `TopN` | `1` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Daten und Ausführung
+
+[C#](CS/SectorMomentumRotationStrategy.cs) · [Python](PY/sector_momentum_rotation_strategy.py)
+
+Dies sind ausführbare Regeln, keine Renditezusage. Kalendertests datieren vollständige archivierte BTC/TON-Kerzen um und prüfen Mechanik; sie belegen keine historischen Aktien-, Fonds-, Währungs-, Rohstoff- oder Ereignisrenditen.

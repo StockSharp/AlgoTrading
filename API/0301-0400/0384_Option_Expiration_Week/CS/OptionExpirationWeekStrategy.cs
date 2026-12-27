@@ -1,120 +1,178 @@
-// OptionExpirationWeekStrategy.cs — candle-triggered
-// Long ETF only during option‑expiration week (ending 3rd Friday).
-// Trigger: daily candle close.
-// Date: 2 Aug 2025
+namespace StockSharp.Samples.Strategies;
 
 using System;
+
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Collections;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
-
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Goes long the specified ETF only during option‑expiration week.
-/// </summary>
+using StockSharp.Configuration;
+/// <summary>Option Expiration Week strategy.</summary>
 public class OptionExpirationWeekStrategy : Strategy
 {
-	private readonly StrategyParam<DataType> _candleType;
-
-	/// <summary>
-	/// The type of candles to use for strategy calculation.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	private readonly Dictionary<Security, decimal> _latestPrices = [];
-	private int _enteredMonthKey;
-	private int _exitedMonthKey;
-
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<decimal> _pCapital;
+	private readonly StrategyParam<decimal> _pMinTradeUsd;
+	private Security[] _basket = [];
+	private readonly Dictionary<Security, (DateTime open, DateTime closed, decimal first, decimal price)> _latest = [];
+	private readonly Dictionary<Security, SortedDictionary<DateTime, decimal>> _history = [];
+	private readonly Dictionary<Security, decimal> _targets = [];
+	private readonly Dictionary<Security, IChartTradeElement> _tradeLayers = [];
+	private readonly List<Order> _pending = [];
+	private DateTime _lastBasketTime;
+	private int _lastPeriod;
+	/// <summary>Initializes the strategy parameters.</summary>
 	public OptionExpirationWeekStrategy()
 	{
-		_candleType = Param(nameof(CandleType), TimeSpan.FromDays(1).TimeFrame())
-			.SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromDays(1).TimeFrame()).SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pCapital = Param(nameof(Capital), 10000m).SetDisplay("Capital", "Gross allocation budget in the quote currency", "Strategy");
+		_pMinTradeUsd = Param(nameof(MinTradeUsd), 200m).SetDisplay("Min Trade Usd", "Minimum nonzero target adjustment value", "Strategy");
+		OwnTradeReceived += (_, trade) =>
+		{
+			if (_tradeLayers.TryGetValue(trade.Order.Security, out var layer))
+			{
+				var chart = GetChart();
+				var data = chart.CreateData();
+				data.Group(trade.Trade.ServerTime).Add(layer, trade);
+				chart.Draw(data);
+			}
+			Reconcile();
+		};
 	}
 
-	public override IEnumerable<(Security, DataType)> GetWorkingSecurities()
-	{
-		if (Security == null)
-			throw new InvalidOperationException("ETF not set.");
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType { get => _pCandleType.Value; set => _pCandleType.Value = value; }
+	/// <summary>Capital.</summary>
+	public decimal Capital { get => _pCapital.Value; set => _pCapital.Value = value; }
+	/// <summary>Min Trade Usd.</summary>
+	public decimal MinTradeUsd { get => _pMinTradeUsd.Value; set => _pMinTradeUsd.Value = value; }
 
-		return [(Security, CandleType)];
-	}
-
-	
+	/// <inheritdoc/>
+	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities() => ResolveInputs().Select(s => (s, CandleType));
+	/// <inheritdoc/>
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-
-		_latestPrices.Clear();
-		_enteredMonthKey = 0;
-		_exitedMonthKey = 0;
+		ResetState();
 	}
 
+	private void ResetState()
+	{
+		_basket = [];
+		_latest.Clear();
+		_tradeLayers.Clear();
+		_history.Clear();
+		_targets.Clear();
+		_pending.Clear();
+		_lastBasketTime = default;
+		_lastPeriod = 0;
+	}
+
+	/// <inheritdoc/>
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		if (Security == null)
-			throw new InvalidOperationException("ETF cannot be null.");
-
-		SubscribeCandles(CandleType, true, Security)
-			.Bind(c => ProcessCandle(c, Security))
-			.Start();
+		ResetState();
+		if (Capital <= 0m || MinTradeUsd < 0m)
+			throw new InvalidOperationException("A positive budget and a nonnegative minimum trade value are required.");
+		_basket = ResolveInputs().ToArray();
+		if (_basket.Length == 0 || _basket.Any(s => s.VolumeStep is not > 0m || s.MinVolume is not > 0m || s.MaxVolume is not > 0m))
+			throw new InvalidOperationException("Configured instruments need positive native volume metadata.");
+		foreach (var security in _basket)
+			_history[security] = [];
+		foreach (var security in _basket)
+		{
+			var candles = SubscribeCandles(CandleType, security: security);
+			if (CreateChartArea() is { } area)
+			{
+				area.Title = security.Id;
+				DrawCandles(area, candles);
+				_tradeLayers[security] = area.AddTrades();
+			}
+			candles.Bind(candle => ProcessBasketCandle(security, candle)).Start();
+			Subscribe(new Subscription(DataType.Level1, security));
+		}
 	}
 
-	private void ProcessCandle(ICandleMessage candle, Security security)
+	private void ProcessBasketCandle(Security security, ICandleMessage candle)
 	{
-		// Skip unfinished candles
-		if (candle.State != CandleStates.Finished)
+		if (candle.State != CandleStates.Finished || candle.ClosePrice <= 0m || _latest.TryGetValue(security, out var previous) && previous.open >= candle.OpenTime)
 			return;
-
-		// Store the latest closing price for this security
-		_latestPrices[security] = candle.ClosePrice;
-
-		OnDaily(candle.OpenTime.Date);
+		_latest[security] = (candle.OpenTime, candle.CloseTime, candle.OpenPrice, candle.ClosePrice);
+		_history[security][candle.OpenTime.Date] = candle.ClosePrice;
+		if (_latest.Count != _basket.Length || _latest.Values.Any(row => row.open != candle.OpenTime) || _lastBasketTime >= candle.OpenTime || !IsFormedAndOnlineAndAllowTrading())
+			return;
+		_lastBasketTime = candle.OpenTime;
+		var cutoff = _latest.Values.Min(row => row.closed);
+		SelectTargets(candle.OpenTime, cutoff);
+		Reconcile();
 	}
 
-	private void OnDaily(DateTime d)
+	private IEnumerable<Security> ResolveInputs()
 	{
-		var monthKey = (d.Year * 100) + d.Month;
-		bool inExp = IsOptionExpWeek(d);
+		foreach (var id in InputIds().Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase))
+			yield return Security is not null && string.Equals(Security.Id, id, StringComparison.OrdinalIgnoreCase) ? Security : (Connector is null ? null : this.LookupById(id)) ?? new Security
+			{
+				Id = id
+			};
+	}
 
-		if (inExp && Position == 0 && _enteredMonthKey != monthKey)
+	private decimal Units(Security security, decimal budget) => Math.Floor(Math.Max(0m, budget) / _latest[security].price / security.VolumeStep.Value) * security.VolumeStep.Value;
+	private void Reconcile()
+	{
+		if (ProcessState != ProcessStates.Started || !IsFormedAndOnlineAndAllowTrading() || _pending.Any(order => order.State is not (OrderStates.Done or OrderStates.Failed)))
+			return;
+		_pending.Clear();
+		var changes = new List<(Security security, decimal delta)>();
+		foreach (var security in _basket)
 		{
-			BuyMarket();
-			_enteredMonthKey = monthKey;
-			_exitedMonthKey = 0;
+			if (!_targets.TryGetValue(security, out var target) || !_latest.TryGetValue(security, out var current))
+				continue;
+			var delta = target - GetPositionValue(security, Portfolio).GetValueOrDefault();
+			if (delta == 0m || target != 0m && Math.Abs(delta) * current.price < MinTradeUsd || Math.Abs(delta) < security.MinVolume.Value)
+				continue;
+			changes.Add((security, delta));
 		}
-		else if (!inExp && Position > 0 && _enteredMonthKey == monthKey && _exitedMonthKey != monthKey)
+
+		var selling = changes.Any(change => change.delta < 0m);
+		var submissions = new List<Order>();
+		foreach (var (security, delta) in changes.Where(change => !selling || change.delta < 0m))
 		{
-			SellMarket(Position);
-			_exitedMonthKey = monthKey;
+			var quantity = Math.Floor(Math.Min(Math.Abs(delta), security.MaxVolume.Value) / security.VolumeStep.Value) * security.VolumeStep.Value;
+			if (quantity < security.MinVolume.Value)
+				continue;
+			submissions.Add(new Order { Security = security, Portfolio = Portfolio, Type = OrderTypes.Market, Side = delta > 0m ? Sides.Buy : Sides.Sell, Volume = quantity });
 		}
+
+		_pending.AddRange(submissions);
+		foreach (var order in submissions)
+			RegisterOrder(order);
 	}
 
-	private decimal GetLatestPrice(Security security)
+	private IEnumerable<string> InputIds() => Security is null ? [] : [Security.Id];
+	private static bool IsWeekday(DateTime time) => time.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday);
+	private bool SelectTargets(DateTime time, DateTime cutoff)
 	{
-		return _latestPrices.TryGetValue(security, out var price) ? price : 0m;
-	}
-
-	private bool IsOptionExpWeek(DateTime d)
-	{
-		// find third Friday
-		var third = new DateTime(d.Year, d.Month, 1);
-		while (third.DayOfWeek != DayOfWeek.Friday)
-			third = third.AddDays(1);
-		third = third.AddDays(14);
-		return d >= third.AddDays(-4) && d <= third;
+		if (!IsWeekday(time))
+			return false;
+		var friday = new DateTime(time.Year, time.Month, 1);
+		while (friday.DayOfWeek != DayOfWeek.Friday)
+			friday = friday.AddDays(1);
+		friday = friday.AddDays(14);
+		var active = time.Date >= friday.AddDays(-4) && time.Date < friday;
+		var position = GetPositionValue(Security, Portfolio).GetValueOrDefault();
+		_targets[Security] = active ? position > 0m ? position : Units(Security, Capital) : 0m;
+		return true;
 	}
 }

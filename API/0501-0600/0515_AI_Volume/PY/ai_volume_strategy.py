@@ -1,172 +1,190 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan, Math
-from StockSharp.Messages import CandleStates
-from StockSharp.Algo.Indicators import ExponentialMovingAverage, SimpleMovingAverage
+from System import DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from StockSharp.Algo.Indicators import *
 from StockSharp.Algo.Strategies import Strategy
-from datatype_extensions import *
-from indicator_extensions import *
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, Sides, Unit, UnitTypes
+from indicator_extensions import process_candle, process_float, to_decimal
+
 
 class ai_volume_strategy(Strategy):
-    """
-    AI Volume Strategy - trades volume spikes in trend direction.
-    Uses EMA for trend and volume SMA for spike detection.
-    """
-
     def __init__(self):
         super(ai_volume_strategy, self).__init__()
-
-        self._candle_type = self.Param("CandleType", tf(30)) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-
-        self._price_ema_length = self.Param("PriceEmaLength", 20) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Price EMA Length", "Length for price EMA", "Parameters")
-
-        self._volume_ema_length = self.Param("VolumeEmaLength", 20) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Volume EMA Length", "Length for volume EMA", "Parameters")
-
-        self._volume_multiplier = self.Param("VolumeMultiplier", 2.0) \
-            .SetDisplay("Volume Multiplier", "Multiplier for volume spike detection", "Parameters")
-
-        self._exit_bars = self.Param("ExitBars", 5) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Exit Bars", "Exit position after this many bars", "Risk")
-
-        self._cooldown_bars = self.Param("CooldownBars", 15) \
-            .SetDisplay("Cooldown Bars", "Bars between trades", "Risk")
-
-        self._volume_sma = None
-        self._bars_in_position = 0
-        self._cooldown_remaining = 0
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(1))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._pPriceEmaLength = self.Param("PriceEmaLength", 50).SetDisplay("Price Ema Length", "Price Ema Length", "Strategy")
+        self._pVolumeEmaLength = self.Param("VolumeEmaLength", 20).SetDisplay("Volume Ema Length", "Volume Ema Length", "Strategy")
+        self._pVolumeMultiplier = self.Param("VolumeMultiplier", 2.0).SetDisplay("Volume Multiplier", "Volume Multiplier", "Strategy")
+        self._pExitBars = self.Param("ExitBars", 5).SetDisplay("Exit Bars", "Exit Bars", "Strategy")
+        self._pCooldownBars = self.Param("CooldownBars", 15).SetDisplay("Cooldown Bars", "Cooldown Bars", "Strategy")
+        self.OrderRegistering += self._record_pending
+        self._reset_state()
 
     @property
     def CandleType(self):
-        return self._candle_type.Value
+        return self._pCandleType.Value
 
     @CandleType.setter
     def CandleType(self, value):
-        self._candle_type.Value = value
+        self._pCandleType.Value = value
 
     @property
     def PriceEmaLength(self):
-        return self._price_ema_length.Value
+        return int(self._pPriceEmaLength.Value)
 
     @PriceEmaLength.setter
     def PriceEmaLength(self, value):
-        self._price_ema_length.Value = value
+        self._pPriceEmaLength.Value = value
 
     @property
     def VolumeEmaLength(self):
-        return self._volume_ema_length.Value
+        return int(self._pVolumeEmaLength.Value)
 
     @VolumeEmaLength.setter
     def VolumeEmaLength(self, value):
-        self._volume_ema_length.Value = value
+        self._pVolumeEmaLength.Value = value
 
     @property
     def VolumeMultiplier(self):
-        return self._volume_multiplier.Value
+        return float(self._pVolumeMultiplier.Value)
 
     @VolumeMultiplier.setter
     def VolumeMultiplier(self, value):
-        self._volume_multiplier.Value = value
+        self._pVolumeMultiplier.Value = value
 
     @property
     def ExitBars(self):
-        return self._exit_bars.Value
+        return int(self._pExitBars.Value)
 
     @ExitBars.setter
     def ExitBars(self, value):
-        self._exit_bars.Value = value
+        self._pExitBars.Value = value
 
     @property
     def CooldownBars(self):
-        return self._cooldown_bars.Value
+        return int(self._pCooldownBars.Value)
 
     @CooldownBars.setter
     def CooldownBars(self, value):
-        self._cooldown_bars.Value = value
+        self._pCooldownBars.Value = value
+
+    def GetWorkingSecurities(self):
+        if self.Security is None:
+            return []
+        return [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._cooldown = 0
+        self._bar_index = -1
+        self._entry_index = -1
+        self._peak = 0.0
+
 
     def OnReseted(self):
         super(ai_volume_strategy, self).OnReseted()
-        self._volume_sma = None
-        self._bars_in_position = 0
-        self._cooldown_remaining = 0
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(ai_volume_strategy, self).OnStarted2(time)
-
-        price_ema = ExponentialMovingAverage()
-        price_ema.Length = self.PriceEmaLength
-        self._volume_sma = SimpleMovingAverage()
-        self._volume_sma.Length = self.VolumeEmaLength
-
+        self._reset_state()
+        self._price = ExponentialMovingAverage()
+        self._price.Length = self.PriceEmaLength
+        self._volume = ExponentialMovingAverage()
+        self._volume.Length = self.VolumeEmaLength
+        if self.ExitBars < 1 or self.VolumeMultiplier <= 0:
+            raise InvalidOperationException("Positive volume and holding parameters are required.")
+        if self.CooldownBars < 0:
+            raise InvalidOperationException("The cooldown cannot be negative.")
         subscription = self.SubscribeCandles(self.CandleType)
-        subscription.Bind(price_ema, self.ProcessCandle).Start()
-
+        subscription.Bind(self._process_candle).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, price_ema)
             self.DrawOwnTrades(area)
+            self._plot(area, self._price)
+            self._plot(self.CreateChartArea(), self._volume)
 
-    def ProcessCandle(self, candle, price_ema_value):
-        if candle.State != CandleStates.Finished:
+    def _plot(self, area, indicator):
+        element = self.DrawIndicator(area, indicator)
+
+        def draw(_, value):
+            data = area.Chart.CreateData()
+            data.Group(value.Time).Add(element, value)
+            area.Chart.Draw(data)
+
+        indicator.Changed += draw
+
+    def _record_pending(self, order):
+        self._pending_order = order
+
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _number_value(self, indicator, number, time):
+        value = process_float(indicator, number, time, True)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-
-        
-        volume_result = process_float(self._volume_sma, candle.TotalVolume, candle.ServerTime, True)
-
-        # Time-based exit
-        if self.Position != 0:
-            self._bars_in_position += 1
-            if self._bars_in_position >= self.ExitBars:
-                if self.Position > 0:
-                    self.SellMarket(Math.Abs(self.Position))
-                else:
-                    self.BuyMarket(Math.Abs(self.Position))
-                self._bars_in_position = 0
-                self._cooldown_remaining = self.CooldownBars
-                return
-
-        if self._cooldown_remaining > 0:
-            self._cooldown_remaining -= 1
+        self._last_time = candle.OpenTime
+        self._bar_index += 1
+        price = self._candle_value(self._price, candle)
+        volume = self._number_value(self._volume, float(candle.TotalVolume), candle.OpenTime)
+        if not self._price.IsFormed or not self._volume.IsFormed:
             return
+        spike = float(candle.TotalVolume) > volume * self.VolumeMultiplier
+        is_buy = spike and float(candle.ClosePrice) > price and candle.ClosePrice > candle.OpenPrice
+        is_sell = spike and float(candle.ClosePrice) < price and candle.ClosePrice < candle.OpenPrice
+        if self._cooldown > 0:
+            self._cooldown -= 1
+        can_enter = self._cooldown == 0
+        if not self._can_trade:
+            return
+        price = float(candle.ClosePrice)
+        if self.Position > 0:
+            self._peak = max(self._peak, price)
+        expired = self._entry_index >= 0 and self._bar_index - self._entry_index >= self.ExitBars
+        target = None
+        if self.Position > 0 and (False or expired):
+            target = Decimal.Zero
+        if self.Position < 0 and (False or expired):
+            target = Decimal.Zero
+        if can_enter and self.Position == 0:
+            if is_buy and self.Position <= 0:
+                target = self.Volume
+            elif is_sell and self.Position >= 0:
+                target = Decimal.Negate(self.Volume)
+        if target is not None and target != self.Position:
+            self._apply_target(target)
+            if target != 0:
+                self._entry_index = self._bar_index
+                self._peak = price
 
-        avg_volume = float(to_decimal(volume_result)) if self._volume_sma.IsFormed else 0.0
-        volume_spike = avg_volume > 0 and float(candle.TotalVolume) > avg_volume * float(self.VolumeMultiplier)
-        use_volume_filter = avg_volume > 0
-
-        close = float(candle.ClosePrice)
-        ema_val = float(price_ema_value)
-        trend_up = close > ema_val
-        trend_down = close < ema_val
-        is_bullish = close > float(candle.OpenPrice)
-        is_bearish = close < float(candle.OpenPrice)
-
-        long_ok = trend_up and is_bullish and (not use_volume_filter or volume_spike)
-        short_ok = trend_down and is_bearish and (not use_volume_filter or volume_spike)
-
-        if long_ok and self.Position <= 0:
-            if self.Position < 0:
-                self.BuyMarket(Math.Abs(self.Position))
-            self.BuyMarket(self.Volume)
-            self._bars_in_position = 0
-            self._cooldown_remaining = self.CooldownBars
-        elif short_ok and self.Position >= 0:
-            if self.Position > 0:
-                self.SellMarket(Math.Abs(self.Position))
-            self.SellMarket(self.Volume)
-            self._bars_in_position = 0
-            self._cooldown_remaining = self.CooldownBars
+            self._cooldown = self.CooldownBars
 
     def CreateClone(self):
-        """!! REQUIRED!! Creates a new instance of the strategy."""
         return ai_volume_strategy()

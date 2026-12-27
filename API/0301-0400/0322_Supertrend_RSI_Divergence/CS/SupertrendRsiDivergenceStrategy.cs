@@ -1,254 +1,215 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
-using System.Linq;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
-using Ecng.Collections;
-using Ecng.Serialization;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Strategy that uses Supertrend indicator along with RSI divergence to identify trading opportunities.
-/// </summary>
+/// <summary>Supertrend RSI Divergence strategy.</summary>
 public class SupertrendRsiDivergenceStrategy : Strategy
 {
-	private readonly StrategyParam<int> _supertrendPeriod;
-	private readonly StrategyParam<decimal> _supertrendMultiplier;
-	private readonly StrategyParam<int> _rsiPeriod;
-	private readonly StrategyParam<DataType> _candleType;
-
-	private SuperTrend _supertrend;
+	private readonly StrategyParam<int> _pSupertrendPeriod;
+	private readonly StrategyParam<decimal> _pSupertrendMultiplier;
+	private readonly StrategyParam<int> _pRsiPeriod;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<int> _pDivergenceLookback;
+	private SuperTrend _trend;
 	private RelativeStrengthIndex _rsi;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	// Data for divergence detection
-	private readonly SynchronizedList<decimal> _prices = [];
-	private readonly SynchronizedList<decimal> _rsiValues = [];
-
-	// Supertrend state tracking
-	private decimal _supertrendValue;
-	private TrendDirections _trendDirection = TrendDirections.None;
-
-	/// <summary>
-	/// Supertrend period.
-	/// </summary>
-	public int SupertrendPeriod
-	{
-		get => _supertrendPeriod.Value;
-		set => _supertrendPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Supertrend multiplier.
-	/// </summary>
-	public decimal SupertrendMultiplier
-	{
-		get => _supertrendMultiplier.Value;
-		set => _supertrendMultiplier.Value = value;
-	}
-
-	/// <summary>
-	/// RSI period.
-	/// </summary>
-	public int RsiPeriod
-	{
-		get => _rsiPeriod.Value;
-		set => _rsiPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Candle type to use for the strategy.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	/// <summary>
-	/// Initializes a new instance of the <see cref="SupertrendRsiDivergenceStrategy"/>.
-	/// </summary>
+	/// <summary>Initializes the strategy parameters.</summary>
 	public SupertrendRsiDivergenceStrategy()
 	{
-		_supertrendPeriod = Param(nameof(SupertrendPeriod), 10)
+		_pSupertrendPeriod = Param(nameof(SupertrendPeriod), 10)
 		.SetDisplay("Supertrend Period", "Supertrend ATR period", "Supertrend")
-		
+
 		.SetOptimize(5, 20, 1);
-
-		_supertrendMultiplier = Param(nameof(SupertrendMultiplier), 3.0m)
+		_pSupertrendMultiplier = Param(nameof(SupertrendMultiplier), 3.0m)
 		.SetDisplay("Supertrend Multiplier", "Supertrend ATR multiplier", "Supertrend")
-		
+
 		.SetOptimize(2.0m, 5.0m, 0.5m);
-
-		_rsiPeriod = Param(nameof(RsiPeriod), 14)
+		_pRsiPeriod = Param(nameof(RsiPeriod), 14)
 		.SetDisplay("RSI Period", "RSI period for divergence detection", "RSI")
-		
-		.SetOptimize(8, 20, 2);
 
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(15).TimeFrame())
+		.SetOptimize(8, 20, 2);
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(15).TimeFrame())
 		.SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pDivergenceLookback = Param(nameof(DivergenceLookback), 5).SetRange(2, 50);
+		OrderRegistering += order => _pendingOrder = order;
+	}
+
+	/// <summary>Supertrend Period.</summary>
+	public int SupertrendPeriod
+	{
+		get => _pSupertrendPeriod.Value;
+		set => _pSupertrendPeriod.Value = value;
+	}
+
+	/// <summary>Supertrend Multiplier.</summary>
+	public decimal SupertrendMultiplier
+	{
+		get => _pSupertrendMultiplier.Value;
+		set => _pSupertrendMultiplier.Value = value;
+	}
+
+	/// <summary>Rsi Period.</summary>
+	public int RsiPeriod
+	{
+		get => _pRsiPeriod.Value;
+		set => _pRsiPeriod.Value = value;
+	}
+
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
+
+	/// <summary>Divergence Lookback.</summary>
+	public int DivergenceLookback
+	{
+		get => _pDivergenceLookback.Value;
+		set => _pDivergenceLookback.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-
-		_prices.Clear();
-		_rsiValues.Clear();
-_trendDirection = TrendDirections.None;
-		_supertrendValue = 0;
+		ResetState();
 	}
 
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_pivots.Clear();
+	}
+
+	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		_supertrend = new SuperTrend
-		{
-			Length = SupertrendPeriod,
-			Multiplier = SupertrendMultiplier
-		};
-
-		_rsi = new RelativeStrengthIndex
-		{
-			Length = RsiPeriod
-		};
-
+		ResetState();
+		_trend = new SuperTrend { Length = SupertrendPeriod, Multiplier = SupertrendMultiplier };
+		_rsi = new RelativeStrengthIndex { Length = RsiPeriod };
 		var subscription = SubscribeCandles(CandleType);
-
-		subscription
-			.Bind(_supertrend, _rsi, ProcessCandle)
-			.Start();
-
-		StartProtection(
-			takeProfit: new Unit(2, UnitTypes.Percent),
-			stopLoss: new Unit(1, UnitTypes.Percent));
-
+		subscription.Bind(ProcessCandle).Start();
+		StartProtection(new Unit(2m, UnitTypes.Percent), new Unit(1m, UnitTypes.Percent), useMarketOrders: true, isLocalStop: true);
+		foreach (var field in new[] { Level1Fields.BestBidPrice, Level1Fields.BestAskPrice })
+		{
+			var quotes = new Subscription(DataType.Level1, Security);
+			quotes.MarketData.BuildField = field;
+			SubscribeLevel1(quotes).Start();
+		}
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
-			DrawIndicator(area, _supertrend);
-			DrawIndicator(area, _rsi);
 			DrawOwnTrades(area);
+			Plot(area, _trend);
+			Plot(CreateChartArea(), _rsi);
 		}
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal supertrendValue, decimal rsiValue)
+	private void Plot(IChartArea area, IIndicator indicator)
 	{
-		// Skip unfinished candles
-		if (candle.State != CandleStates.Finished)
-		return;
-
-
-		// Extract values from indicators
-		_supertrendValue = supertrendValue;
-		decimal rsi = rsiValue;
-
-		// Store values for divergence calculation
-		_prices.Add(candle.ClosePrice);
-		_rsiValues.Add(rsi);
-
-		// Keep reasonable history
-		while (_prices.Count > 50)
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
 		{
-			_prices.RemoveAt(0);
-			_rsiValues.RemoveAt(0);
-		}
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
+	}
 
-		// Determine Supertrend trend direction
-TrendDirections previousDirection = _trendDirection;
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
 
-		if (candle.ClosePrice > _supertrendValue)
-_trendDirection = TrendDirections.Up;
-		else if (candle.ClosePrice < _supertrendValue)
-_trendDirection = TrendDirections.Down;
+	private void ApplyTarget(decimal target)
+	{
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
 
-		// Check for trend direction change
-bool trendDirectionChanged = previousDirection != TrendDirections.None && previousDirection != _trendDirection;
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
 
-		// Check for divergence
-		bool bullishDivergence = CheckBullishDivergence();
-		bool bearishDivergence = CheckBearishDivergence();
-
-		if (Position != 0)
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
 			return;
-
-		// Bullish setup - price above Supertrend with RSI not overbought
-		if (candle.ClosePrice > _supertrendValue && rsi < 60m)
-			BuyMarket();
-		// Bearish setup - price below Supertrend with RSI not oversold
-		else if (candle.ClosePrice < _supertrendValue && rsi > 40m)
-			SellMarket();
-	}
-
-	private bool CheckBullishDivergence()
-	{
-		// Need at least a few candles for divergence check
-		if (_prices.Count < 5 || _rsiValues.Count < 5)
-		return false;
-
-		// Check for bullish divergence: price making lower lows while RSI making higher lows
-		// Look at the last 5 candles for a simple check
-		decimal currentPrice = _prices[_prices.Count - 1];
-		decimal previousPrice = _prices[_prices.Count - 2];
-
-		decimal currentRsi = _rsiValues[_rsiValues.Count - 1];
-		decimal previousRsi = _rsiValues[_rsiValues.Count - 2];
-
-		// Bullish divergence: price lower but RSI higher
-		bool divergence = currentPrice < previousPrice && currentRsi > previousRsi;
-
-		if (divergence)
+		_lastTime = candle.OpenTime;
+		var line = CandleValue(_trend, candle);
+		var rsi = CandleValue(_rsi, candle);
+		var divergence = Divergence();
+		var ready = _pivots.Count >= DivergenceLookback * 2;
+		if (_rsi.IsFormed)
 		{
-			LogInfo($"Bullish Divergence Detected: Price {previousPrice:F2}->{currentPrice:F2}, RSI {previousRsi:F2}->{currentRsi:F2}");
+			_pivots.Add((candle.HighPrice, candle.LowPrice, rsi));
+			if (_pivots.Count > DivergenceLookback * 2)
+				_pivots.RemoveAt(0);
 		}
-
-		return divergence;
+		if (!ready || !_trend.IsFormed || !_rsi.IsFormed)
+			return;
+		var lower = 40m;
+		var upper = 60m;
+		TradeSignals(divergence > 0 && candle.ClosePrice > line && rsi < upper,
+			divergence < 0 && candle.ClosePrice < line && rsi > lower,
+			candle.ClosePrice < line || rsi >= upper, candle.ClosePrice > line || rsi <= lower);
 	}
 
-	private bool CheckBearishDivergence()
+	private void TradeSignals(bool buy, bool sell, bool closeLong, bool closeShort)
 	{
-		// Need at least a few candles for divergence check
-		if (_prices.Count < 5 || _rsiValues.Count < 5)
-		return false;
-
-		// Check for bearish divergence: price making higher highs while RSI making lower highs
-		// Look at the last 5 candles for a simple check
-		decimal currentPrice = _prices[_prices.Count - 1];
-		decimal previousPrice = _prices[_prices.Count - 2];
-
-		decimal currentRsi = _rsiValues[_rsiValues.Count - 1];
-		decimal previousRsi = _rsiValues[_rsiValues.Count - 2];
-
-		// Bearish divergence: price higher but RSI lower
-		bool divergence = currentPrice > previousPrice && currentRsi < previousRsi;
-
-		if (divergence)
+		if (!CanTrade)
+			return;
+		var side = buy ? 1 : sell ? -1 : 0;
+		if (side != 0 && Math.Sign(Position) != side)
 		{
-			LogInfo($"Bearish Divergence Detected: Price {previousPrice:F2}->{currentPrice:F2}, RSI {previousRsi:F2}->{currentRsi:F2}");
+			ApplyTarget(side * Volume);
+			return;
 		}
-
-		return divergence;
+		if (Position > 0m ? closeLong : Position < 0m && closeShort)
+			ApplyTarget(0m);
 	}
 
-	// Trend direction enum for tracking Supertrend state
-	private enum TrendDirections
+	private readonly List<(decimal high, decimal low, decimal rsi)> _pivots = [];
+	private int Divergence()
 	{
-		None,
-		Up,
-		Down
+		var n = DivergenceLookback;
+		if (_pivots.Count < n * 2)
+			return 0;
+		var old = _pivots.Take(n).ToArray();
+		var recent = _pivots.Skip(n).ToArray();
+		var oldLow = old.OrderBy(x => x.low).First();
+		var newLow = recent.OrderBy(x => x.low).First();
+		var oldHigh = old.OrderByDescending(x => x.high).First();
+		var newHigh = recent.OrderByDescending(x => x.high).First();
+		if (newLow.low < oldLow.low && newLow.rsi > oldLow.rsi)
+			return 1;
+		return newHigh.high > oldHigh.high && newHigh.rsi < oldHigh.rsi ? -1 : 0;
 	}
+
 }

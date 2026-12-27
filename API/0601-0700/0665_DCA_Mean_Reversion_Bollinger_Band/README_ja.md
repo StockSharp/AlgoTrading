@@ -3,20 +3,34 @@
 
 価格がBollinger Bandの下限バンドを下抜けたとき、または毎月1日目に固定ドル額を購入します。指定した日付にすべてのポジションを決済します。
 
-### C# / Python の厳密な取引条件
+表は C# と Python 共通の実行可能なパラメーター仕様です。公表済みの数値初期値は維持し、元の説明にない値は実装上の選択として明示します。以下の規則で曖昧な計算と執行時刻を定義します。
 
-既定値: `InvestmentAmount=200` **建値通貨単位**、`OpenDate=DateTime.MinValue`、`CloseDate=DateTime.MaxValue`、`StrategyMode=Combined`、`BollingerPeriod=20`、`BollingerMultiplier=2`、`CandleType=5分足`。**確定足**のボリンジャー下限は SMA20 から標準偏差2倍を引いた値です。Bollinger 買いは、前回の `Close >= 前回の下限` から現在の `Close < 現在の下限` に抜けた時。Monthly は指標が形成された後、**月に1回**最初の有効な確定足で購入します。`Bollinger` は下抜けのみ、`Monthly` は月次のみ、`Combined` は両方（同時なら注文1回）。`OpenDate <= 日付 < CloseDate` の間、数量は `floor((InvestmentAmount / Close) / VolumeStep) × VolumeStep` に切り捨て、数量制限に従います。**ロング積み増しのみ**でショートは行いません。CloseDate 到達後、最初の有効な足で**実際の残高を全量売却**し、その後の購入を停止します。価格ストップ、ショート、EMAクロスはなく、スリッページで約定金額が変わる場合があります。元のREADMEに数値の既定値がなかったため、この実装で定義しました。
+## 計算と執行の規則
 
+指標は確定足だけで更新します。シグナル注文は目標数量と実際の約定建玉との差全量を発注し、前の注文が終了するまで待ちます。C# と Python は同じ規則を実装します。
 
+予算は同じ通貨建ての銘柄を前提とします。数量は銘柄の刻みに切り下げ、制限を確認します。市場約定によって実際の金額は変わります。短い履歴や到達不能な利益水準では初期設定の決済動作を証明できません。
 
-## パラメータ
-- `InvestmentAmount` - 毎回の投資金額
-- `OpenDate` - 購入開始日
-- `CloseDate` - 全ポジション決済日
-- `StrategyMode` - BB平均回帰、月次DCA、または組み合わせ
-- `BollingerPeriod` - Bollinger Bandsの期間
-- `BollingerMultiplier` - 標準偏差の乗数
-- `CandleType` - Bollinger計算の時間軸
+```text
+M = SMA(Close,BollingerPeriod); L = M-BollingerMultiplier*populationSD(Close)
+dates: OpenDate.Date <= candle.OpenTime.Date < CloseDate.Date
+Bollinger signal: previousClose >= previousL and Close < L
+monthly signal: first eligible formed finished candle in each new UTC calendar month
+StrategyMode=Bollinger/Monthly/Combined selects the signals; simultaneous signals make one order
+each signal buys floor(min(InvestmentAmount/Close,MaxVolume)/VolumeStep)*VolumeStep
+quantities below MinVolume are skipped; all purchases add to the actual long
+at/after CloseDate, sell the full remaining long once
+decimal arithmetic preserves exact volume-step multiples in both languages
+```
 
-## インジケーター
-- Bollinger Bands
+## パラメーターと初期値
+
+| パラメーター | 初期値 |
+|---|---|
+| `CandleType` | `5 Minutes` |
+| `InvestmentAmount` | `200` |
+| `OpenDate` | `DateTime.MinValue` |
+| `CloseDate` | `DateTime.MaxValue` |
+| `StrategyMode` | `"Combined"` |
+| `BollingerPeriod` | `20` |
+| `BollingerMultiplier` | `2` |

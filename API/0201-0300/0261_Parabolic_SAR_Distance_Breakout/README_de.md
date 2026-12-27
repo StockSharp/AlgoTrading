@@ -1,35 +1,46 @@
-# Parabolic SAR-Distanz-Ausbruch-Strategie
+# Parabolic SAR Distance Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
- 
-Die Parabolic SAR-Distanz-Ausbruch-Strategie beobachtet den Parabolic auf schnelle Expansionen. Wenn die Werte über ihren jüngsten Bereich hinausspringen, beginnt der Kurs oft eine neue Bewegung.
 
-Tests zeigen eine durchschnittliche jährliche Rendite von etwa 118%. Am besten funktioniert sie auf dem Aktienmarkt.
+Handelt statistische Ausbrüche von Parabolic SAR; Richtung und Ausstiege stehen in den Formeln.
 
-Eine Position wird eröffnet, sobald der Indikator ein Band durchbricht, das aus aktuellen Daten und einem Abweichungsmultiplikator abgeleitet wird. Long- und Short-Trades sind mit einem Stop möglich.
+## Handelsregeln
 
-Dieses System eignet sich für Momentum-Trader, die frühe Ausbrüche suchen. Trades werden geschlossen, wenn der Parabolic zur Mitte zurückkehrt. Die Standardwerte beginnen mit `Acceleration` = 0.02m.
+C, O, H, L und V bezeichnen Schluss, Eröffnung, Hoch, Tief und Volumen der abgeschlossenen Kerze. L / S eröffnen Long / Short; X_L / X_S schließen die jeweilige Position vollständig. E ist der tatsächliche mittlere Einstiegskurs.
 
-## Details
+Nur neue abgeschlossene Kerzen werden verarbeitet. Indikatoren und das gesamte Statistikfenster müssen ausgebildet sein; Einstiege erfordern eine Standardabweichung ungleich null. Die Statistik enthält den aktuellen Wert und nutzt die Standardabweichung der Grundgesamtheit.
 
-- **Einstiegskriterien**: Indikator überschreitet den Durchschnitt um den Abweichungsmultiplikator.
-- **Long/Short**: Beide Richtungen.
-- **Ausstiegskriterien**: Indikator kehrt zum Durchschnitt zurück.
-- **Stops**: Ja.
-- **Standardwerte**:
-  - `Acceleration` = 0.02m
-  - `MaxAcceleration` = 0.2m
-  - `LookbackPeriod` = 20
-  - `DeviationMultiplier` = 2m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **Filter**:
-  - Kategorie: Ausbruch
-  - Richtung: Beide
-  - Indikatoren: Parabolic
-  - Stops: Ja
-  - Komplexität: Mittel
-  - Zeitrahmen: Kurzfristig
-  - Saisonalität: Nein
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+```text
+n = LookbackPeriod
+k = DeviationMultiplier
+D = C - SAR(Acceleration, step=0.02, max=MaxAcceleration)
+x+ = max(D,0)
+x− = max(-D,0)
+μ+,σ+ = mean(x+,n), SD(x+,n)
+μ−,σ− = mean(x−,n), SD(x−,n)
 
+L: D > 0 ∧ x+ > μ+ + k × σ+
+S: D < 0 ∧ x− > μ− + k × σ−
+X_L: x+ < μ+
+X_S: x− < μ−
+```
+
+n und k sind die unten angegebenen Fenster- und Faktorparameter.
+
+Einstiege sind nur ohne bestehende Position und mit Handelserlaubnis möglich. Marktorders bringen die tatsächlich ausgeführte Position auf +Volume, -Volume oder null; eine ausstehende Order verhindert weitere Aufträge.
+
+Ein separater Stopp oder ein Gewinnziel ist nicht eingerichtet; die angegebenen Ausstiegssignale schließen die Position vollständig am Markt.
+
+## Standardparameter
+
+```text
+Acceleration = 0.02
+MaxAcceleration = 0.2
+LookbackPeriod = 20
+DeviationMultiplier = 2
+CandleType = 5 min
+```
+
+## Quellcode
+
+[C#](CS/ParabolicSarDistanceBreakoutStrategy.cs) | [Python](PY/parabolic_sar_distance_breakout_strategy.py)

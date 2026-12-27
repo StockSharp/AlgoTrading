@@ -1,27 +1,29 @@
 # Cleaner Screeners 库
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-简单的筛选器策略，对多个品种的 RSI 进行评估并输出买入或卖出信号。可作为构建自定义多资产筛选器的基础。
+筛选器分别计算每个所选证券的 RSI，发布方向及强度评级。支持一至七个证券，不创建交易订单。
 
-## 细节
+## 计算与执行规则
 
-- **入场条件**：对每个品种的 RSI 数值与阈值比较。
-- **方向**：无（仅信号）
-- **出场条件**：无
-- **止损**：无
-- **默认值**：
-  - `RsiLength` = 14
-  - `StrongThreshold` = 70m
-  - `WeakThreshold` = 60m
-  - `CandleType` = TimeSpan.FromMinutes(1).TimeFrame()
-- **过滤器**：
-  - 类别：筛选器
-  - 方向：N/A
-  - 指标：RSI
-  - 止损：否
-  - 复杂度：基础
-  - 时间框架：任意
-  - 季节性：无
-  - 神经网络：无
-  - 背离：无
-  - 风险等级：N/A
+```text
+selected = Securities if nonempty else [Security]
+require 1 <= count(distinct(selected)) <= 7
+RSI[security] = Wilder_RSI(own_finished_closes, RsiLength)
+GetSignal = Buy if RSI >= WeakThreshold
+    else Sell if RSI <= 100 - WeakThreshold else null
+IsStrong = RSI >= StrongThreshold || RSI <= 100 - StrongThreshold
+orders = none
+```
+
+只有新的完成 K 线更新结果；未完成、重复或更早的输入保持状态不变。C# 与 Python 执行相同计算，模块不提交交易订单。
+
+## 参数及默认值
+
+| 参数 | 默认值 |
+|---|---|
+| `RsiLength` | `14` |
+| `StrongThreshold` | `70` |
+| `WeakThreshold` | `60` |
+| `Securities` | `[]` |
+| `CandleType` | `00:01:00` |

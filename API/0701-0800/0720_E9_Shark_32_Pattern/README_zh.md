@@ -1,10 +1,30 @@
-# E9 Shark-32 模式策略
+# E9 Shark 32 Pattern — 策略
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-该策略在连续三根K线上识别 Shark-32 模式，当收盘价突破模式高点或跌破模式低点时开仓。仓位在对称目标价位或固定止损处平仓。
+三根严格嵌套K线后，下一收盘突破首根高低价入场；镜像区间目标及按实际成交价计算的分方向百分比止损退出。
 
-## 参数
-- K线类型
-- 多头止损 (%)
-- 空头止损 (%)
+### 规则与公式
+
+公式明确原描述未规定的枢轴确认、过滤组合、数量及退出优先级。
+
+```text
+H1>H2>H3 && L1<L2<L3
+nextClose>H1 -> long, target=H1+(H1-L1)*TargetMultiplier
+nextClose<L1 -> short, target=L1-(H1-L1)*TargetMultiplier
+stopDistance = A*(long ? StopLossLong : StopLossShort)/100
+```
+
+C#与Python按下列规则处理已完成K线。`C/O/H/L/V`为收盘/开盘/最高/最低/成交量，`A`为实际平均入场成交价。交叉需前一有效观察。订单将真实仓位调整到完整目标数量。保护在完成收盘时检查并发市场单，不保证在阈值成交；退出优先。日期和时段采用UTC，时段由OpenTime确定。百分比单位为`1 = 1%`。
+
+均线只使用完成的观察，EMA由初始SMA播种。SD为总体标准差，回归横坐标为观察序号。高周期仅由完整基础周期桶组成，保留最近完成值。枢轴信号须等待全部右侧确认柱完成。
+
+### 参数及默认值
+
+| 参数 | 默认值 |
+|---|---|
+| `CandleType` | `1 min` |
+| `StopLossLong` | `2` |
+| `StopLossShort` | `2` |
+| `TargetMultiplier` | `1` |
 

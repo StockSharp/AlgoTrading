@@ -1,14 +1,36 @@
 # Estratégia de Equilíbrio de Barras
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
 Esta estratégia mede o equilíbrio entre os movimentos de alta e de baixa dentro de cada vela. Um equilíbrio positivo sugere que os compradores dominam a barra, enquanto um equilíbrio negativo aponta para pressão vendedora.
 
-O sistema suaviza esse equilíbrio com uma média móvel. Quando tanto o equilíbrio atual quanto sua média estão acima de zero, a estratégia entra em uma posição comprada. Quando ambos caem abaixo de zero, entra vendida.
+## Regras de negociação
 
-## Detalhes
+As fórmulas abaixo definem entradas, saídas e gestão da posição. Os nomes correspondem às configurações públicas das duas implementações.
 
-- **Critérios de entrada**: equilíbrio > 0 e média > 0 para comprado; equilíbrio < 0 e média < 0 para vendido.
-- **Critérios de saída**: o sinal oposto aciona a reversão da posição.
-- **Indicadores**: bar balance personalizado, SMA.
-- **Comprado/Vendido**: ambos.
-- **Stop-loss**: nenhum.
+C, O, H, L e V são fechamento, abertura, máxima, mínima e volume da vela concluída. L / S abrem compras / vendas; X_L / X_S encerram toda a posição correspondente. E é o preço médio real de entrada.
+
+```text
+balance := H=L ? 0 : (C-O)/(H-L)
+average := SMA(balance,BalanceLength)
+L := balance>0 && average>0
+S := balance<0 && average<0
+opposite_signal => reverse_full_position
+```
+
+## Dados e execução
+
+Os sinais usam velas concluídas e histórico formado. As quantidades consideram posições realmente executadas; uma reversão completa inclui liquidar a exposição existente. São respeitados os limites e passos de volume do instrumento.
+
+## Parâmetros padrão
+
+| Parâmetro | Padrão |
+|---|---|
+| CooldownBars | 350 |
+| CandleType | 1 min |
+| BalanceLength | 20 |
+
+## Código-fonte
+
+- [C#](CS/BarBalanceStrategy.cs)
+- [Python](PY/bar_balance_strategy.py)

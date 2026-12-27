@@ -4,28 +4,35 @@
 Стратегия использует концепцию MVRV Z-Score для выявления экстремальных отклонений между рыночной и реализованной стоимостью.
 Позиции открываются при пересечении спредового z-score заданных уровней и закрываются при обратном пересечении.
 
-## Подробности
+Таблица задаёт исполняемый контракт параметров C# и Python. Опубликованные численные defaults сохранены; значения, отсутствовавшие в исходном описании, выбраны явно для реализации. Ниже уточнены неоднозначные формулы и моменты исполнения.
 
-- **Условия входа**:
-  - Лонг при пересечении спредового z-score выше `LongEntryThreshold`.
-  - Шорт при пересечении спредового z-score ниже `ShortEntryThreshold`.
-- **Направление**: Настраивается (`TradeDirection`).
-- **Условия выхода**:
-  - Пересечение противоположного уровня.
-- **Стопы**: Нет.
-- **Значения по умолчанию**:
-  - `ZScoreCalculationPeriod` = 252
-  - `LongEntryThreshold` = 0.382
-  - `ShortEntryThreshold` = -0.382
-  - `CandleType` = TimeSpan.FromDays(1)
-- **Фильтры**:
-  - Категория: Средняя реверсия
-  - Направление: Оба
-  - Индикаторы: SMA, StandardDeviation, Z-Score
-  - Стопы: Нет
-  - Сложность: Средняя
-  - Таймфрейм: День
-  - Сезонность: Нет
-  - Нейросети: Нет
-  - Дивергенция: Нет
-  - Уровень риска: Средний
+## Правила расчёта и исполнения
+
+Индикаторы обновляются только завершёнными свечами. Сигнальная заявка исполняет всю разницу между целевым объёмом и фактической позицией, дожидаясь завершения предыдущей заявки. Правила C# и Python совпадают.
+
+Внешние наблюдения нужно передать явно. Проверки механики на BTC/TON не подтверждают экономический смысл или доходность этих рядов. Пропуски и будущие публикации нельзя заменять ценой торгуемого инструмента.
+
+```text
+RealizedValueSecurity must explicitly identify a distinct external realized-value series
+both input closes must share the same finished UTC candle timestamp; missing pairs are discarded
+spread = market.Close - realizedValue.Close
+window = last ZScoreCalculationPeriod synchronized spreads
+z = (spread - mean(window)) / populationStandardDeviation(window)
+zero deviation clears previous z and produces no signal
+previousZ <= LongEntryThreshold and z > LongEntryThreshold => long signal
+previousZ >= ShortEntryThreshold and z < ShortEntryThreshold => short signal
+TradeDirection=null: target +Volume/-Volume; Buy/Sell permits that entry direction
+an opposite forbidden-entry signal still closes an existing position
+default 252 daily pairs require an external dataset with sufficient history
+```
+
+## Параметры и значения по умолчанию
+
+| Параметр | По умолчанию |
+|---|---|
+| `CandleType` | `1 Days` |
+| `ZScoreCalculationPeriod` | `252` |
+| `LongEntryThreshold` | `0.382` |
+| `ShortEntryThreshold` | `-0.382` |
+| `TradeDirection` | `null` |
+| `RealizedValueSecurity` | `null` |

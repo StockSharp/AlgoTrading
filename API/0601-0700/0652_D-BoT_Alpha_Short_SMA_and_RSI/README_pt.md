@@ -3,7 +3,30 @@
 
 Estratégia vendida que vende quando o RSI cruza acima de um limiar enquanto o preço permanece abaixo de uma média móvel simples. Um trailing stop acompanha novos mínimos e as posições são fechadas se o RSI atingir os níveis de stop ou take-profit.
 
-## Detalhes
+A tabela define o contrato executável comum a C# e Python. Valores numéricos publicados são preservados; valores ausentes da descrição original são decisões explícitas de implementação. As regras esclarecem cálculos e momentos de execução ambíguos.
 
-- **Critérios de entrada**: O RSI cruza acima do nível de entrada e o preço está abaixo da SMA.
-- **Critérios de saída**: O preço cruza acima do trailing stop ou o RSI atinge os níveis de stop ou take-profit.
+## Regras de cálculo e execução
+
+Os indicadores avançam apenas com velas concluídas. As ordens cobrem toda a diferença entre o alvo e a posição realmente executada, aguardando o término da ordem anterior. C# e Python usam as mesmas regras.
+
+RSI usa suavização Wilder. Saídas móveis manuais verificam fechamentos concluídos e enviam ordem a mercado após a vela. Momento e preço diferem de um stop intrabar.
+
+```text
+S = SMA(Close,SmaLength); R = WilderRSI(Close,RsiLength)
+flat and previousR <= EntryRsi and R > EntryRsi and Close < S => target -Volume
+lowClose = min(actualEntryFill, subsequent finished closes)
+held short: R >= StopRsi OR R <= TakeProfitRsi OR Close >= lowClose*(1+TrailPercent/100) => target 0
+the trailing level follows finished closes; this is a market exit after bar completion
+```
+
+## Parâmetros e valores padrão
+
+| Parâmetro | Valor padrão |
+|---|---|
+| `CandleType` | `1 Minutes` |
+| `SmaLength` | `200` |
+| `RsiLength` | `14` |
+| `EntryRsi` | `60` |
+| `StopRsi` | `80` |
+| `TakeProfitRsi` | `30` |
+| `TrailPercent` | `1` |

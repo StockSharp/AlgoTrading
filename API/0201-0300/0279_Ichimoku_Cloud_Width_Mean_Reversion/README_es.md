@@ -1,35 +1,56 @@
-# Estrategia de Reversión a la Media por Ancho de Nube Ichimoku
+# Ichimoku Cloud Width Mean Reversion
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-La estrategia de Reversión a la Media por Ancho de Nube Ichimoku se centra en lecturas extremas del indicador Ichimoku para explotar la reversión. Las grandes desviaciones del nivel normal rara vez perduran.
+Negocia el retorno de Ichimoku al intervalo móvil de desviación; las fórmulas indican la dirección y las salidas.
 
-Las pruebas indican un rendimiento anual promedio de aproximadamente 124%. Funciona mejor en el mercado de divisas.
+## Reglas de negociación
 
-Las operaciones se activan cuando el indicador se aleja mucho de su media y luego comienza a revertirse. Tanto las configuraciones largas como cortas incluyen un stop protector.
+C, O, H, L y V son el cierre, apertura, máximo, mínimo y volumen de la vela terminada. L / S abren largos / cortos; X_L / X_S cierran toda la posición correspondiente. E es el precio medio real de entrada.
 
-Adecuada para operadores de swing que esperan oscilaciones, la estrategia cierra las posiciones una vez que el indicador Ichimoku regresa al equilibrio. Parámetro inicial `TenkanPeriod` = 9.
+Solo se procesan velas nuevas terminadas. Los indicadores y la ventana estadística completa deben estar formados; la entrada exige desviación no nula. La estadística incluye la muestra actual y usa desviación estándar poblacional.
 
-## Detalles
+```text
+n = LookbackPeriod
+k = DeviationMultiplier
+A,B = Ichimoku(TenkanPeriod, KijunPeriod, SenkouSpanBPeriod)
+x = |A - B|
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
+R−[t] = (x[t−1] < B−[t−1]) ∧ (x[t] ≥ B−[t])
+R+[t] = (x[t−1] > B+[t−1]) ∧ (x[t] ≤ B+[t])
 
-- **Criterios de entrada**: El indicador cruza de regreso hacia la media.
-- **Largo/Corto**: Ambas direcciones.
-- **Criterios de salida**: El indicador revierte al promedio.
-- **Stops**: Sí.
-- **Valores predeterminados**:
-  - `TenkanPeriod` = 9
-  - `KijunPeriod` = 26
-  - `SenkouSpanBPeriod` = 52
-  - `LookbackPeriod` = 20
-  - `DeviationMultiplier` = 2.0m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **Filtros**:
-  - Categoría: Mean Reversion
-  - Dirección: Ambos
-  - Indicadores: Ichimoku
-  - Stops: Sí
-  - Complejidad: Intermedio
-  - Marco temporal: Corto plazo
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Medio
+L: (R− ∨ R+) ∧ C > max(A,B)
+S: (R− ∨ R+) ∧ C < min(A,B)
+X_L: x ≥ μ
+X_S: x ≤ μ
+```
+
+n y k son los parámetros de ventana y multiplicador indicados abajo. R− / R+ representan el regreso desde debajo / encima de la banda anterior al intervalo actual, no una entrada mientras persiste el extremo.
+
+A y B son los valores Senkou desplazados del indicador Ichimoku de StockSharp. No se entra cuando el precio está dentro de la nube.
+
+Se entra desde una posición nula y con permiso de negociación. Cada orden de mercado ajusta la posición ejecutada a +Volume, -Volume o cero; una orden pendiente impide otra solicitud.
+
+Tras una orden de señal, CooldownBars bloquea nuevas entradas durante ese número de muestras formadas posteriores. Las salidas por señal y la protección nativa siguen activas.
+
+El stop nativo local parte del precio real ejecutado y del porcentaje indicado abajo. Vigila bid/ask y cierra toda la posición a mercado; el precio ejecutado puede diferir del disparador. No hay objetivo de beneficio. `StopLossPercent`.
+
+## Parámetros predeterminados
+
+```text
+TenkanPeriod = 9
+KijunPeriod = 26
+SenkouSpanBPeriod = 52
+LookbackPeriod = 20
+DeviationMultiplier = 2
+StopLossPercent = 2
+CooldownBars = 1200
+CandleType = 5 min
+```
+
+## Código fuente
+
+[C#](CS/IchimokuCloudWidthMeanReversionStrategy.cs) | [Python](PY/ichimoku_cloud_width_mean_reversion_strategy.py)

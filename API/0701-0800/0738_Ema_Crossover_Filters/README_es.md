@@ -1,13 +1,29 @@
-# Estrategia de Cruce EMA con Filtros
+# Ema Crossover Filters — Estrategia
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Esta estrategia utiliza múltiples medias móviles exponenciales (EMA) para operar cruces con filtros de tendencia adicionales.
+Cruce EMA100/200 con filtro EMA9/50; cruce adverso EMA100/50 cierra primero.
 
-La estrategia compra cuando la EMA de 100 cruza por encima de la EMA de 200 mientras la EMA de 9 está por encima de la EMA de 50. Vende en corto cuando la EMA de 100 cruza por debajo de la EMA de 200 y la EMA de 9 está por debajo de la EMA de 50. Las posiciones largas salen cuando la EMA de 100 cruza por debajo de la EMA de 50; las posiciones cortas salen cuando la EMA de 100 cruza por encima de la EMA de 50.
+### Reglas y fórmulas
 
-## Parámetros
-- Tipo de vela
-- Longitud EMA 9
-- Longitud EMA 50
-- Longitud EMA 100
-- Longitud EMA 200
+Las fórmulas concretan ambigüedades de confirmación, filtros, tamaño y prioridad de salida.
+
+```text
+long = crossUp(EMA100,EMA200) && EMA9>EMA50
+short = crossDown(EMA100,EMA200) && EMA9<EMA50
+exitLong = crossDown(EMA100,EMA50); exitShort = crossUp(EMA100,EMA50)
+```
+
+C# y Python procesan velas terminadas. `C/O/H/L/V` son cierre/apertura/máximo/mínimo/volumen; `A` es el precio medio real de entrada. Los cruces requieren la observación anterior. Las órdenes alcanzan el objetivo completo desde la posición real. La protección se comprueba al cierre y envía una orden de mercado, sin garantizar el precio del umbral. Las salidas tienen prioridad. Fechas y sesiones usan UTC y OpenTime. Los porcentajes usan `1 = 1%`.
+
+Las medias usan observaciones terminadas; EMA comienza con SMA. SD es desviación poblacional; la regresión usa índices de observación. Los marcos superiores exigen bloques completos y conservan el último valor terminado. Los pivotes esperan todas las barras derechas de confirmación.
+
+### Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `CandleType` | `1 min` |
+| `FastEmaLength` | `9` |
+| `FilterEmaLength` | `50` |
+| `MediumEmaLength` | `100` |
+| `SlowEmaLength` | `200` |

@@ -1,166 +1,154 @@
-// Weeks52HighStrategy.cs
-// -----------------------------------------------------------------------------
-// 52-week high proximity strategy.
-// Buys when price is near its highest level (close to 52-week high),
-// sells when price drops significantly below the high.
-// Uses Highest indicator to track the rolling high.
-// Cooldown prevents excessive trading.
-// -----------------------------------------------------------------------------
-// Date: 2 Aug 2025
-// -----------------------------------------------------------------------------
+namespace StockSharp.Samples.Strategies;
+
 using System;
+
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
 using StockSharp.Messages;
-
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Strategy based on the 52-week high proximity effect.
-/// </summary>
+/// <summary>Weeks52High strategy.</summary>
 public class Weeks52HighStrategy : Strategy
 {
-	private readonly StrategyParam<int> _highPeriod;
-	private readonly StrategyParam<decimal> _entryRatio;
-	private readonly StrategyParam<decimal> _exitRatio;
-	private readonly StrategyParam<int> _cooldownBars;
-	private readonly StrategyParam<DataType> _candleType;
-
-	/// <summary>
-	/// Lookback period for highest high.
-	/// </summary>
-	public int HighPeriod
-	{
-		get => _highPeriod.Value;
-		set => _highPeriod.Value = value;
-	}
-
-	/// <summary>
-	/// Minimum ratio of current price to high to enter (e.g. 0.95 = within 5% of high).
-	/// </summary>
-	public decimal EntryRatio
-	{
-		get => _entryRatio.Value;
-		set => _entryRatio.Value = value;
-	}
-
-	/// <summary>
-	/// Exit when price drops below this ratio of the high.
-	/// </summary>
-	public decimal ExitRatio
-	{
-		get => _exitRatio.Value;
-		set => _exitRatio.Value = value;
-	}
-
-	/// <summary>
-	/// Cooldown bars between trades.
-	/// </summary>
-	public int CooldownBars
-	{
-		get => _cooldownBars.Value;
-		set => _cooldownBars.Value = value;
-	}
-
-	/// <summary>
-	/// The type of candles to use for strategy calculation.
-	/// </summary>
-	public DataType CandleType
-	{
-		get => _candleType.Value;
-		set => _candleType.Value = value;
-	}
-
-	private Highest _highest;
-	private int _cooldownRemaining;
-
+	private readonly StrategyParam<int> _pHighPeriod;
+	private readonly StrategyParam<decimal> _pExitRatio;
+	private readonly StrategyParam<int> _pCooldownBars;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private int _cooldown;
+	private decimal _bestClose;
+	private decimal _previousClose;
+	private int _previousSide;
+	private readonly Queue<(decimal high, decimal low)> _range = [];
+	private DateTime _lastTime;
+	private Order _pendingOrder;
+	/// <summary>Initializes the strategy parameters.</summary>
 	public Weeks52HighStrategy()
 	{
-		_highPeriod = Param(nameof(HighPeriod), 50)
-			.SetDisplay("High Period", "Rolling high lookback period", "Parameters");
-
-		_entryRatio = Param(nameof(EntryRatio), 0.97m)
-			.SetDisplay("Entry Ratio", "Min price/high ratio to enter", "Parameters");
-
-		_exitRatio = Param(nameof(ExitRatio), 0.92m)
-			.SetDisplay("Exit Ratio", "Exit when price/high drops below this", "Parameters");
-
-		_cooldownBars = Param(nameof(CooldownBars), 15)
-			.SetDisplay("Cooldown Bars", "Bars to wait between trades", "Risk");
-
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(15).TimeFrame())
-			.SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pHighPeriod = Param(nameof(HighPeriod), 50).SetDisplay("High Period", "Rolling high lookback period", "Parameters");
+		_pExitRatio = Param(nameof(ExitRatio), 0.92m).SetDisplay("Exit Ratio", "Exit when price/high drops below this", "Parameters");
+		_pCooldownBars = Param(nameof(CooldownBars), 15).SetDisplay("Cooldown Bars", "Bars to wait between trades", "Risk");
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(15).TimeFrame()).SetDisplay("Candle Type", "Type of candles to use", "General");
+		OrderRegistering += order => _pendingOrder = order;
 	}
 
-	/// <inheritdoc />
-	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		if (Security != null)
-			yield return (Security, CandleType);
-	}
+	/// <summary>High Period.</summary>
+	public int HighPeriod { get => _pHighPeriod.Value; set => _pHighPeriod.Value = value; }
+	/// <summary>Exit Ratio.</summary>
+	public decimal ExitRatio { get => _pExitRatio.Value; set => _pExitRatio.Value = value; }
+	/// <summary>Cooldown Bars.</summary>
+	public int CooldownBars { get => _pCooldownBars.Value; set => _pCooldownBars.Value = value; }
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType { get => _pCandleType.Value; set => _pCandleType.Value = value; }
 
-	/// <inheritdoc />
+	/// <inheritdoc/>
+	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities() => Security is null ? [] : [(Security, CandleType)];
+	/// <inheritdoc/>
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-
-		_highest = null;
-		_cooldownRemaining = 0;
+		ResetState();
 	}
 
-	/// <inheritdoc />
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_cooldown = 0;
+		_bestClose = _previousClose = 0m;
+		_previousSide = 0;
+		_range.Clear();
+	}
+
+	/// <inheritdoc/>
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		_highest = new Highest { Length = HighPeriod };
-
-		SubscribeCandles(CandleType)
-			.Bind(_highest, ProcessCandle)
-			.Start();
+		ResetState();
+		if (HighPeriod < 2 || ExitRatio <= 0m || ExitRatio >= 1m)
+			throw new InvalidOperationException("A complete positive high window and a pullback ratio between zero and one are required.");
+		var subscription = SubscribeCandles(CandleType);
+		subscription.Bind(ProcessCandle).Start();
+		var area = CreateChartArea();
+		if (area is not null)
+		{
+			DrawCandles(area, subscription);
+			DrawOwnTrades(area);
+		}
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal highestValue)
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading() && (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
+	}
 
-		if (!_highest.IsFormed)
-			return;
+	private static decimal CandleValue(IIndicator indicator, ICandleMessage candle)
+	{
+		var value = indicator.Process(candle);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
 
-		if (!IsFormedAndOnlineAndAllowTrading())
-			return;
+	private static decimal NumberValue(IIndicator indicator, decimal number, DateTime time)
+	{
+		var value = indicator.Process(number, time, true);
+		return value.IsEmpty ? 0m : value.ToDecimal();
+	}
 
-		if (_cooldownRemaining > 0)
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		var formed = _range.Count == HighPeriod;
+		var high = formed ? _range.Max(b => b.high) : 0m;
+		var low = formed ? _range.Min(b => b.low) : 0m;
+		_range.Enqueue((candle.HighPrice, candle.LowPrice));
+		if (_range.Count > HighPeriod)
+			_range.Dequeue();
+		if (!formed)
+			return;
+		var side = Math.Sign(Position);
+		if (side != _previousSide)
+			_bestClose = _previousClose > 0m ? _previousClose : candle.ClosePrice;
+		_previousSide = side;
+		_previousClose = candle.ClosePrice;
+		if (side != 0)
+			_bestClose = side > 0 ? Math.Max(_bestClose, candle.ClosePrice) : Math.Min(_bestClose, candle.ClosePrice);
+		TradeSignals(candle.ClosePrice > high, false, candle.ClosePrice < low || candle.ClosePrice <= _bestClose * ExitRatio, false);
+	}
+
+	private void TradeSignals(bool buy, bool sell, bool closeLong, bool closeShort)
+	{
+		var cooling = _cooldown > 0;
+		if (cooling)
+			_cooldown--;
+		if (!CanTrade)
+			return;
+		if (Position > 0m && closeLong || Position < 0m && closeShort)
 		{
-			_cooldownRemaining--;
+			ApplyTarget(0m);
+			_cooldown = CooldownBars;
 			return;
 		}
 
-		if (highestValue <= 0)
+		var direction = buy ? 1 : sell ? -1 : 0;
+		if (!cooling && direction != 0 && Position == 0m)
+		{
+			ApplyTarget(direction * Volume);
+			_cooldown = CooldownBars;
 			return;
-
-		var ratio = candle.ClosePrice / highestValue;
-
-		// Price is near the high -> momentum effect -> buy
-		if (ratio >= EntryRatio && Position <= 0)
-		{
-			if (Position < 0)
-				BuyMarket(Math.Abs(Position));
-
-			BuyMarket(Volume);
-			_cooldownRemaining = CooldownBars;
-		}
-		// Price has dropped far from the high -> exit
-		else if (ratio <= ExitRatio && Position > 0)
-		{
-			SellMarket(Math.Abs(Position));
-			_cooldownRemaining = CooldownBars;
 		}
 	}
 }

@@ -1,215 +1,189 @@
 import clr
 
 clr.AddReference("StockSharp.Messages")
+clr.AddReference("StockSharp.BusinessEntities")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
 
-import math
-from System import TimeSpan, Math
-from StockSharp.Messages import DataType, Unit, UnitTypes, CandleStates
+from System import DateTime, DateTimeKind, TimeSpan, Decimal, Math, ValueTuple, InvalidOperationException
+from System.Globalization import CultureInfo
+from StockSharp.Messages import DataType, CandleStates, OrderStates, Unit, UnitTypes, Level1Fields
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Algo.Indicators import ParabolicSar
 from StockSharp.Algo.Strategies import Strategy
+from indicator_extensions import process_candle, process_float, to_decimal
+
 
 class parabolic_sar_distance_mean_reversion_strategy(Strategy):
-    """
-    Parabolic SAR distance mean reversion strategy.
-    Trades large deviations of price from a locally calculated Parabolic SAR level
-    and exits when the distance returns to its recent average.
-    """
-
     def __init__(self):
         super(parabolic_sar_distance_mean_reversion_strategy, self).__init__()
-
-        self._acceleration_factor = self.Param("AccelerationFactor", 0.02) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Acceleration Factor", "Acceleration factor for Parabolic SAR", "Parabolic SAR")
-
-        self._acceleration_limit = self.Param("AccelerationLimit", 0.2) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Acceleration Limit", "Acceleration limit for Parabolic SAR", "Parabolic SAR")
-
-        self._lookback_period = self.Param("LookbackPeriod", 20) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Lookback Period", "Lookback period for distance statistics", "Strategy Parameters")
-
-        self._deviation_multiplier = self.Param("DeviationMultiplier", 2.0) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Deviation Multiplier", "Deviation multiplier for mean reversion detection", "Strategy Parameters")
-
-        self._stop_loss_percent = self.Param("StopLossPercent", 2.0) \
-            .SetGreaterThanZero() \
-            .SetDisplay("Stop Loss %", "Stop loss percentage", "Risk Management")
-
-        self._cooldown_bars = self.Param("CooldownBars", 1200) \
-            .SetDisplay("Cooldown Bars", "Bars to wait between orders", "Risk Management")
-
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))) \
-            .SetDisplay("Candle Type", "Candle type for strategy", "General")
-
-        self._distance_history = None
-        self._current_index = 0
-        self._filled_count = 0
-        self._cooldown = 0
-        self._is_initialized = False
-        self._is_bullish_trend = False
-        self._sar_value = 0.0
-        self._extreme_point = 0.0
-        self._acceleration = 0.0
-        self._previous_high = 0.0
-        self._previous_low = 0.0
+        self._pAccelerationFactor = self.Param("AccelerationFactor", 0.02).SetDisplay("Acceleration Factor", "Acceleration Factor", "Strategy")
+        self._pAccelerationLimit = self.Param("AccelerationLimit", 0.2).SetDisplay("Acceleration Limit", "Acceleration Limit", "Strategy")
+        self._pLookbackPeriod = self.Param("LookbackPeriod", 20).SetDisplay("Lookback Period", "Lookback Period", "Strategy")
+        self._pDeviationMultiplier = self.Param("DeviationMultiplier", 2.0).SetDisplay("Deviation Multiplier", "Deviation Multiplier", "Strategy")
+        self._pStopLossPercent = self.Param("StopLossPercent", 2.0).SetDisplay("Stop Loss Percent", "Stop Loss Percent", "Strategy")
+        self._pCooldownBars = self.Param("CooldownBars", 1200).SetDisplay("Cooldown Bars", "Cooldown Bars", "Strategy")
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(5))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._reset_state()
+        self.OrderRegistering += self._record_pending
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def AccelerationFactor(self):
+        return float(self._pAccelerationFactor.Value)
+
+    @AccelerationFactor.setter
+    def AccelerationFactor(self, value):
+        self._pAccelerationFactor.Value = value
+
+    @property
+    def AccelerationLimit(self):
+        return float(self._pAccelerationLimit.Value)
+
+    @AccelerationLimit.setter
+    def AccelerationLimit(self, value):
+        self._pAccelerationLimit.Value = value
+
+    @property
+    def LookbackPeriod(self):
+        return self._pLookbackPeriod.Value
+
+    @LookbackPeriod.setter
+    def LookbackPeriod(self, value):
+        self._pLookbackPeriod.Value = value
+
+    @property
+    def DeviationMultiplier(self):
+        return float(self._pDeviationMultiplier.Value)
+
+    @DeviationMultiplier.setter
+    def DeviationMultiplier(self, value):
+        self._pDeviationMultiplier.Value = value
+
+    @property
+    def StopLossPercent(self):
+        return float(self._pStopLossPercent.Value)
+
+    @StopLossPercent.setter
+    def StopLossPercent(self, value):
+        self._pStopLossPercent.Value = value
+
+    @property
+    def CooldownBars(self):
+        return self._pCooldownBars.Value
+
+    @CooldownBars.setter
+    def CooldownBars(self, value):
+        self._pCooldownBars.Value = value
+
+    @property
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    def GetWorkingSecurities(self):
+        return [] if self.Security is None else [ValueTuple[Security, DataType](self.Security, self.CandleType)]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        self._samples = []
+        self._cooldown = 0
+        self._was_below = False
+        self._was_above = False
+        self._has_band = False
 
     def OnReseted(self):
         super(parabolic_sar_distance_mean_reversion_strategy, self).OnReseted()
-        lb = int(self._lookback_period.Value)
-        self._distance_history = [0.0] * lb
-        self._current_index = 0
-        self._filled_count = 0
-        self._cooldown = 0
-        self._is_initialized = False
-        self._is_bullish_trend = False
-        self._sar_value = 0.0
-        self._extreme_point = 0.0
-        self._acceleration = 0.0
-        self._previous_high = 0.0
-        self._previous_low = 0.0
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(parabolic_sar_distance_mean_reversion_strategy, self).OnStarted2(time)
-
-        lb = int(self._lookback_period.Value)
-        self._distance_history = [0.0] * lb
-        self._current_index = 0
-        self._filled_count = 0
-        self._cooldown = 0
-
-        subscription = self.SubscribeCandles(self.candle_type)
+        self._reset_state()
+        self._line = ParabolicSar()
+        self._line.Acceleration = Decimal(self.AccelerationFactor)
+        self._line.AccelerationStep = Decimal(self.AccelerationFactor)
+        self._line.AccelerationMax = Decimal(self.AccelerationLimit)
+        subscription = self.SubscribeCandles(self.CandleType)
         subscription.Bind(self._process_candle).Start()
-
+        self.StartProtection(Unit(0, UnitTypes.Absolute), Unit(Decimal(self.StopLossPercent), UnitTypes.Percent), useMarketOrders=True, isLocalStop=True)
+        for field in (Level1Fields.BestBidPrice, Level1Fields.BestAskPrice):
+            quote = Subscription(DataType.Level1, self.Security)
+            quote.MarketData.BuildField = field
+            self.SubscribeLevel1(quote).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
             self.DrawOwnTrades(area)
 
-        self.StartProtection(Unit(), Unit(self._stop_loss_percent.Value, UnitTypes.Percent))
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
 
-    def _initialize_state(self, candle):
-        close_price = float(candle.ClosePrice)
-        open_price = float(candle.OpenPrice)
-        high_price = float(candle.HighPrice)
-        low_price = float(candle.LowPrice)
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
 
-        self._is_bullish_trend = close_price >= open_price
-        self._sar_value = low_price if self._is_bullish_trend else high_price
-        self._extreme_point = high_price if self._is_bullish_trend else low_price
-        self._acceleration = float(self._acceleration_factor.Value)
-        self._previous_high = high_price
-        self._previous_low = low_price
-        self._is_initialized = True
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
 
-    def _update_sar(self, candle):
-        high_price = float(candle.HighPrice)
-        low_price = float(candle.LowPrice)
-        af = float(self._acceleration_factor.Value)
-        al = float(self._acceleration_limit.Value)
-
-        self._sar_value += self._acceleration * (self._extreme_point - self._sar_value)
-
-        if self._is_bullish_trend:
-            self._sar_value = min(self._sar_value, self._previous_low)
-
-            if low_price <= self._sar_value:
-                self._is_bullish_trend = False
-                self._sar_value = self._extreme_point
-                self._extreme_point = low_price
-                self._acceleration = af
-            elif high_price > self._extreme_point:
-                self._extreme_point = high_price
-                self._acceleration = min(self._acceleration + af, al)
-        else:
-            self._sar_value = max(self._sar_value, self._previous_high)
-
-            if high_price >= self._sar_value:
-                self._is_bullish_trend = True
-                self._sar_value = self._extreme_point
-                self._extreme_point = high_price
-                self._acceleration = af
-            elif low_price < self._extreme_point:
-                self._extreme_point = low_price
-                self._acceleration = min(self._acceleration + af, al)
+    def _number_value(self, indicator, number, time):
+        value = process_float(indicator, number, time, True)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
 
     def _process_candle(self, candle):
-        if candle.State != CandleStates.Finished:
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
-
-        if not self._is_initialized:
-            self._initialize_state(candle)
+        self._last_time = candle.OpenTime
+        indicator_value = self._candle_value(self._line, candle)
+        if not self._line.IsFormed:
             return
-
-        self._update_sar(candle)
-
-        close_price = float(candle.ClosePrice)
-        distance = abs(close_price - self._sar_value)
-
-        lb = int(self._lookback_period.Value)
-        self._distance_history[self._current_index] = distance
-        self._current_index = (self._current_index + 1) % lb
-
-        if self._filled_count < lb:
-            self._filled_count += 1
-
-        if self._filled_count < lb:
-            self._previous_high = float(candle.HighPrice)
-            self._previous_low = float(candle.LowPrice)
+        line = indicator_value
+        indicator_value = abs(float(candle.ClosePrice)-line)
+        value = indicator_value
+        self._samples.append(value)
+        if len(self._samples) > self.LookbackPeriod:
+            self._samples.pop(0)
+        if len(self._samples) < self.LookbackPeriod:
             return
-
-        avg_distance = 0.0
-        for i in range(lb):
-            avg_distance += self._distance_history[i]
-        avg_distance /= float(lb)
-
-        sum_sq = 0.0
-        for i in range(lb):
-            diff = self._distance_history[i] - avg_distance
-            sum_sq += diff * diff
-        std_distance = math.sqrt(sum_sq / float(lb))
-
-        if not self.IsFormedAndOnlineAndAllowTrading():
-            self._previous_high = float(candle.HighPrice)
-            self._previous_low = float(candle.LowPrice)
-            return
-
-        if self._cooldown > 0:
+        mean = sum(self._samples)/len(self._samples)
+        sd = Math.Sqrt(sum((v-mean)**2 for v in self._samples)/len(self._samples))
+        lower, upper = mean-self.DeviationMultiplier*sd, mean+self.DeviationMultiplier*sd
+        returned_from_low = self._has_band and self._was_below and value >= lower
+        returned_from_high = self._has_band and self._was_above and value <= upper
+        self._was_below, self._was_above = value < lower, value > upper
+        self._has_band = True
+        cooling = self._cooldown > 0
+        if cooling:
             self._cooldown -= 1
-            self._previous_high = float(candle.HighPrice)
-            self._previous_low = float(candle.LowPrice)
+        if not self._can_trade:
             return
+        if self.Position != 0:
+            if value <= mean or (float(candle.ClosePrice) > line if self.Position > 0 else float(candle.ClosePrice) < line):
+                self._apply_target(0)
+                self._cooldown = self.CooldownBars
+            return
+        if cooling or sd <= 0:
+            return
+        side = (1 if float(candle.ClosePrice) < line else -1 if float(candle.ClosePrice) > line else 0) if returned_from_high else 0
+        if side == 0:
+            return
+        self._apply_target(self.Volume if side > 0 else Decimal.Negate(self.Volume))
+        self._cooldown = self.CooldownBars
 
-        dm = float(self._deviation_multiplier.Value)
-        extended_threshold = avg_distance + std_distance * dm
-        price_above_sar = close_price > self._sar_value
-        price_below_sar = close_price < self._sar_value
-
-        if self.Position == 0:
-            if distance > extended_threshold:
-                if price_above_sar:
-                    self.SellMarket()
-                    self._cooldown = int(self._cooldown_bars.Value)
-                elif price_below_sar:
-                    self.BuyMarket()
-                    self._cooldown = int(self._cooldown_bars.Value)
-        elif self.Position > 0 and (distance <= avg_distance or price_above_sar):
-            self.SellMarket(Math.Abs(self.Position))
-            self._cooldown = int(self._cooldown_bars.Value)
-        elif self.Position < 0 and (distance <= avg_distance or price_below_sar):
-            self.BuyMarket(Math.Abs(self.Position))
-            self._cooldown = int(self._cooldown_bars.Value)
-
-        self._previous_high = float(candle.HighPrice)
-        self._previous_low = float(candle.LowPrice)
+    def _record_pending(self, order):
+        self._pending_order = order
 
     def CreateClone(self):
         return parabolic_sar_distance_mean_reversion_strategy()

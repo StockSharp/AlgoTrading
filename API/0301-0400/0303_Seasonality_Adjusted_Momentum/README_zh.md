@@ -1,10 +1,45 @@
-# Seasonality Adjusted Momentum 策略
+# Seasonality Adjusted Momentum
+
 [English](README.md) | [Русский](README_ru.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-将动量与历史月度收益结合。使用已完成的5分钟 K 线计算 `M = Momentum(14)` 及其 `A = SMA(14)`。空仓时，`S >= SeasonalityThreshold` 且 `M > A` 则买入；`S <= -SeasonalityThreshold` 且 `M < A` 则卖出。默认 `SeasonalityThreshold = 0.5`，单位为百分点。
+SeasonalityHistoryFile 为必需的 UTF-8 CSV，表头为 SecurityId,Month,Open,Close。Month 格式 yyyy-MM，数字用小数点且价格须为正。所选证券月份重复或行格式错误将阻止启动；其他证券行被忽略。S 为之前 SeasonalityLookbackYears=10 年同一日历月份收益均值，至少需 MinimumSeasonalSamples=2 个样本，排除当年及未来观测。0.5 阈值单位为百分点。Momentum 完全形成后才输入 SMA；季节历史不足时不开新仓。信号订单后 120 根暂停对所有信号决策（含信号离场）生效，独立本地原生 2% 止损仍有效。须提供真实月度观测，不使用固定季节评分表。
 
-多头季节条件失效或 `M < A` 时平仓；空头条件失效或 `M > A` 时平仓。每笔信号订单后暂停 `CooldownBars = 120` 根已完成 K 线的后续信号判断。另有按实际成交价计算的本地原生 `StopLossPercent = 2` 保护，通过 bid/ask 监控并市价退出，不受信号冷却限制。
+## 交易规则
 
-必须设置 `SeasonalityHistoryFile`：包含月开盘价和收盘价的 UTF-8 CSV，表头为 `SecurityId,Month,Open,Close`。`Month` 格式为 `yyyy-MM`，数字使用小数点，价格必须为正，同一交易标的的月份不能重复。其他证券 ID 的行被忽略；输入缺失、格式错误或无匹配记录会阻止启动。
+C、O、H、L、V 分别为已完成蜡烛的收盘价、开盘价、最高价、最低价和成交量。L / S 为开多 / 开空；X_L / X_S 为全平对应仓位。E 为实际平均成交入场价。
 
-每根信号 K 线的 `S` 为过去 `SeasonalityLookbackYears = 10` 年中相同日历月份的 `100 × (Close / Open − 1)` 平均值。至少需要 `MinimumSeasonalSamples = 2` 个观测值。即使文件包含当前月及未来月，也不使用它们。历史不足时不开新仓。应提供该标的的真实月度价格，不提供固定的月份评分表。
+信号仅使用新的已完成蜡烛，并等待所需指标与历史观测就绪。必须允许交易且前一订单已完成。
+
+```text
+M[t] = C[t] - C[t−MomentumPeriod]
+A = SMA(M,MomentumPeriod)
+S = mean(100 × (Close_month/Open_month - 1))
+G_L = S ≥ SeasonalityThreshold
+G_S = S ≤ -SeasonalityThreshold
+
+L: G_L ∧ M > A
+S: G_S ∧ M < A
+X_L: ¬G_L ∨ M < A
+X_S: ¬G_S ∨ M > A
+```
+
+仅在空仓且允许交易时入场。市价单根据实际成交仓位调整至 +Volume、-Volume 或零；待处理订单阻止再次提交。
+
+本地原生止损基于实际入场成交价与下列百分比参数，监控买卖报价并以市价单全平。成交价可能偏离触发价。不设止盈。 `StopLossPercent`.
+
+## 默认参数
+
+```text
+SeasonalityHistoryFile = 必需的 UTF-8 CSV
+MinimumSeasonalSamples = 2
+SeasonalityLookbackYears = 10
+MomentumPeriod = 14
+SeasonalityThreshold = 0.5
+StopLossPercent = 2
+CooldownBars = 120
+CandleType = 5 min
+```
+
+## 源代码
+
+[C#](CS/SeasonalityAdjustedMomentumStrategy.cs) | [Python](PY/seasonality_adjusted_momentum_strategy.py)

@@ -1,23 +1,35 @@
 # Skewness Commodity
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-The **Skewness Commodity** strategy ranks commodity futures by the skewness of their return distribution. Contracts with positive skewness are favored for long positions, while those with strongly negative skewness are sold short, assuming extreme downside moves will mean revert.
+## Trading rules
 
-## Details
-- **Entry Criteria**: Ranking by historical return skewness.
-- **Long/Short**: Both directions.
-- **Exit Criteria**: Periodic rebalance.
-- **Stops**: No explicit stop.
-- **Default Values**:
-  - `CandleType = TimeSpan.FromMinutes(5).TimeFrame()`
-- **Filters**:
-  - Category: Statistical
-  - Direction: Both
-  - Indicators: Price based
-  - Stops: No
-  - Complexity: Intermediate
-  - Timeframe: Medium-term
-  - Seasonality: No
-  - Neural Networks: No
-  - Divergence: No
-  - Risk Level: Medium
+Buy the K highest scores and short the K lowest, with Capital/(2K) per leg. The groups are disjoint; if all scores tie, the target is flat. Hold targets until the next scheduled decision; no hidden stop or take profit is added.
+
+Monthly; the first synchronized eligible finished candle.
+
+```text
+r = daily_returns(WindowLength); score = mean((r - mean(r))^3) / SD_population(r)^3
+zero_variance => score = 0; L = top(K, score); S = bottom(K, score)
+```
+
+Every distinct input must have a finished candle with the same opening timestamp. C_d denotes the last close of an earlier UTC date; the current date is excluded from price-history scores. Rank ties use security IDs. Capital is a fixed gross budget in the common quote currency; supply prices in USD-compatible units for MinTradeUsd. Targets round down to native volume steps. Small adjustments are skipped, full liquidation is allowed below MinTradeUsd, and sells precede buys. Actual fills and all pending legs are tracked before further submissions.
+
+`C_d[-n]` is the close n observed daily sessions before C_d. Ranking uses only earlier dates. `crosses above/below` compares the current and previous formed values. Equal values alone do not signal a crossover.
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| `WindowLength` | `20` |
+| `CandleType` | `5 min` |
+| `Universe` | `[]` |
+| `K` | `1` |
+| `Capital` | `10000` |
+| `MinTradeUsd` | `200` |
+
+## Inputs and execution
+
+[C#](CS/SkewnessCommodityStrategy.cs) · [Python](PY/skewness_commodity_strategy.py)
+
+These are executable trading rules, not a claim of profitability. Calendar tests move whole packaged BTC/TON candles onto explicit dates to verify mechanics; they do not represent historical stock, fund, currency, commodity or earnings returns.

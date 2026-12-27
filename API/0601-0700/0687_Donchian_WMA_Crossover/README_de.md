@@ -1,31 +1,32 @@
-# Donchian WMA-Crossover-Strategie
+# Donchian WMA Crossover — Strategie
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Das Überschreiten des Donchian-Tiefs über einen gewichteten gleitenden Durchschnitt löst Long-Einstiege nur im Kalenderjahr 2025 aus. Positionen werden geschlossen, wenn ein Take-Profit-Level erreicht wird, der Crossover sich bei fallendem WMA umkehrt oder das Datum außerhalb von 2025 liegt.
+Nur Long im Jahr 2025: Donchian-Untergrenze kreuzt WMA; Ausstieg bei 0,01% Gewinn, Gegenkreuzung mit fallender WMA oder Jahreswechsel.
 
-## Details
+### Regeln und Formeln
 
-- **Einstiegskriterien**:
-  - Long: `DonchianLow` kreuzt `WMA` nach oben und das Datum liegt in 2025
-- **Long/Short**: Nur Long
-- **Ausstiegskriterien**:
-  - Take-Profit über `TakeProfitPercent`
-  - Kreuzung von `DonchianLow` unter `WMA` bei fallendem `WMA`
-  - Datum außerhalb 2025
-- **Stops**: Nur Take-Profit
-- **Standardwerte**:
-  - `DonchianLength` = 7
-  - `WmaLength` = 62
-  - `TakeProfitPercent` = 0.01m
-  - `CandleType` = TimeSpan.FromMinutes(5).TimeFrame()
-- **Filter**:
-  - Kategorie: Ausbruch
-  - Richtung: Long
-  - Indikatoren: Donchian-Kanal, Gewichteter Gleitender Durchschnitt
-  - Stops: Ja
-  - Komplexität: Anfänger
-  - Zeitrahmen: Mittelfristig
-  - Saisonalität: Nur Jahr 2025
-  - Neuronale Netze: Nein
-  - Divergenz: Nein
-  - Risikolevel: Mittel
+Die Formeln legen bisher offene Details zu Bestätigung, Filtern, Menge und Ausstiegspriorität fest.
+
+```text
+D = min(L,DonchianLength); W = WMA(C,WmaLength)
+long = year(OpenTime)==TradingYear && crossUp(D,W)
+exit = C>=A*(1+TakeProfitPercent/100)
+    || (crossDown(D,W) && W<prior(W)) || year(OpenTime)!=TradingYear
+```
+
+C# und Python verarbeiten abgeschlossene Kerzen. `C/O/H/L/V` sind Schluss/Eröffnung/Hoch/Tief/Volumen; `A` ist der tatsächliche mittlere Einstiegspreis. Kreuzungen benötigen die vorige Beobachtung. Orders erreichen die volle Zielmenge aus der tatsächlichen Position. Absicherung wird am abgeschlossenen Schluss geprüft und als Marktorder gesendet; der Schwellenpreis ist nicht garantiert. Ausstiege haben Vorrang. Daten und Sitzungen verwenden UTC und OpenTime. Prozentwerte: `1 = 1%`.
+
+Mittelwerte verwenden abgeschlossene Beobachtungen; EMA startet mit SMA. SD ist die Populationsabweichung, Regression verwendet Beobachtungsindizes. Höhere Intervalle benötigen vollständige Basisblöcke und behalten den letzten abgeschlossenen Wert. Pivots warten auf alle rechten Bestätigungsbalken.
+
+Veröffentlichte Standards bleiben erhalten. Der enthaltene Monat 2024 erfüllt weder den Kalender 2025 noch 12×30 Tage oder 200 Wochen Vorlauf. Tests prüfen diese Grenzen und deklarieren verkürzte bzw. datumsverschobene Mechanikprofile.
+
+### Parameter und Standardwerte
+
+| Parameter | Standardwert |
+|---|---|
+| `CandleType` | `5 min` |
+| `DonchianLength` | `7` |
+| `WmaLength` | `62` |
+| `TakeProfitPercent` | `0.01` |
+| `TradingYear` | `2025` |

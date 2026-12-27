@@ -1,31 +1,37 @@
 # Estratégia Anands
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-Este sistema de rompimento define a direção da operação usando o candle do dia anterior.
-Se o fechamento anterior estiver acima da máxima daquele dia, a estratégia busca compras; um fechamento abaixo da mínima a torna baixista.
-No período de 15 minutos, observa os dois últimos candles concluídos.
-Uma posição comprada é aberta quando o candle anterior fecha acima da máxima de duas barras atrás.
-Uma posição vendida é aberta quando o fechamento anterior cai abaixo da mínima de duas barras atrás.
+O viés compara o fechamento de ontem com a faixa do dia completo anterior. Um fechamento não pode sair da máxima ou mínima do próprio dia.
 
-## Detalhes
+## Regras de negociação
 
-- **Critérios de entrada**:
-  - Fechamento do dia anterior acima/abaixo de seu intervalo define viés altista/baixista.
-  - **Comprado**: fechamento anterior de 15m > máxima de duas barras atrás.
-  - **Vendido**: fechamento anterior de 15m < mínima de duas barras atrás.
-- **Comprado/Vendido**: Ambos os lados.
-- **Critérios de saída**: Não definidos, sinal inverso fecha.
-- **Stops**: Sugerido no lado oposto da barra de rompimento.
-- **Valores padrão**:
-  - `CandleType` = 15 minutos
-- **Filtros**:
-  - Categoria: Rompimento
-  - Direção: Ambos
-  - Indicadores: Candles
-  - Stops: Opcional
-  - Complexidade: Baixo
-  - Período: Intradiário
-  - Sazonalidade: Não
-  - Redes neurais: Não
-  - Divergência: Não
-  - Nível de risco: Médio
+As fórmulas abaixo definem entradas, saídas e gestão da posição. Os nomes correspondem às configurações públicas das duas implementações.
+
+C, O, H, L e V são fechamento, abertura, máxima, mínima e volume da vela concluída. L / S abrem compras / vendas; X_L / X_S encerram toda a posição correspondente. E é o preço médio real de entrada.
+
+```text
+bias := yesterday.C>preceding_day.H ? +1 : yesterday.C<preceding_day.L ? -1 : 0
+L := bias=+1 && latest_finished.C>preceding_intraday.H
+S := bias=-1 && latest_finished.C<preceding_intraday.L
+required := two_complete_UTC_days
+opposite_signal => reverse_full_position_or_flat_during_cooldown
+IsBreakoutStopEnabled && C beyond opposite_entry_candle_edge => target=0
+```
+
+## Dados e execução
+
+Os sinais usam velas concluídas e histórico formado. As quantidades consideram posições realmente executadas; uma reversão completa inclui liquidar a exposição existente. São respeitados os limites e passos de volume do instrumento.
+
+## Parâmetros padrão
+
+| Parâmetro | Padrão |
+|---|---|
+| CooldownBars | 10 |
+| CandleType | 15 min |
+| IsBreakoutStopEnabled | false |
+
+## Código-fonte
+
+- [C#](CS/AnandsStrategy.cs)
+- [Python](PY/anands_strategy.py)

@@ -1,29 +1,34 @@
 # Heikin Ashi Universal Strategy
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-This universal template converts standard candles into Heikin Ashi ones and trades in the direction of their body. The method smooths price noise, allowing trends to appear more clearly. It is lightweight and can serve as a base for custom filters or exits.
+## Trading rules
 
-The system enters long when the Heikin Ashi close is above its open and flips short when the close falls below the open.
+```text
+HA_Close = (O + H + L + C) / 4; HA_Open[0] = (O[0] + C[0]) / 2
+HA_Open[t] = (HA_Open[t-1] + HA_Close[t-1]) / 2
+L: HA_Close > HA_Open; S: HA_Close < HA_Open; opposite_body => reverse_or_flat_during_entry_cooldown
+```
 
-## Details
+Only new finished candles are evaluated after complete indicator warmup. SMA and population standard deviation include the current close; EMA uses an SMA seed, and ATR/RSI use Wilder smoothing. Orders target the actual position at +Volume, -Volume or zero. Duplicate timestamps and pending orders cannot produce duplicate submissions.
 
-- **Entry Criteria**:
-  - **Long**: `HA_Close > HA_Open`
-  - **Short**: `HA_Close < HA_Open`
-- **Long/Short**: Both sides
-- **Exit Criteria**:
-  - Opposite signal
-- **Stops**: None
-- **Default Values**:
-  - `CandleType` = 1 minute
-- **Filters**:
-  - Category: Trend following
-  - Direction: Both
-  - Indicators: Heikin Ashi
-  - Stops: No
-  - Complexity: Low
-  - Timeframe: Short-term
-  - Seasonality: No
-  - Neural networks: No
-  - Divergence: No
-  - Risk level: Medium
+C, O, H, L and V denote the finished candle's close, open, high, low and volume. L / S are long / short entries; X_L / X_S close the entire corresponding position. E is the actual average entry price.
+
+After a signal order, CooldownBars blocks new entries for that many subsequent formed samples. Signal exits and native protection remain active during the pause.
+
+No separate stop loss or take profit is configured; the listed signal exits close the position at market.
+
+`C_d[-n]` is the close n observed daily sessions before C_d. Ranking uses only earlier dates. `crosses above/below` compares the current and previous formed values. Equal values alone do not signal a crossover.
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| `CandleType` | `30 min` |
+| `CooldownBars` | `15` |
+
+## Inputs and execution
+
+[C#](CS/HaUniversalStrategy.cs) · [Python](PY/ha_universal_strategy.py)
+
+These are executable trading rules, not a claim of profitability. Calendar tests move whole packaged BTC/TON candles onto explicit dates to verify mechanics; they do not represent historical stock, fund, currency, commodity or earnings returns.

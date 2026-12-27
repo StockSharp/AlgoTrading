@@ -1,22 +1,17 @@
 # Bollinger Bands Mean Reversion Strategy
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-This strategy buys when price closes below the lower Bollinger Band and exits when price closes above the upper band.
+The strategy buys mean-reversion dips and holds only long positions. Bollinger bands are the current-inclusive `SMA(close, BollingerLength) ± BollingerMultiplier × population standard deviation(close, BollingerLength)`. Once the window is formed, a close strictly below the lower band opens `Volume` from flat.
 
-## Details
+A close strictly above the upper band closes the full actually filled long position. Equality with either band creates no signal. There is no EMA crossover, short entry, middle-band exit or protective stop. All entries and exits are market orders after a completed candle.
 
-- **Entry Criteria**:
-  - **Long**: Close below lower band.
-- **Long/Short**: Long only.
-- **Exit Criteria**: Close above upper band.
-- **Stops**: None.
-- **Default Values**:
-  - Bollinger Bands length 20.
-  - Multiplier 2.
-- **Filters**:
-  - Category: Mean reversion
-  - Direction: Long
-  - Indicators: Bollinger Bands
-  - Stops: No
-  - Complexity: Simple
-  - Timeframe: Short-term
+Indicators advance only on finished candles. Signal orders use the full difference between the target quantity and the actually filled position, and wait for the previous order to finish. C# and Python implement the same rules.
+
+## Parameters and defaults
+
+| Parameter | Default |
+|---|---|
+| `BollingerLength` | `20` |
+| `BollingerMultiplier` | `2` |
+| `CandleType` | `00:01:00` |

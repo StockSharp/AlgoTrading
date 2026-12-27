@@ -1,4 +1,5 @@
 # MA + BB + SuperTrend Strategy
+
 [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
 The strategy combines a moving average crossover with SuperTrend confirmation
@@ -8,26 +9,38 @@ are opened on the opposite cross under a bearish SuperTrend. Positions are
 closed either when price touches the far Bollinger Band or when price crosses
 the SuperTrend in the opposite direction.
 
-## Details
+## Trading rules
 
-- **Entry Criteria**:
-  - Signal MA crosses basis MA in direction of SuperTrend.
-- **Long/Short**: Both directions.
-- **Exit Criteria**:
-  - Touch of opposite Bollinger Band or SuperTrend flip.
-- **Stops**: SuperTrend acts as trailing stop.
-- **Default Values**:
-  - MA signal length = 89, MA ratio = 1.08.
-  - BB length = 30, BB width = 3.
-  - SuperTrend period = 20, SuperTrend factor = 4.
-- **Filters**:
-  - Category: Trend following
-  - Direction: Both
-  - Indicators: MA, Bollinger Bands, SuperTrend
-  - Stops: SuperTrend
-  - Complexity: Moderate
-  - Timeframe: Short/medium
-  - Seasonality: No
-  - Neural networks: No
-  - Divergence: No
-  - Risk level: Medium
+The formulas below specify the strategy's entry, exit and position-management rules. Parameter names refer to the public settings in both implementations.
+
+C, O, H, L and V denote the finished candle's close, open, high, low and volume. L / S are long / short entries; X_L / X_S close the entire corresponding position. E is the actual average entry price.
+
+```text
+slow_length := round_away(FastMaLength*MaRatio)
+L := cross_up(SMA(FastMaLength),SMA(slow_length)) && C>SuperTrend
+S := cross_down(SMA(FastMaLength),SMA(slow_length)) && C<SuperTrend
+X_L := H>=BB.upper || SuperTrend=bearish
+X_S := L<=BB.lower || SuperTrend=bullish
+```
+
+## Inputs and execution
+
+Signals use finished candles and formed history. Order quantities use actual filled positions; a full reversal includes liquidation of the existing exposure. Native security quantity limits and volume steps apply.
+
+## Default parameters
+
+| Parameter | Default |
+|---|---|
+| CandleType | 30 min |
+| FastMaLength | 89 |
+| BbLength | 30 |
+| SupertrendPeriod | 20 |
+| SupertrendFactor | 4 |
+| CooldownBars | 10 |
+| MaRatio | 1.08 |
+| BbWidth | 3 |
+
+## Source
+
+- [C#](CS/MaBbSupertrendStrategy.cs)
+- [Python](PY/ma_bb_supertrend_strategy.py)

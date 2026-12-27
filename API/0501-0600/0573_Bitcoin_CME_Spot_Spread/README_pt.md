@@ -1,14 +1,19 @@
-# Spread Bitcoin CME-Spot
+# Bitcoin CME–Spot Spread
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Español](README_es.md) | [Deutsch](README_de.md) | [日本語](README_ja.md)
 
-Opera o spread entre os futuros de Bitcoin da CME e o spot BTCUSD da Bitfinex usando Bandas de Bollinger.
-Comprado quando o spread cai abaixo da banda inferior, vendido quando sobe acima da banda superior.
-As posições são reduzidas escalonadamente em quatro níveis de take-profit e fechadas após um número fixo de barras.
+Negocia a ponta futura do spread CME Bitcoin / Bitfinex BTCUSD. Defina `Security` como contrato futuro e `SpotSecurity` como outro instrumento à vista na mesma moeda de cotação. Os dois fluxos devem fornecer velas concluídas do mesmo intervalo. Apenas aberturas UTC idênticas formam pares; uma ponta ausente nunca é substituída por preço antigo.
 
-## Detalhes
+O spread é `F − S`. As bandas de Bollinger usam a média e o desvio padrão populacional dos **`Length` pares anteriores**, sem o par atual. Sem posição, compra `Volume` abaixo da banda inferior ou vende `Volume` acima da superior. Não há entrada antes de completar a janela ou com desvio zero.
 
-- **Dados**: Futuros de Bitcoin da CME e spot Bitfinex BTCUSD.
-- **Entrada**: Comprado em spread sobrevendido, vendido em spread sobrecomprado.
-- **Saída**: Take-profits escalonados ou fechamento após barras de retenção.
-- **Instrumentos**: Futuros de Bitcoin.
-- **Risco**: Saídas parciais e fechamento temporizado.
+Os quatro níveis cumulativos ficam a `1, 2, 3, 4 × TakeProfitStepPercent` por cento do preço médio ponderado das execuções reais de entrada. Cada nível encerra um quarto da quantidade inicial executada. O saldo é arredondado para baixo ao passo de volume; posições pequenas podem combinar níveis. `MaxHoldBars` conta pares após a primeira execução e encerra todo o saldo sem depender de novo sinal. As saídas usam fechamentos concluídos; a ponta à vista apenas fornece dados.
+
+## Parâmetros e valores padrão
+
+| Parâmetro | Valor padrão |
+|---|---|
+| `SpotSecurity` | `null` |
+| `Length` | `20` |
+| `BandMultiplier` | `2` |
+| `MaxHoldBars` | `100` |
+| `TakeProfitStepPercent` | `1` |
+| `CandleType` | `00:01:00` |

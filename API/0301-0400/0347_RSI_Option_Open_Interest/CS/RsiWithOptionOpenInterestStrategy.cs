@@ -12,6 +12,7 @@ using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
+using StockSharp.Charting;
 using StockSharp.Messages;
 
 /// <summary>RSI Option Open Interest strategy.</summary>
@@ -166,7 +167,19 @@ public class RsiWithOptionOpenInterestStrategy : Strategy
 		{
 			DrawCandles(area, subscription);
 			DrawOwnTrades(area);
+			Plot(CreateChartArea(), _rsi);
 		}
+	}
+
+	private void Plot(IChartArea area, IIndicator indicator)
+	{
+		var element = DrawIndicator(area, indicator);
+		indicator.Changed += (_, value) =>
+		{
+			var data = area.Chart.CreateData();
+			data.Group(value.Time).Add(element, value);
+			area.Chart.Draw(data);
+		};
 	}
 
 	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()

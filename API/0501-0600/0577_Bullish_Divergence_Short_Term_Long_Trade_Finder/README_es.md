@@ -1,15 +1,24 @@
-# Buscador de Operaciones Largas a Corto Plazo por Divergencia Alcista
+# Bullish Divergence Short-Term Long Trade Finder
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Esta estrategia busca divergencias alcistas entre el precio y el RSI. Cuando el precio marca un mínimo más bajo pero el RSI forma un mínimo más alto dentro de un rango de pivote especificado y el RSI horario está por debajo de 40, la estrategia entra en una posición larga. La posición se cierra cuando el RSI sube por encima de un umbral, aparece una divergencia bajista o se activa el stop loss.
+Estrategia de divergencia precio/RSI exclusivamente larga. Calcula RSI de Wilder con cierres base terminados y horas UTC completas. El intervalo base debe dividir una hora. Una hora con velas ausentes no actualiza el filtro; una hora incompleta no aporta RSI.
 
-- **Condiciones de entrada**:
-  - El mínimo actual está por debajo del precio del mínimo del pivote anterior.
-  - RSI forma un mínimo más alto por debajo de `RsiBullConditionMin` y el pivote anterior ocurre dentro de 5–50 barras.
-  - El RSI horario está por debajo de `RsiHourEntryThreshold`.
-  - El precio de cierre está por debajo del precio del mínimo del pivote anterior.
-- **Condiciones de salida**:
-  - RSI cruza por encima de `SellWhenRsi`.
-  - Divergencia bajista: el precio marca un máximo más alto mientras el RSI marca un máximo más bajo.
-  - Stop loss activado mediante `StartProtection` en `StopLossPercent`.
-- **Indicadores**: RSI.
+Un mínimo estricto requiere `PivotLeft` vecinos anteriores y se confirma tras `PivotRight` velas posteriores. La divergencia alcista exige mínimo de precio inferior, RSI del pivote superior, separación en `[MinPivotBars, MaxPivotBars]`, RSI del pivote bajo `RsiBullConditionMin`, RSI horario bajo `RsiHourEntryThreshold` y cierre de confirmación bajo el mínimo anterior. Solo compra `Volume` sin posición.
+
+Cierra todo el largo real cuando el RSI base supera `SellWhenRsi` o aparece un máximo confirmado de precio superior con RSI inferior dentro del mismo rango de separación. `StartProtection` añade salida de mercado al caer `StopLossPercent` desde la entrada ejecutada; cero desactiva el stop. Los pivotes utilizan información disponible al confirmar y no retroceden la operación al extremo.
+
+## Parámetros y valores predeterminados
+
+| Parámetro | Valor predeterminado |
+|---|---|
+| `RsiLength` | `14` |
+| `HourlyRsiLength` | `14` |
+| `PivotLeft` | `2` |
+| `PivotRight` | `2` |
+| `MinPivotBars` | `5` |
+| `MaxPivotBars` | `50` |
+| `RsiBullConditionMin` | `40` |
+| `RsiHourEntryThreshold` | `40` |
+| `SellWhenRsi` | `70` |
+| `StopLossPercent` | `2` |
+| `CandleType` | `00:01:00` |

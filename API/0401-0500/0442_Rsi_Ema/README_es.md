@@ -1,34 +1,39 @@
 # Estrategia de Tendencia RSI + EMA
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
 
-Este sistema combina un oscilador clásico de Relative Strength Index (RSI) con un filtro de tendencia de doble media móvil. El RSI proporciona lecturas de corto plazo de sobrecompra y sobreventa mientras las dos medias móviles exponenciales (EMAs) definen la tendencia más amplia. La estrategia solo toma operaciones en la dirección de la EMA rápida relativa a la EMA lenta, ayudando a evitar configuraciones contratendencia durante movimientos direccionales fuertes.
+## Reglas de negociación
 
-Cuando el momentum del precio empuja el RSI por debajo del umbral de sobreventa y la EMA rápida está por encima de la EMA lenta, se asume que el mercado está en tendencia alcista y se abre una posición larga. A la inversa, si RSI sube por encima del nivel de sobrecompra mientras la EMA rápida aún supera la EMA lenta, la estrategia inicia una operación corta, esperando un retroceso de corto plazo dentro del canal de tendencia mayor.
+```text
+rsi = RSI(C, RsiLength); fast = EMA(C, Ma1Length); slow = EMA(C, Ma2Length)
+L: rsi < RsiOversold AND fast > slow; S: rsi > RsiOverbought AND fast > slow
+X_L: rsi > RsiOverbought; X_S: rsi < RsiOversold; exits take priority
+```
 
-Las posiciones se cierran cuando RSI sale de la zona extrema hacia el lado opuesto, señalando que el movimiento de reversión a la media probablemente se haya agotado. El método es simple pero efectivo para capturar breves oscilaciones de momentum en entornos de tendencia. Funciona bien en instrumentos líquidos donde los extremos de RSI ocurren frecuentemente pero la dirección de la tendencia permanece intacta.
+Se evalúan velas nuevas terminadas con indicadores formados. SMA y desviación poblacional incluyen el cierre actual; EMA inicia con SMA y ATR/RSI usan Wilder. Las órdenes ajustan la posición real a +Volume, -Volume o cero. Tiempos duplicados y órdenes pendientes impiden envíos duplicados.
 
-## Detalles
+C, O, H, L y V son el cierre, apertura, máximo, mínimo y volumen de la vela terminada. L / S abren largos / cortos; X_L / X_S cierran toda la posición correspondiente. E es el precio medio real de entrada.
 
-- **Criterios de entrada**:
-  - **Largo**: `RSI < oversold` y `EMA1 > EMA2`.
-  - **Corto**: `RSI > overbought` y `EMA1 > EMA2`.
-- **Largo/Corto**: Ambos lados.
-- **Criterios de salida**:
-  - **Largo**: `RSI > overbought`.
-  - **Corto**: `RSI < oversold`.
-- **Stops**: Ninguno integrado.
-- **Valores predeterminados**:
-  - `RSI Length` = 14.
-  - `Overbought/Oversold` = 70 / 30.
-  - `EMA Lengths` = 150 / 600.
-- **Filtros**:
-  - Categoría: Momentum
-  - Dirección: Ambos
-  - Indicadores: Múltiples
-  - Stops: No
-  - Complejidad: Básico
-  - Marco temporal: Intradía
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Medio
+Tras una orden de señal, CooldownBars bloquea nuevas entradas durante ese número de muestras formadas posteriores. Las salidas por señal y la protección nativa siguen activas.
+
+No se configura un stop ni un objetivo de beneficio separado; las salidas indicadas cierran toda la posición a mercado.
+
+`C_d[-n]` es el cierre n sesiones diarias observadas antes de C_d. El ranking solo usa fechas anteriores. `crosses above/below` compara valores formados actuales y anteriores; la igualdad por sí sola no es un cruce.
+
+## Parámetros predeterminados
+
+| Parámetro | Predeterminado |
+|---|---|
+| `CandleType` | `30 min` |
+| `RsiLength` | `14` |
+| `RsiOverbought` | `70` |
+| `RsiOversold` | `30` |
+| `Ma1Length` | `20` |
+| `Ma2Length` | `50` |
+| `CooldownBars` | `10` |
+
+## Datos y ejecución
+
+[C#](CS/RsiEmaStrategy.cs) · [Python](PY/rsi_ema_strategy.py)
+
+Son reglas ejecutables, no una promesa de rentabilidad. Las pruebas de calendario trasladan velas completas del archivo BTC/TON a fechas explícitas para validar la mecánica; no representan rendimientos históricos de acciones, fondos, divisas, materias primas ni anuncios.

@@ -1,35 +1,47 @@
-# Estrategia de Rompimiento por Pendiente de EMA
+# EMA Slope Breakout
+
 [English](README.md) | [Русский](README_ru.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Português](README_pt.md) | [日本語](README_ja.md)
- 
-La estrategia de Rompimiento por Pendiente de EMA observa la tasa de cambio de la EMA. Una pendiente inusualmente pronunciada indica que se está formando una nueva tendencia.
 
-Las pruebas indican un rendimiento anual promedio de aproximadamente 127%. Funciona mejor en el mercado de acciones.
+Negocia rupturas estadísticas de EMA; las fórmulas indican la dirección y las salidas.
 
-Las entradas se producen cuando la pendiente supera su nivel típico en un múltiplo de desviación estándar, tomando operaciones en la dirección de la aceleración con un stop protector.
+## Reglas de negociación
 
-Atrae a operadores activos que buscan una exposición temprana a la tendencia. Las posiciones se cierran cuando la pendiente regresa hacia las lecturas normales. El valor predeterminado es `EmaLength` = 20.
+C, O, H, L y V son el cierre, apertura, máximo, mínimo y volumen de la vela terminada. L / S abren largos / cortos; X_L / X_S cierran toda la posición correspondiente. E es el precio medio real de entrada.
 
-## Detalles
+Solo se procesan velas nuevas terminadas. Los indicadores y la ventana estadística completa deben estar formados; la entrada exige desviación no nula. La estadística incluye la muestra actual y usa desviación estándar poblacional.
 
-- **Criterios de entrada**: El indicador supera el promedio por el multiplicador de desviación.
-- **Largo/Corto**: Ambos direcciones.
-- **Criterios de salida**: El indicador revierte al promedio.
-- **Stops**: Sí.
-- **Valores predeterminados**:
-  - `EmaLength` = 20
-  - `LookbackPeriod` = 20
-  - `DeviationMultiplier` = 2m
-  - `StopLossPercent` = 2m
-  - `CandleType` = TimeSpan.FromMinutes(5)
-- **Filtros**:
-  - Categoría: Ruptura
-  - Dirección: Ambos
-  - Indicadores: EMA
-  - Stops: Sí
-  - Complejidad: Intermedio
-  - Marco temporal: Corto plazo
-  - Estacionalidad: No
-  - Redes neuronales: No
-  - Divergencia: No
-  - Nivel de riesgo: Medio
+```text
+n = LookbackPeriod
+k = DeviationMultiplier
+I[t] = EMA(C, EmaLength)
+x[t] = I[t] - I[t−1]
+μ[t] = Σ(x[t−j], j=0..n−1) / n
+σ[t] = √(Σ((x[t−j]−μ[t])², j=0..n−1) / n)
+B− = μ - k × σ
+B+ = μ + k × σ
 
+L: x > 0 ∧ x > B+
+S: x < 0 ∧ x < B−
+X_L: x ≤ μ
+X_S: x ≥ μ
+```
+
+n y k son los parámetros de ventana y multiplicador indicados abajo.
+
+Se entra desde una posición nula y con permiso de negociación. Cada orden de mercado ajusta la posición ejecutada a +Volume, -Volume o cero; una orden pendiente impide otra solicitud.
+
+El stop nativo local parte del precio real ejecutado y del porcentaje indicado abajo. Vigila bid/ask y cierra toda la posición a mercado; el precio ejecutado puede diferir del disparador. No hay objetivo de beneficio. `StopLossPercent`.
+
+## Parámetros predeterminados
+
+```text
+EmaLength = 20
+LookbackPeriod = 20
+DeviationMultiplier = 2
+StopLossPercent = 2
+CandleType = 5 min
+```
+
+## Código fuente
+
+[C#](CS/EmaSlopeBreakoutStrategy.cs) | [Python](PY/ema_slope_breakout_strategy.py)

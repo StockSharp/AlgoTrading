@@ -1,104 +1,140 @@
 import clr
-
-clr.AddReference("StockSharp.Messages")
 clr.AddReference("StockSharp.Algo")
 clr.AddReference("StockSharp.Algo.Indicators")
 clr.AddReference("StockSharp.Algo.Strategies")
+clr.AddReference("StockSharp.BusinessEntities")
+clr.AddReference("StockSharp.Messages")
 
-from System import TimeSpan, Math
-from StockSharp.Messages import DataType, CandleStates
-from StockSharp.Algo.Indicators import ExponentialMovingAverage
+from System import Array, String, Int32, DateTimeKind, DateTime, Decimal, InvalidOperationException, Math, TimeSpan, ValueTuple
+from StockSharp.Algo.Indicators import *
 from StockSharp.Algo.Strategies import Strategy
+from StockSharp.BusinessEntities import Security, Subscription
+from StockSharp.Messages import CandleStates, DataType, Level1Fields, MessageTypes, OrderStates, Sides, Unit, UnitTypes
+from indicator_extensions import process_candle, process_float, to_decimal
 
 
 class thirty_minute_candle_strategy(Strategy):
-    """30 Minute Candle Strategy."""
-
     def __init__(self):
         super(thirty_minute_candle_strategy, self).__init__()
-
-        self._candle_type = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(30))) \
-            .SetDisplay("Candle Type", "Type of candles to use", "General")
-        self._ema_length = self.Param("EmaLength", 20) \
-            .SetDisplay("EMA Length", "EMA trend filter period", "Indicators")
-        self._cooldown_bars = self.Param("CooldownBars", 15) \
-            .SetDisplay("Cooldown Bars", "Bars between trades", "Risk")
-
-        self._ema = None
-        self._prev_close = 0
-        self._has_prev = False
-        self._cooldown_remaining = 0
+        self._pCandleType = self.Param("CandleType", DataType.TimeFrame(TimeSpan.FromMinutes(30))).SetDisplay("Candle Type", "Candle Type", "Strategy")
+        self._pCloseBefore = self.Param("CloseBefore", TimeSpan.FromMinutes(1)).SetDisplay("Close Before", "Close Before", "Strategy")
+        self.OrderRegistering += self._record_pending
+        self._reset_state()
 
     @property
-    def candle_type(self):
-        return self._candle_type.Value
+    def CandleType(self):
+        return self._pCandleType.Value
+
+    @CandleType.setter
+    def CandleType(self, value):
+        self._pCandleType.Value = value
+
+    @property
+    def CloseBefore(self):
+        return self._pCloseBefore.Value
+
+    @CloseBefore.setter
+    def CloseBefore(self, value):
+        self._pCloseBefore.Value = value
+
+    def GetWorkingSecurities(self):
+        if self.Security is None:
+            return []
+        return [ValueTuple[Security, DataType](self.Security, self.CandleType), ValueTuple[Security, DataType](self.Security, DataType.TimeFrame(TimeSpan.FromMinutes(1)))]
+
+    def _reset_state(self):
+        self._last_time = DateTime.MinValue
+        self._pending_order = None
+        if getattr(self, '_timer', None) is not None:
+            self._timer.Dispose()
+        self._timer = None
+        self._window = self._deadline = self._last_minute = DateTime.MinValue
+        self._last_close = 0.0
+        self._previous_close = None
+        self._minute_count = 0
 
     def OnReseted(self):
         super(thirty_minute_candle_strategy, self).OnReseted()
-        self._ema = None
-        self._prev_close = 0
-        self._has_prev = False
-        self._cooldown_remaining = 0
+        self._reset_state()
 
     def OnStarted2(self, time):
+        if self.Security is None:
+            raise InvalidOperationException("A security is required.")
         super(thirty_minute_candle_strategy, self).OnStarted2(time)
-
-        self._ema = ExponentialMovingAverage()
-        self._ema.Length = int(self._ema_length.Value)
-
-        subscription = self.SubscribeCandles(self.candle_type)
-        subscription.Bind(self._ema, self._on_process).Start()
-
+        self._reset_state()
+        from StockSharp.Algo import MarketTimer
+        frame = self.CandleType.Arg
+        if frame < TimeSpan.FromMinutes(2) or frame.Ticks % TimeSpan.FromMinutes(1).Ticks or self.CloseBefore <= TimeSpan.Zero or self.CloseBefore >= frame:
+            raise InvalidOperationException("A whole-minute candle frame and a positive exit lead smaller than that frame are required.")
+        self.SubscribeCandles(DataType.TimeFrame(TimeSpan.FromMinutes(1))).Bind(self._process_minute).Start()
+        self._timer = MarketTimer(self.Connector, self._check_exit).Interval(TimeSpan.FromSeconds(1)).Start()
+        subscription = self.SubscribeCandles(self.CandleType)
+        subscription.Bind(self._process_candle).Start()
         area = self.CreateChartArea()
         if area is not None:
             self.DrawCandles(area, subscription)
-            self.DrawIndicator(area, self._ema)
             self.DrawOwnTrades(area)
 
-    def _on_process(self, candle, ema_val):
-        if candle.State != CandleStates.Finished:
+    def _record_pending(self, order):
+        self._pending_order = order
+
+    @property
+    def _can_trade(self):
+        return self.IsFormedAndOnlineAndAllowTrading() and (self._pending_order is None or self._pending_order.State in (OrderStates.Done, OrderStates.Failed))
+
+    def _apply_target(self, target):
+        if not isinstance(target, Decimal):
+            target = Decimal(target)
+        delta = Decimal.Subtract(target, self.Position)
+        if delta > 0:
+            self._pending_order = self.BuyMarket(delta)
+        elif delta < 0:
+            self._pending_order = self.SellMarket(Decimal.Negate(delta))
+
+    def _candle_value(self, indicator, candle):
+        value = process_candle(indicator, candle)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _number_value(self, indicator, number, time):
+        value = process_float(indicator, number, time, True)
+        return 0.0 if value.IsEmpty else float(to_decimal(value))
+
+    def _process_candle(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_time:
             return
+        self._last_time = candle.OpenTime
+        pass
 
-        if not self._ema.IsFormed:
+    def _process_minute(self, candle):
+        if candle.State != CandleStates.Finished or candle.OpenTime <= self._last_minute:
             return
+        self._last_minute = candle.OpenTime
+        frame = self.CandleType.Arg
+        window = DateTime(candle.OpenTime.Ticks // frame.Ticks * frame.Ticks, DateTimeKind.Utc)
+        is_new = window != self._window
+        if is_new:
+            self._previous_close = self._last_close if self._minute_count == int(frame.TotalMinutes) and self._window.Add(frame) == window else None
+            self._window = window
+            self._deadline = window.Add(frame).Subtract(self.CloseBefore)
+            self._minute_count = 0
+        self._minute_count += 1
+        self._last_close = float(candle.ClosePrice)
+        if is_new and candle.OpenTime == window and self._previous_close is not None and self._can_trade and self.CurrentTime < self._deadline:
+            if float(candle.OpenPrice) > self._previous_close and self.Position <= 0:
+                self._apply_target(self.Volume)
+            elif float(candle.OpenPrice) < self._previous_close and self.Position > 0:
+                self._apply_target(Decimal.Negate(self.Volume))
+        self._check_exit()
 
-        close = float(candle.ClosePrice)
-        ema_v = float(ema_val)
+    def _check_exit(self):
+        if self._deadline != DateTime.MinValue and self.CurrentTime >= self._deadline and self.Position != 0 and self._can_trade:
+            self._apply_target(Decimal.Zero)
 
-        if not self._has_prev:
-            self._prev_close = close
-            self._has_prev = True
-            return
-
-        if not self.IsFormedAndOnlineAndAllowTrading():
-            self._prev_close = close
-            return
-
-        if self._cooldown_remaining > 0:
-            self._cooldown_remaining -= 1
-            self._prev_close = close
-            return
-
-        cooldown = int(self._cooldown_bars.Value)
-
-        if close > self._prev_close and close > ema_v and self.Position <= 0:
-            if self.Position < 0:
-                self.BuyMarket(Math.Abs(self.Position))
-            self.BuyMarket(self.Volume)
-            self._cooldown_remaining = cooldown
-        elif close < self._prev_close and close < ema_v and self.Position >= 0:
-            if self.Position > 0:
-                self.SellMarket(Math.Abs(self.Position))
-            self.SellMarket(self.Volume)
-            self._cooldown_remaining = cooldown
-        elif self.Position > 0 and close < ema_v:
-            self.SellMarket(Math.Abs(self.Position))
-            self._cooldown_remaining = cooldown
-        elif self.Position < 0 and close > ema_v:
-            self.BuyMarket(Math.Abs(self.Position))
-            self._cooldown_remaining = cooldown
-
-        self._prev_close = close
+    def OnStopping(self):
+        if self._timer is not None:
+            self._timer.Dispose()
+            self._timer = None
+        super(thirty_minute_candle_strategy, self).OnStopping()
 
     def CreateClone(self):
         return thirty_minute_candle_strategy()

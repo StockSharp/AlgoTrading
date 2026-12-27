@@ -3,28 +3,34 @@
 
 This strategy computes a rolling correlation matrix for up to six securities. It logs correlation levels using configurable thresholds to help evaluate relationships between assets. The strategy is analysis-only and does not place trades.
 
-## Details
-- **Entry Criteria**: None (analysis only)
-- **Long/Short**: None
-- **Exit Criteria**: None
-- **Stops**: None
-- **Default Values**:
-  - `CandleType` = TimeSpan.FromMinutes(5)
-  - `LookbackPeriod` = 100
-  - `PositiveWeak` = 0.3
-  - `PositiveMedium` = 0.5
-  - `PositiveStrong` = 0.7
-  - `NegativeWeak` = -0.3
-  - `NegativeMedium` = -0.5
-  - `NegativeStrong` = -0.7
-- **Filters**:
-  - Category: Statistical analysis
-  - Direction: None
-  - Indicators: Correlation
-  - Stops: No
-  - Complexity: Low
-  - Timeframe: Any
-  - Seasonality: No
-  - Neural networks: No
-  - Divergence: No
-  - Risk level: Low
+The table is the executable parameter contract shared by C# and Python. Published numerical defaults are preserved; values absent from the original description are explicit implementation choices. The rules below define ambiguous calculations and execution timing.
+
+## Calculation and execution rules
+
+Only new finished candles update results. Unfinished, duplicate and older inputs leave state unchanged. C# and Python implement the same calculations. The module registers no trading orders.
+
+```text
+at most 6 distinct securities; default empty selection = strategy.Security
+accept only new finished candles for each security
+a matrix row requires all selected securities at exactly the same UTC open time
+window = last LookbackPeriod complete rows of raw closes (no forward fill)
+rho(X,Y) = sum((X-mean(X))*(Y-mean(Y))) / sqrt(sum((X-mean(X))^2)*sum((Y-mean(Y))^2))
+constant column or insufficient rows => undefined (null)
+levels: rho >= PositiveStrong/Medium/Weak => +3/+2/+1
+        rho <= NegativeStrong/Medium/Weak => -3/-2/-1; otherwise 0
+publish correlation, signed strength and SnapshotTime; no orders
+```
+
+## Parameters and defaults
+
+| Parameter | Default |
+|---|---|
+| `CandleType` | `5 Minutes` |
+| `LookbackPeriod` | `100` |
+| `PositiveWeak` | `0.3` |
+| `PositiveMedium` | `0.5` |
+| `PositiveStrong` | `0.7` |
+| `NegativeWeak` | `-0.3` |
+| `NegativeMedium` | `-0.5` |
+| `NegativeStrong` | `-0.7` |
+| `Securities` | `[]` |

@@ -1,136 +1,150 @@
+namespace StockSharp.Samples.Strategies;
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Ecng.Common;
 
+using StockSharp.Algo;
 using StockSharp.Algo.Indicators;
 using StockSharp.Algo.Strategies;
 using StockSharp.BusinessEntities;
 using StockSharp.Messages;
 
-namespace StockSharp.Samples.Strategies;
-
-/// <summary>
-/// Dollar Cost Average strategy — accumulates position at regular intervals,
-/// sells on RSI overbought with forced sell after max accumulation period.
-/// </summary>
+/// <summary>Best Dollar Cost Average strategy.</summary>
 public class BestDollarCostAverageStrategy : Strategy
 {
-	private readonly StrategyParam<DataType> _candleType;
-	private readonly StrategyParam<int> _buyIntervalBars;
-	private readonly StrategyParam<int> _rsiPeriod;
-	private readonly StrategyParam<decimal> _rsiSellLevel;
-	private readonly StrategyParam<int> _maxAccumulationBars;
+	private readonly StrategyParam<DataType> _pCandleType;
+	private readonly StrategyParam<decimal> _pAmountPerPeriod;
+	private readonly StrategyParam<string> _pInterval;
+	private readonly StrategyParam<DateTime> _pStartDate;
+	private readonly StrategyParam<DateTime> _pEndDate;
+	private DateTime? _previousPeriod;
+	private DateTime _lastTime;
+	private Order _pendingOrder;
 
-	private RelativeStrengthIndex _rsi;
-	private int _barsSinceLastBuy;
-	private int _totalBarsInPosition;
-
-	public DataType CandleType { get => _candleType.Value; set => _candleType.Value = value; }
-	public int BuyIntervalBars { get => _buyIntervalBars.Value; set => _buyIntervalBars.Value = value; }
-	public int RsiPeriod { get => _rsiPeriod.Value; set => _rsiPeriod.Value = value; }
-	public decimal RsiSellLevel { get => _rsiSellLevel.Value; set => _rsiSellLevel.Value = value; }
-	public int MaxAccumulationBars { get => _maxAccumulationBars.Value; set => _maxAccumulationBars.Value = value; }
-
+	/// <summary>Initializes the strategy parameters.</summary>
 	public BestDollarCostAverageStrategy()
 	{
-		_candleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame())
-			.SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pCandleType = Param(nameof(CandleType), TimeSpan.FromMinutes(5).TimeFrame()).SetDisplay("Candle Type", "Type of candles to use", "General");
+		_pAmountPerPeriod = Param(nameof(AmountPerPeriod), 100m).SetDisplay("Amount Per Period", "Amount Per Period", "Strategy");
+		_pInterval = Param(nameof(Interval), "Weekly").SetDisplay("Interval", "Interval", "Strategy");
+		_pStartDate = Param(nameof(StartDate), new DateTime(2018, 1, 1, 0, 0, 0, DateTimeKind.Utc)).SetDisplay("Start Date", "Start Date", "Strategy");
+		_pEndDate = Param(nameof(EndDate), new DateTime(2020, 1, 28, 0, 0, 0, DateTimeKind.Utc)).SetDisplay("End Date", "End Date", "Strategy");
+		OrderRegistering += order => _pendingOrder = order;
+	}
 
-		_buyIntervalBars = Param(nameof(BuyIntervalBars), 350)
-			.SetGreaterThanZero()
-			.SetDisplay("Buy Interval", "Bars between DCA buys", "DCA");
+	/// <summary>Candle Type.</summary>
+	public DataType CandleType
+	{
+		get => _pCandleType.Value;
+		set => _pCandleType.Value = value;
+	}
 
-		_rsiPeriod = Param(nameof(RsiPeriod), 14)
-			.SetGreaterThanZero()
-			.SetDisplay("RSI Period", "RSI period for sell signal", "Indicators");
+	/// <summary>Amount Per Period.</summary>
+	public decimal AmountPerPeriod
+	{
+		get => _pAmountPerPeriod.Value;
+		set => _pAmountPerPeriod.Value = value;
+	}
 
-		_rsiSellLevel = Param(nameof(RsiSellLevel), 60m)
-			.SetDisplay("RSI Sell Level", "RSI level to trigger sell", "Indicators");
+	/// <summary>Interval.</summary>
+	public string Interval
+	{
+		get => _pInterval.Value;
+		set => _pInterval.Value = value;
+	}
 
-		_maxAccumulationBars = Param(nameof(MaxAccumulationBars), 1200)
-			.SetGreaterThanZero()
-			.SetDisplay("Max Accumulation", "Max bars before forced sell", "DCA");
+	/// <summary>Start Date.</summary>
+	public DateTime StartDate
+	{
+		get => _pStartDate.Value;
+		set => _pStartDate.Value = value;
+	}
+
+	/// <summary>End Date.</summary>
+	public DateTime EndDate
+	{
+		get => _pEndDate.Value;
+		set => _pEndDate.Value = value;
 	}
 
 	/// <inheritdoc />
 	public override IEnumerable<(Security sec, DataType dt)> GetWorkingSecurities()
-	{
-		return [(Security, CandleType)];
-	}
+		=> Security is null ? [] : [(Security, CandleType)];
 
 	/// <inheritdoc />
 	protected override void OnReseted()
 	{
 		base.OnReseted();
-		_barsSinceLastBuy = 0;
-		_totalBarsInPosition = 0;
+		ResetState();
+	}
+
+	private void ResetState()
+	{
+		_lastTime = default;
+		_pendingOrder = null;
+		_previousPeriod = null;
 	}
 
 	/// <inheritdoc />
 	protected override void OnStarted2(DateTime time)
 	{
+		if (Security is null || CandleType?.Arg is not TimeSpan frame || frame <= TimeSpan.Zero)
+			throw new InvalidOperationException("A security and a positive candle time frame are required.");
 		base.OnStarted2(time);
-
-		_rsi = new RelativeStrengthIndex { Length = RsiPeriod };
-
+		ResetState();
+		if (AmountPerPeriod <= 0m || StartDate.Kind != DateTimeKind.Utc || EndDate.Kind != DateTimeKind.Utc || StartDate > EndDate || Interval is not ("Daily" or "Weekly" or "Monthly"))
+			throw new InvalidOperationException("A positive budget, UTC date range, and Daily, Weekly, or Monthly interval are required.");
 		var subscription = SubscribeCandles(CandleType);
-		subscription
-			.Bind(_rsi, ProcessCandle)
-			.Start();
-
+		subscription.Bind(ProcessCandle).Start();
 		var area = CreateChartArea();
-		if (area != null)
+		if (area is not null)
 		{
 			DrawCandles(area, subscription);
 			DrawOwnTrades(area);
 		}
-
-		var rsiArea = CreateChartArea();
-		if (rsiArea != null)
-		{
-			DrawIndicator(rsiArea, _rsi);
-		}
 	}
 
-	private void ProcessCandle(ICandleMessage candle, decimal rsiValue)
+	private bool CanTrade => IsFormedAndOnlineAndAllowTrading()
+		&& (_pendingOrder is null || _pendingOrder.State is OrderStates.Done or OrderStates.Failed);
+
+	private void ApplyTarget(decimal target)
 	{
-		if (candle.State != CandleStates.Finished)
-			return;
-
-		if (!_rsi.IsFormed)
-			return;
-
-		_barsSinceLastBuy++;
-
-		if (Position > 0)
-			_totalBarsInPosition++;
-
-		// Forced sell after max accumulation period
-		if (Position > 0 && _totalBarsInPosition >= MaxAccumulationBars)
-		{
-			SellMarket();
-			_totalBarsInPosition = 0;
-			_barsSinceLastBuy = 0;
-			return;
-		}
-
-		// Sell accumulated position when RSI is overbought
-		if (Position > 0 && rsiValue >= RsiSellLevel && _totalBarsInPosition >= BuyIntervalBars)
-		{
-			SellMarket();
-			_totalBarsInPosition = 0;
-			_barsSinceLastBuy = 0;
-			return;
-		}
-
-		// DCA buy at regular intervals
-		if (_barsSinceLastBuy >= BuyIntervalBars)
-		{
-			BuyMarket();
-			_barsSinceLastBuy = 0;
-			if (_totalBarsInPosition == 0)
-				_totalBarsInPosition = 1;
-		}
+		var delta = target - Position;
+		if (delta > 0m)
+			_pendingOrder = BuyMarket(delta);
+		else if (delta < 0m)
+			_pendingOrder = SellMarket(-delta);
 	}
+
+	private void ProcessCandle(ICandleMessage candle)
+	{
+		if (candle.State != CandleStates.Finished || candle.OpenTime <= _lastTime)
+			return;
+		_lastTime = candle.OpenTime;
+		if (!CanTrade || candle.ClosePrice <= 0m)
+			return;
+		var date = candle.OpenTime.Date;
+		if (date < StartDate.Date || date > EndDate.Date)
+			return;
+		var period = Interval switch
+		{
+			"Daily" => date,
+			"Weekly" => date.AddDays(-((int)date.DayOfWeek + 6) % 7),
+			_ => new DateTime(date.Year, date.Month, 1, 0, 0, 0, DateTimeKind.Utc),
+		};
+		if (_previousPeriod == period)
+			return;
+		var step = Security.VolumeStep ?? 1m;
+		var quantity = Math.Floor(AmountPerPeriod / candle.ClosePrice / step) * step;
+		if (Security.MaxVolume is decimal maximum)
+			quantity = Math.Min(quantity, Math.Floor(maximum / step) * step);
+		if (quantity < (Security.MinVolume ?? step))
+			return;
+		ApplyTarget(Position + quantity);
+		_previousPeriod = period;
+	}
+
 }
